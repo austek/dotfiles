@@ -100,6 +100,18 @@ def test_seed_keeps_account_only_servers_and_identity(tmp_path):
     assert "oauthAccount" not in seeded
 
 
+def test_seed_replaces_a_server_entry_instead_of_merging_its_keys(tmp_path):
+    _main_json(tmp_path)
+    account = tmp_path / "home" / ".claude-old"
+    account.mkdir()
+    stale = {"idea": {"url": "http://old", "headers": {"Authorization": "own-token"}}}
+    (account / ".claude.json").write_text(json.dumps({"mcpServers": stale}))
+    result = _run(tmp_path, "claude-account-seed old")
+    assert result.returncode == 0, result.stderr
+    seeded = json.loads((account / ".claude.json").read_text())
+    assert seeded["mcpServers"]["idea"] == {"url": "http://x"}
+
+
 def test_create_without_a_main_claude_json_still_succeeds(tmp_path):
     result = _run(tmp_path, "claude-account create work2")
     assert result.returncode == 0, result.stderr
