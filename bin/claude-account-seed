@@ -1,6 +1,6 @@
 #!/bin/sh
 # Copies the portable settings of the main account's ~/.claude.json into ~/.claude-<name>/.claude.json, so an account starts with main's MCP servers and preferences.
-# Only the keys in PORTABLE are copied; the login, user id, per-project history and caches stay the account's own. Objects merge with main winning, so an account-only MCP server survives.
+# Only the keys in PORTABLE are copied; the login, user id, per-project history and caches stay the account's own. Other objects merge with main winning; each MCP server main defines replaces the account's whole entry (no stale headers), and an account-only server survives.
 # Does nothing when main has no ~/.claude.json; safe to re-run to re-sync an existing account.
 set -eu
 
@@ -25,6 +25,8 @@ trap 'rm -f -- "$tmp"' EXIT
 current='{}'
 [ -f "$target" ] && current=$(cat -- "$target")
 printf '%s' "$current" | jq --argjson keys "$PORTABLE" --slurpfile main "$main_file" \
-    '. * ($main[0] | with_entries(select(.key as $k | $keys | index($k))))' > "$tmp"
+    '($main[0] | with_entries(select(.key as $k | $keys | index($k)))) as $portable
+     | (. * ($portable | del(.mcpServers)))
+     | if $portable | has("mcpServers") then .mcpServers = ((.mcpServers // {}) + $portable.mcpServers) else . end' > "$tmp"
 chmod 600 "$tmp"
 mv -f -- "$tmp" "$target"
