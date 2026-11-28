@@ -10,6 +10,7 @@ _claude_account_create() {
   mkdir -- $HOME/.claude-$name 2>/dev/null || { print -ru2 -- "claude-account: account '$name' already exists; change it with: claude-account update $name"; return 1 }
   _claude_account_edit $name $filter "${jqargs[@]}" || { rmdir -- $HOME/.claude-$name; return 1 }
   file=$(_claude_account_file $name)
+  claude-account-seed $name || { rm -f -- $file; rm -rf -- $HOME/.claude-$name; return 1 }
   claude-account-link $name >/dev/null || { rm -f -- $file; rm -rf -- $HOME/.claude-$name; return 1 }
   print -r -- "Created account '$name'. Log in with: claude --account $name, then /login"
 }
