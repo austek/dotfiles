@@ -1,8 +1,7 @@
 #!/bin/sh
 # Copies the portable settings of the main account's ~/.claude.json into ~/.claude-<name>/.claude.json, so an account starts with main's MCP servers and preferences.
 # Only the keys in PORTABLE are copied; the login, user id, per-project history and caches stay the account's own. Objects merge with main winning, so an account-only MCP server survives.
-# Does nothing when main has no ~/.claude.json. Used by claude-account create and runnable on an existing account to re-sync.
-# Usage: claude-account-seed <name>
+# Does nothing when main has no ~/.claude.json; safe to re-run to re-sync an existing account.
 set -eu
 
 account=${1:-}
