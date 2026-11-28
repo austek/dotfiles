@@ -71,6 +71,41 @@ def test_create_makes_the_dir_and_a_manifest(tmp_path):
     assert "claude --account work2" in result.stdout
 
 
+def _main_json(tmp_path: Path) -> None:
+    (tmp_path / "home").mkdir(exist_ok=True)
+    (tmp_path / "home" / ".claude.json").write_text(json.dumps({
+        "mcpServers": {"idea": {"url": "http://x"}}, "theme": "dark",
+        "userID": "main-id", "oauthAccount": {"email": "m@x"}, "projects": {"/p": {}},
+    }))
+
+
+def test_create_seeds_portable_settings_from_main(tmp_path):
+    _main_json(tmp_path)
+    result = _run(tmp_path, "claude-account create work2")
+    assert result.returncode == 0, result.stderr
+    seeded = json.loads((tmp_path / "home" / ".claude-work2" / ".claude.json").read_text())
+    assert seeded == {"mcpServers": {"idea": {"url": "http://x"}}, "theme": "dark"}
+
+
+def test_seed_keeps_account_only_servers_and_identity(tmp_path):
+    _main_json(tmp_path)
+    account = tmp_path / "home" / ".claude-old"
+    account.mkdir()
+    (account / ".claude.json").write_text(json.dumps({"mcpServers": {"serena": {}}, "userID": "own"}))
+    result = _run(tmp_path, "claude-account-seed old")
+    assert result.returncode == 0, result.stderr
+    seeded = json.loads((account / ".claude.json").read_text())
+    assert set(seeded["mcpServers"]) == {"idea", "serena"}
+    assert seeded["userID"] == "own"
+    assert "oauthAccount" not in seeded
+
+
+def test_create_without_a_main_claude_json_still_succeeds(tmp_path):
+    result = _run(tmp_path, "claude-account create work2")
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "home" / ".claude-work2" / ".claude.json").exists()
+
+
 def test_create_stores_the_options(tmp_path):
     script = "claude-account create work2 --telemetry off --label team=data --otel-account w2 --api-key-env KEY_W2"
     assert _run(tmp_path, script).returncode == 0
