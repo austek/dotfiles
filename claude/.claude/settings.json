@@ -85,6 +85,9 @@
     ]
   },
   "model": "sonnet",
+  "env": {
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000"
+  },
   "hooks": {
     "PreToolUse": [
       {
@@ -142,20 +145,21 @@
     "command": "bash \"$HOME/.claude/statusline-command.sh\""
   },
   "enabledPlugins": {
-    "architecture@ustekai-skills": true,
+    "architecture@ustekai-skills": false,
     "babysit-pane@ustekai-skills": true,
-    "claude-md-management@claude-plugins-official": true,
-    "code-craftsmanship@wondelai-skills": true,
+    "claude-md-management@claude-plugins-official": false,
+    "code-craftsmanship@wondelai-skills": false,
     "code-modernization@claude-plugins-official": true,
-    "code-review@claude-plugins-official": true,
+    "code-review@claude-plugins-official": false,
+    "code-simplifier@claude-plugins-official": false,
     "dev-utilities@ustekai-skills": true,
-    "feature-dev@claude-plugins-official": true,
+    "feature-dev@claude-plugins-official": false,
     "language-personas@ustekai-skills": true,
     "pr-review-toolkit@claude-plugins-official": true,
     "pr-workflow-oss@ustekai-skills": true,
     "productivity@ustekai-skills": true,
-    "receipts@claude-plugins-official": true,
-    "skill-creator@claude-plugins-official": true,
+    "receipts@claude-plugins-official": false,
+    "skill-creator@claude-plugins-official": false,
     "superpowers@claude-plugins-official": true
   },
   "extraKnownMarketplaces": {

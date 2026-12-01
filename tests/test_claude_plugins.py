@@ -16,7 +16,7 @@ SETTINGS = {
     },
     "enabledPlugins": {"a@m": True, "c@n": True, "d@n": False},
 }
-MUTATING = ("install", "uninstall", "update")
+MUTATING = ("install", "uninstall", "update", "disable")
 
 
 def _fake_run(responses=None, missing=False, raises=None, installed=INSTALLED, marketplaces=({"name": "m"},)):
@@ -53,10 +53,11 @@ def test_cozempic_is_a_legacy_marketplace_whose_plugins_are_uninstalled_and_whic
 
 
 def test_plan_does_not_update_builtin_plugins():
-    assert _labels(SETTINGS, {"m", "n"}, ["a@m", "c@n", "cc-plugin-privacy@builtin"]) == [
+    assert _labels(SETTINGS, {"m", "n"}, ["a@m", "c@n", "d@n", "cc-plugin-privacy@builtin"]) == [
         "refresh marketplaces",
         "update a@m",
         "update c@n",
+        "update d@n",
     ]
 
 
@@ -68,15 +69,18 @@ def test_plan_orders_uninstall_remove_add_refresh_install_update():
         "add marketplace n",
         "refresh marketplaces",
         "install c@n",
+        "install d@n",
+        "disable d@n",
         "update a@m",
     ]
 
 
 def test_plan_is_idempotent_once_converged():
-    assert _labels(SETTINGS, {"m", "n"}, ["a@m", "c@n"]) == [
+    assert _labels(SETTINGS, {"m", "n"}, ["a@m", "c@n", "d@n"]) == [
         "refresh marketplaces",
         "update a@m",
         "update c@n",
+        "update d@n",
     ]
 
 
@@ -85,9 +89,39 @@ def test_plan_removes_legacy_marketplace_before_adding_its_replacement():
     assert labels.index("remove marketplace claude-skills") < labels.index("add marketplace m")
 
 
+def test_plan_keeps_a_disabled_plugin_installed():
+    assert _labels(SETTINGS, {"m", "n"}, ["a@m", "c@n", "d@n"]) == [
+        "refresh marketplaces",
+        "update a@m",
+        "update c@n",
+        "update d@n",
+    ]
+
+
+def test_plan_installs_a_missing_disabled_plugin_then_disables_it():
+    assert _labels(SETTINGS, {"m", "n"}, ["a@m", "c@n"]) == [
+        "refresh marketplaces",
+        "install d@n",
+        "disable d@n",
+        "update a@m",
+        "update c@n",
+    ]
+
+
+def test_plan_never_installs_a_builtin_plugin():
+    settings = {"enabledPlugins": {"x@builtin": False, "y@builtin": True}}
+    assert _labels(settings, set(), []) == ["refresh marketplaces"]
+
+
+def test_failed_install_of_a_disabled_plugin_is_not_followed_by_disable():
+    run, calls = _fake_run({"install": (1, "")})
+    update_claude_plugins(Logger(dry_run=False), SETTINGS, run=run)
+    assert [c for c in calls if c[0] == "disable"] == []
+
+
 def test_plan_leaves_unmanaged_marketplaces_and_their_plugins_alone():
-    labels = _labels(SETTINGS, {"m", "n", "other"}, ["a@m", "c@n", "z@other"])
-    assert labels == ["refresh marketplaces", "update a@m", "update c@n", "update z@other"]
+    labels = _labels(SETTINGS, {"m", "n", "other"}, ["a@m", "c@n", "d@n", "z@other"])
+    assert labels == ["refresh marketplaces", "update a@m", "update c@n", "update d@n", "update z@other"]
 
 
 def test_plan_prunes_nothing_when_no_plugin_is_enabled():
@@ -104,6 +138,8 @@ def test_run_applies_the_plan_in_order():
         ("marketplace", "add", "o/n"),
         ("marketplace", "update"),
         ("install", "c@n", "--scope", "user"),
+        ("install", "d@n", "--scope", "user"),
+        ("disable", "d@n", "--scope", "user"),
         ("update", "a@m", "--scope", "user"),
     ]
 

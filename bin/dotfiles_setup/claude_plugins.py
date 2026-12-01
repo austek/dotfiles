@@ -59,16 +59,27 @@ def _marketplace_adds(settings: Settings, registered: frozenset[str]) -> tuple[A
     )
 
 
+def _install_actions(plugin: str, enabled: bool) -> tuple[Action, ...]:
+    install = Action(f"install {plugin}", ("install", plugin, "--scope", "user"))
+    if enabled:
+        return (install,)
+    # `claude plugin install` enables the plugin in settings.json.
+    return (install, Action(f"disable {plugin}", ("disable", plugin, "--scope", "user")))
+
+
 def _plugin_installs(settings: Settings, installed: tuple[str, ...]) -> tuple[Action, ...]:
     return tuple(
-        Action(f"install {p}", ("install", p, "--scope", "user"))
-        for p in _enabled_plugins(settings) if p not in installed
+        action
+        for plugin, enabled in sorted(settings.get("enabledPlugins", {}).items())
+        if plugin not in installed and not plugin.endswith(BUILTIN_SUFFIX)
+        for action in _install_actions(plugin, bool(enabled))
     )
 
 
 def _plugin_removals(settings: Settings, installed: tuple[str, ...]) -> tuple[Action, ...]:
     enabled, managed = _enabled_plugins(settings), _managed_marketplaces(settings)
-    stale = [p for p in installed if p not in enabled and p.partition("@")[2] in managed]
+    declared = settings.get("enabledPlugins", {})
+    stale = [p for p in installed if p not in declared and p.partition("@")[2] in managed]
     return tuple(Action(f"uninstall {p}", ("uninstall", p, "--scope", "user")) for p in stale) if enabled else ()
 
 
@@ -111,23 +122,35 @@ def _snapshot(run: RunFn) -> tuple[frozenset[str], tuple[str, ...]] | None:
     return frozenset(m["name"] for m in marketplaces), tuple(user_ids)
 
 
-def _apply(action: Action, logger: Logger, run: RunFn) -> None:
+def _apply(action: Action, logger: Logger, run: RunFn) -> bool:
     if logger.dry_run_notice(f"Would {action.label}."):
-        return
+        return True
     logger.info(f"Running: {action.label}")
     try:
         result = _claude(*action.args, run=run)
     except OSError as exc:
         logger.warn(f"Could not {action.label}: {exc}")
-        return
+        return False
     if result.returncode != 0:
         logger.warn(f"Could not {action.label}: {result.stderr.strip() or result.stdout.strip()}")
+        return False
+    return True
+
+
+def _apply_in_order(actions: tuple[Action, ...], logger: Logger, run: RunFn) -> None:
+    """Applies actions one by one; a plugin whose install failed is not disabled."""
+    not_installed: set[str] = set()
+    for action in actions:
+        verb, target = action.args[0], action.args[1]
+        if verb == "disable" and target in not_installed:
+            continue
+        if not _apply(action, logger, run) and verb == "install":
+            not_installed.add(target)
 
 
 def _apply_all(actions: tuple[Action, ...], logger: Logger, run: RunFn) -> None:
     updates = [a for a in actions if a.args[0] == "update"]
-    for action in (a for a in actions if a not in updates):
-        _apply(action, logger, run)
+    _apply_in_order(tuple(a for a in actions if a not in updates), logger, run)
     workers = 1 if logger.dry_run else UPDATE_WORKERS
     with ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(lambda a: _apply(a, logger, run), updates))
