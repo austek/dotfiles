@@ -176,6 +176,7 @@
       }
     }
   },
+  "theme": "dark-daltonized",
   "skipWorkflowUsageWarning": true,
   "skipAutoPermissionPrompt": true,
   "agentPushNotifEnabled": true,
