@@ -66,7 +66,7 @@ def converged(monkeypatch):
 @pytest.fixture
 def plugin_updates(monkeypatch):
     calls = []
-    monkeypatch.setattr("dotfiles_setup.claude_plugins.update_claude_plugins", lambda logger, settings: calls.append(logger))
+    monkeypatch.setattr("dotfiles_setup.claude_plugins.update_claude_plugins", lambda logger, settings, **_: calls.append(logger))
     return calls
 
 

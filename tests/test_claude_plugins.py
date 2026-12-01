@@ -119,6 +119,47 @@ def test_failed_install_of_a_disabled_plugin_is_not_followed_by_disable():
     assert [c for c in calls if c[0] == "disable"] == []
 
 
+def test_failed_install_sets_a_disabled_plugin_back_to_false_without_running_disable(tmp_path):
+    target = tmp_path / "settings.json"
+    target.write_text(json.dumps({"enabledPlugins": {"d@n": True}}))
+    run, calls = _fake_run({"install": (1, "")})
+    update_claude_plugins(Logger(dry_run=False), SETTINGS, run=run, settings_file=target)
+    assert json.loads(target.read_text())["enabledPlugins"]["d@n"] is False
+    assert [c for c in calls if c[0] == "disable"] == []
+
+
+def test_failed_install_leaves_an_already_false_settings_file_untouched(tmp_path):
+    target = tmp_path / "settings.json"
+    target.write_text('{"enabledPlugins": {"d@n": false}}')
+    before = target.read_text()
+    run, _ = _fake_run({"install": (1, "")})
+    update_claude_plugins(Logger(dry_run=False), SETTINGS, run=run, settings_file=target)
+    assert target.read_text() == before
+
+
+def test_failed_disable_sets_the_plugin_back_to_false_in_the_settings_file(tmp_path):
+    target = tmp_path / "settings.json"
+    target.write_text(json.dumps({"enabledPlugins": {"d@n": True}}))
+    run, _ = _fake_run({"disable": (1, "")})
+    update_claude_plugins(Logger(dry_run=False), SETTINGS, run=run, settings_file=target)
+    assert json.loads(target.read_text())["enabledPlugins"]["d@n"] is False
+
+
+def test_successful_disable_leaves_the_settings_file_alone(tmp_path):
+    target = tmp_path / "settings.json"
+    target.write_text(json.dumps({"enabledPlugins": {"d@n": False}}))
+    before = target.read_text()
+    run, _ = _fake_run()
+    update_claude_plugins(Logger(dry_run=False), SETTINGS, run=run, settings_file=target)
+    assert target.read_text() == before
+
+
+def test_failed_disable_with_an_unreadable_settings_file_warns_and_continues(tmp_path, capsys):
+    run, _ = _fake_run({"disable": (1, "")})
+    update_claude_plugins(Logger(dry_run=False), SETTINGS, run=run, settings_file=tmp_path / "missing.json")
+    assert "next apply reports drift" in capsys.readouterr().out
+
+
 def test_plan_leaves_unmanaged_marketplaces_and_their_plugins_alone():
     labels = _labels(SETTINGS, {"m", "n", "other"}, ["a@m", "c@n", "d@n", "z@other"])
     assert labels == ["refresh marketplaces", "update a@m", "update c@n", "update d@n", "update z@other"]

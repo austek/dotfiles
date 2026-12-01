@@ -23,6 +23,7 @@ from dotfiles_setup import (
 from dotfiles_setup.approval import _approved_removals, removal_candidates
 from dotfiles_setup.backends import InstallResult
 from dotfiles_setup.claude_settings import (
+    SETTINGS_FILE,
     _merged_claude_settings,
     _settings_drift_exit_code,
     _write_claude_settings,
@@ -220,7 +221,9 @@ def _finish_install(
     args: argparse.Namespace, logger: Logger, env: Env, plan: _Install, claude_settings: dict[str, Any],
     path_entries: tuple[str, ...], inputs: install_flow.FlowInputs,
 ) -> int:
-    claude_plugins.update_claude_plugins(logger, claude_settings)
+    claude_plugins.update_claude_plugins(
+        logger, claude_settings, settings_file=env.claude_home / SETTINGS_FILE,
+    )
     doctor_cmd.report_after_apply(inputs.t, inputs.packages, env, dry_run=args.dry_run)
     _sync_foothold(logger, plan.preset, path_entries)
     if not (args.dry_run or _persist(logger, env, plan, inputs)):
