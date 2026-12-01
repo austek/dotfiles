@@ -1,3 +1,4 @@
+import json
 import os
 import pty
 import re
@@ -70,6 +71,24 @@ def tab(tmp_path: Path, line: str) -> str:
 def test_account_values_are_offered(tmp_path, line):
     out = tab(tmp_path, line)
     assert all(name in out for name in ("main", "work", "burst"))
+
+
+@pytest.mark.parametrize("line", ["claude --plugins=", "claude --plugins "])
+def test_only_disabled_plugins_are_offered(tmp_path, line):
+    claude_dir = tmp_path / "home" / ".claude"
+    claude_dir.mkdir(parents=True)
+    declared = {"alpha@m": False, "beta@m": False, "gamma@m": True}
+    (claude_dir / "settings.json").write_text(json.dumps({"enabledPlugins": declared}))
+    out = tab(tmp_path, line)
+    assert "alpha" in out and "beta" in out and "gamma" not in out
+
+
+def test_a_name_shared_by_two_marketplaces_is_offered_in_full(tmp_path):
+    claude_dir = tmp_path / "home" / ".claude"
+    claude_dir.mkdir(parents=True)
+    declared = {"twin@one": False, "twin@two": True}
+    (claude_dir / "settings.json").write_text(json.dumps({"enabledPlugins": declared}))
+    assert "twin@one" in tab(tmp_path, "claude --plugins=")
 
 
 @pytest.mark.parametrize("line", ["claude --with=", "claude --with "])

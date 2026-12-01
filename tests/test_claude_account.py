@@ -416,6 +416,52 @@ def test_an_empty_account_name_is_rejected(tmp_path, args):
     assert "needs a name" in result.stderr
 
 
+def _plugin_launch(tmp_path: Path, args: str) -> subprocess.CompletedProcess:
+    claude_dir = tmp_path / "home" / ".claude"
+    claude_dir.mkdir(parents=True, exist_ok=True)
+    declared = {"a@m": False, "b@m": True, "twin@m": False, "twin@n": False}
+    (claude_dir / "settings.json").write_text(json.dumps({"enabledPlugins": declared}))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    stub = bin_dir / "claude"
+    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$LOG"\n')
+    stub.chmod(0o755)
+    return _run(tmp_path, f"claude {args}")
+
+
+@pytest.mark.parametrize("args", ["--plugins a,twin@n -p hi", "--plugins=a --plugins twin@n -p hi"])
+def test_plugins_flag_enables_the_named_plugins_for_the_session(tmp_path, args):
+    result = _plugin_launch(tmp_path, args)
+    assert result.returncode == 0, result.stderr
+    flag, settings, *rest = _log(tmp_path)
+    assert (flag, rest) == ("--settings", ["-p", "hi"])
+    assert json.loads(settings) == {"enabledPlugins": {"a@m": True, "twin@n": True}}
+
+
+def test_plugins_flag_keeps_arguments_after_the_delimiter(tmp_path):
+    result = _plugin_launch(tmp_path, "--plugins a -p -- --burst")
+    assert result.returncode == 0, result.stderr
+    log = _log(tmp_path)
+    assert (log[0], log[2:]) == ("--settings", ["-p", "--", "--burst"])
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        ("--plugins missing", "no plugin 'missing'"),
+        ("--plugins twin", "'twin' matches twin@m, twin@n"),
+        ("--plugins", "--plugins needs a name"),
+        ("--plugins=, -p", "--plugins needs a name"),
+        ("--plugins a --settings x.json", "cannot be combined"),
+    ],
+)
+def test_plugins_flag_rejects_what_it_cannot_apply(tmp_path, args, message):
+    result = _plugin_launch(tmp_path, args)
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert _log(tmp_path) == []
+
+
 def test_a_failed_manifest_write_after_the_move_restores_the_old_name(tmp_path):
     _run(tmp_path, "claude-account create old")
     manifests = tmp_path / "home" / ".config" / "dotfiles" / "claude-accounts"
