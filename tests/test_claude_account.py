@@ -438,11 +438,12 @@ def test_plugins_flag_enables_the_named_plugins_for_the_session(tmp_path, args):
     assert json.loads(settings) == {"enabledPlugins": {"a@m": True, "twin@n": True}}
 
 
-def test_plugins_flag_keeps_arguments_after_the_delimiter(tmp_path):
-    result = _plugin_launch(tmp_path, "--plugins a -p -- --burst")
+@pytest.mark.parametrize("literal", ["--burst", "--settings", "--settings=x.json"])
+def test_plugins_flag_keeps_arguments_after_the_delimiter(tmp_path, literal):
+    result = _plugin_launch(tmp_path, f"--plugins a -p -- {literal}")
     assert result.returncode == 0, result.stderr
     log = _log(tmp_path)
-    assert (log[0], log[2:]) == ("--settings", ["-p", "--", "--burst"])
+    assert (log[0], log[2:]) == ("--settings", ["-p", "--", literal])
 
 
 @pytest.mark.parametrize(
