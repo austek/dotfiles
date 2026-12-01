@@ -1,9 +1,9 @@
 {
   "enabledPlugins": {
     "rust-analyzer-lsp@claude-plugins-official": true,
-    "proficiently@proficiently": true,
-    "python-clean-architecture@python-clean-architecture": true,
-    "sonarqube@claude-plugins-official": true
+    "proficiently@proficiently": false,
+    "python-clean-architecture@python-clean-architecture": false,
+    "sonarqube@claude-plugins-official": false
   },
   "hooks": {
     "PreToolUse": [

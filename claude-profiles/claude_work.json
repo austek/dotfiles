@@ -1,6 +1,6 @@
 {
   "enabledPlugins": {
-    "sonarqube@claude-plugins-official": true
+    "sonarqube@claude-plugins-official": false
   },
   "hooks": {
     "PreToolUse": [

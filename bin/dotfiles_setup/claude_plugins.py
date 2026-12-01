@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
+import stat
 import subprocess
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from dotfiles_setup import fsutil, settings_drift
 from dotfiles_setup.log import Logger
 
 Settings = dict[str, Any]
@@ -59,16 +62,27 @@ def _marketplace_adds(settings: Settings, registered: frozenset[str]) -> tuple[A
     )
 
 
+def _install_actions(plugin: str, enabled: bool) -> tuple[Action, ...]:
+    install = Action(f"install {plugin}", ("install", plugin, "--scope", "user"))
+    if enabled:
+        return (install,)
+    # `claude plugin install` enables the plugin in settings.json.
+    return (install, Action(f"disable {plugin}", ("disable", plugin, "--scope", "user")))
+
+
 def _plugin_installs(settings: Settings, installed: tuple[str, ...]) -> tuple[Action, ...]:
     return tuple(
-        Action(f"install {p}", ("install", p, "--scope", "user"))
-        for p in _enabled_plugins(settings) if p not in installed
+        action
+        for plugin, enabled in sorted(settings.get("enabledPlugins", {}).items())
+        if plugin not in installed and not plugin.endswith(BUILTIN_SUFFIX)
+        for action in _install_actions(plugin, bool(enabled))
     )
 
 
 def _plugin_removals(settings: Settings, installed: tuple[str, ...]) -> tuple[Action, ...]:
     enabled, managed = _enabled_plugins(settings), _managed_marketplaces(settings)
-    stale = [p for p in installed if p not in enabled and p.partition("@")[2] in managed]
+    declared = settings.get("enabledPlugins", {})
+    stale = [p for p in installed if p not in declared and p.partition("@")[2] in managed]
     return tuple(Action(f"uninstall {p}", ("uninstall", p, "--scope", "user")) for p in stale) if enabled else ()
 
 
@@ -111,29 +125,63 @@ def _snapshot(run: RunFn) -> tuple[frozenset[str], tuple[str, ...]] | None:
     return frozenset(m["name"] for m in marketplaces), tuple(user_ids)
 
 
-def _apply(action: Action, logger: Logger, run: RunFn) -> None:
+def _apply(action: Action, logger: Logger, run: RunFn) -> bool:
     if logger.dry_run_notice(f"Would {action.label}."):
-        return
+        return True
     logger.info(f"Running: {action.label}")
     try:
         result = _claude(*action.args, run=run)
     except OSError as exc:
         logger.warn(f"Could not {action.label}: {exc}")
-        return
+        return False
     if result.returncode != 0:
         logger.warn(f"Could not {action.label}: {result.stderr.strip() or result.stdout.strip()}")
+        return False
+    return True
 
 
-def _apply_all(actions: tuple[Action, ...], logger: Logger, run: RunFn) -> None:
+def _restore_disabled_flag(settings_file: Path | None, plugin: str, logger: Logger) -> None:
+    if settings_file is None:
+        return
+    try:
+        settings = json.loads(settings_file.read_text(encoding="utf-8"))
+        enabled = settings.setdefault("enabledPlugins", {})
+        if enabled.get(plugin) is False:
+            return
+        enabled[plugin] = False
+        mode = stat.S_IMODE(settings_file.stat().st_mode)
+        fsutil.atomic_write_text(settings_file, settings_drift.render(settings), mode)
+    except (OSError, ValueError) as exc:
+        logger.warn(f"Could not set {plugin} back to false in {settings_file}: {exc}; the next apply reports drift.")
+
+
+def _apply_in_order(actions: tuple[Action, ...], logger: Logger, run: RunFn, settings_file: Path | None) -> None:
+    """Applies actions one by one, skipping the disable of a plugin whose install failed. Afterwards every plugin
+    that had a disable action is set to false in the settings file, whatever an install or a dependency did to it, so
+    the file matches the recorded baseline."""
+    not_installed: set[str] = set()
+    for action in actions:
+        verb, target = action.args[0], action.args[1]
+        if verb == "disable" and target in not_installed:
+            continue
+        if not _apply(action, logger, run) and verb == "install":
+            not_installed.add(target)
+    if not logger.dry_run:
+        for target in dict.fromkeys(a.args[1] for a in actions if a.args[0] == "disable"):
+            _restore_disabled_flag(settings_file, target, logger)
+
+
+def _apply_all(actions: tuple[Action, ...], logger: Logger, run: RunFn, settings_file: Path | None) -> None:
     updates = [a for a in actions if a.args[0] == "update"]
-    for action in (a for a in actions if a not in updates):
-        _apply(action, logger, run)
+    _apply_in_order(tuple(a for a in actions if a not in updates), logger, run, settings_file)
     workers = 1 if logger.dry_run else UPDATE_WORKERS
     with ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(lambda a: _apply(a, logger, run), updates))
 
 
-def update_claude_plugins(logger: Logger, settings: Settings, run: RunFn = subprocess.run) -> None:
+def update_claude_plugins(
+    logger: Logger, settings: Settings, run: RunFn = subprocess.run, settings_file: Path | None = None,
+) -> None:
     """Applies (or, in a dry run, prints) the plan that syncs Claude Code with settings. Warns instead of raising."""
     try:
         snapshot = _snapshot(run)
@@ -141,7 +189,7 @@ def update_claude_plugins(logger: Logger, settings: Settings, run: RunFn = subpr
             logger.warn("Could not list Claude Code plugins; skipping plugin sync.")
             return
         actions = plan_actions(settings, *snapshot)
-        _apply_all(actions, logger, run)
+        _apply_all(actions, logger, run, settings_file)
     except FileNotFoundError:
         logger.warn("claude is not installed; skipping plugin sync.")
         return

@@ -1,11 +1,19 @@
 # Runs Claude Code on an account, optionally with temporary MCP servers/plugins (see _claude_with), inside a tmux session (see _claude_tmux).
 # --burst is --account burst; main is ~/.claude and any other account is ~/.claude-<name>, made by claude-account create.
 # --with <name>[,<name>...] enables entries for the session and saves them per account; a bare --with reuses the saved ones.
-# Usage: claude [--account <name> | --burst] [--with [<name>[,<name>...]]] [<claude-args>...]
+# --plugins <name>[,<name>...] enables plugins listed in enabledPlugins for this session only (see _claude_plugin_settings); nothing is saved.
+# Usage: claude [--account <name> | --burst] [--with [<name>[,<name>...]]] [--plugins <name>[,<name>...]] [<claude-args>...]
 claude() {
-  local -a accounts=() with_names=() rest=()
+  local -a accounts=() with_names=() plugin_names=() rest=()
   local -i with_bare=0
   _claude_parse_args "$@" || return
+  local plugin_settings=
+  if (( $#plugin_names )); then
+    local -a options=("${(@)rest[1,${rest[(i)--]}]}")
+    [[ -z ${(M)options:#--settings(|=*)} ]] || { print -ru2 -- "claude: --plugins and --settings cannot be combined"; return 2 }
+    plugin_settings=$(_claude_plugin_settings $plugin_names) || return
+    rest=(--settings $plugin_settings "${rest[@]}")
+  fi
   local -a distinct=(${(u)accounts})
   (( $#distinct > 1 )) && { print -ru2 -- "claude: conflicting accounts: ${(j:, :)distinct}"; return 2 }
   local account=${distinct[1]:-main} dir key
@@ -37,7 +45,10 @@ claude() {
       _claude_with $with_names -- "${rest[@]}"
     else
       (( $#env_args )) && cmd=(env $env_args $cmd)
-      _claude_tmux $account $cmd "${rest[@]}"
+      local label=$account
+      # A distinct tmux label stops a reattach to a session that runs other plugins.
+      [[ -n $plugin_settings ]] && label+=-plugins-${"$(print -rn -- $plugin_settings | cksum)"%% *}
+      _claude_tmux $label $cmd "${rest[@]}"
     fi
   )
 }

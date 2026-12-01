@@ -1,0 +1,15 @@
+# Prints the --settings JSON that enables plugins for one session. Each name is <plugin>@<marketplace>, or a bare <plugin> that matches exactly one entry of enabledPlugins in ~/.claude/settings.json.
+# Usage: _claude_plugin_settings <name>...
+_claude_plugin_settings() {
+  local file=$HOME/.claude/settings.json name found
+  local -aU ids=()
+  local -a matches
+  for name in "$@"; do
+    found=$(jq -r --arg name "$name" '.enabledPlugins // {} | keys[] | select(. == $name or split("@")[0] == $name)' $file) || return
+    matches=(${(f)found})
+    (( $#matches )) || { print -ru2 -- "claude: no plugin '$name' in $file"; return 1 }
+    (( $#matches == 1 )) || { print -ru2 -- "claude: '$name' matches ${(j:, :)matches}"; return 1 }
+    ids+=($matches)
+  done
+  jq -cn '{enabledPlugins: ($ARGS.positional | map({(.): true}) | add)}' --args "${(@o)ids}"
+}
