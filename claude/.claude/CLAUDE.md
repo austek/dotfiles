@@ -53,7 +53,7 @@
   - `git diff`: Restrict to target files (`git diff -- <file>`) or names only (`git diff --name-only`).
   - File/Directory discovery: Pipe to `head -n 20` (e.g., `fd ... | head -20`).
   - Test executions: Run single targeted tests (`mvn test -Dtest=MyTest#method` or `pytest path/to/test.py::test_fn`), never the whole suite unless explicitly asked.
-- **Unbounded Output**: Cap any command that can print thousands of lines with `| head` or a summarizing `jq`. Never pipe a test run to `head`: write its output to a log file, read the summary, and check the test command's own exit status.
+- **Unbounded Output**: Cap any command that can print thousands of lines with `| head` or a summarizing `jq`. Never pipe a command that must run to completion (tests, builds) to `head`: write its output to a log file, read the summary, and check the command's own exit status.
 
 # Tickets & Modifying Code
 - **Verify**: Use `verifying-code-claims` skill to trace a change's actual effect.

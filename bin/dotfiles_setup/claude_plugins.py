@@ -156,18 +156,19 @@ def _restore_disabled_flag(settings_file: Path | None, plugin: str, logger: Logg
 
 
 def _apply_in_order(actions: tuple[Action, ...], logger: Logger, run: RunFn, settings_file: Path | None) -> None:
-    """Applies actions one by one. A plugin whose install or disable failed is set back to false in the settings
-    file, so it matches the recorded baseline; the disable command is skipped after a failed install."""
+    """Applies actions one by one, skipping the disable of a plugin whose install failed. Afterwards every plugin
+    that had a disable action is set to false in the settings file, whatever an install or a dependency did to it, so
+    the file matches the recorded baseline."""
     not_installed: set[str] = set()
     for action in actions:
         verb, target = action.args[0], action.args[1]
         if verb == "disable" and target in not_installed:
+            continue
+        if not _apply(action, logger, run) and verb == "install":
+            not_installed.add(target)
+    if not logger.dry_run:
+        for target in dict.fromkeys(a.args[1] for a in actions if a.args[0] == "disable"):
             _restore_disabled_flag(settings_file, target, logger)
-        elif not _apply(action, logger, run):
-            if verb == "install":
-                not_installed.add(target)
-            elif verb == "disable":
-                _restore_disabled_flag(settings_file, target, logger)
 
 
 def _apply_all(actions: tuple[Action, ...], logger: Logger, run: RunFn, settings_file: Path | None) -> None:

@@ -137,6 +137,24 @@ def test_failed_install_leaves_an_already_false_settings_file_untouched(tmp_path
     assert target.read_text() == before
 
 
+def test_a_plugin_re_enabled_by_a_later_install_is_set_back_to_false_at_the_end(tmp_path):
+    target = tmp_path / "settings.json"
+    target.write_text(json.dumps({"enabledPlugins": {"d@n": True}}))
+    run, calls = _fake_run()
+    update_claude_plugins(Logger(dry_run=False), SETTINGS, run=run, settings_file=target)
+    assert ("disable", "d@n", "--scope", "user") in calls
+    assert json.loads(target.read_text())["enabledPlugins"]["d@n"] is False
+
+
+def test_a_dry_run_never_writes_the_settings_file(tmp_path):
+    target = tmp_path / "settings.json"
+    target.write_text(json.dumps({"enabledPlugins": {"d@n": True}}))
+    before = target.read_text()
+    run, _ = _fake_run()
+    update_claude_plugins(Logger(dry_run=True), SETTINGS, run=run, settings_file=target)
+    assert target.read_text() == before
+
+
 def test_failed_disable_sets_the_plugin_back_to_false_in_the_settings_file(tmp_path):
     target = tmp_path / "settings.json"
     target.write_text(json.dumps({"enabledPlugins": {"d@n": True}}))
