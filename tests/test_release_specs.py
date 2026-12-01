@@ -21,12 +21,12 @@ LEGACY = {
         "istio-1.32.0-linux-amd64.tar.gz", "targz",
     ),
     "awscli": (
-        "AWS CLI", "2.40.3", "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.40.3.zip", "awscliv2-2.40.3.zip", "zip",
+        "AWS CLI", "2.42.2", "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.42.2.zip", "awscliv2-2.42.2.zip", "zip",
     ),
     "zizmor": (
-        "zizmor", "v1.32.0",
-        "https://github.com/zizmorcore/zizmor/releases/download/v1.32.0/zizmor-x86_64-unknown-linux-gnu.tar.gz",
-        "zizmor-v1.32.0.tar.gz", "targz",
+        "zizmor", "v1.33.1",
+        "https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz",
+        "zizmor-v1.33.1.tar.gz", "targz",
     ),
     "mcp-grafana": (
         "mcp-grafana", "v2.3.0",

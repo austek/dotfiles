@@ -6,7 +6,7 @@
 c0f3213a3b9ccdf88b005eb91c406c1c0186fbdc3115385907d8cced6313cf41  https://github.com/fullstorydev/grpcurl/releases/download/v1.9.4/grpcurl_1.9.4_linux_amd64.deb
 0d9dbfc26068b218e7ed84b104748cadc6e3cf733c0afd35465306fb39b9523c  https://github.com/jesseduffield/lazydocker/releases/download/v0.25.2/lazydocker_0.25.2_Linux_x86_64.tar.gz
 b9cc0d427e2742b63ade28e15332a4b5da37ebf2d777a25ba22cc91bbfd51fbf  https://github.com/istio/istio/releases/download/1.32.0/istio-1.32.0-linux-amd64.tar.gz
-bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b  https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
+3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
 f808ea13d236e549a9fffa14b28398d30b5393623141307c916e26f5e7746671  https://github.com/grafana/mcp-grafana/releases/download/v2.3.0/mcp-grafana_Linux_x86_64.tar.gz
 265e1080d1a5e8818f954648ed60e8238889c683c13a506d748677d4f0608a52  https://github.com/collibra/chip/releases/download/v0.0.67/chip-0.0.67-linux-amd64
 29818b6729dc9262b692307470d0558d027725e738be5dd47c760261868a2634  https://dl.k8s.io/release/v1.36.6/bin/linux/amd64/kubectl
@@ -19,17 +19,17 @@ aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  https://github
 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973  https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64
-4770c06c4ecfc8ba94b60d89e6c7018ab7ea2cf5341b1ef05f6f93c5d6e8b705  https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.42.2.zip
+eb2181c8f391ee63acbadf53b13a80efe8702cbfef6a7da99a57e60631b47665  https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.42.2.zip
 43add3c33c9b86ee560adc8579261e8e26465a101b281720937c6d1d4967b3e4  https://download.jetbrains.com/toolbox/jetbrains-toolbox-3.9.1.89198.tar.gz
 5cd7b9f1e6dc7226a44193df23d0664790496e8267f26152b0cbbd5888025444  https://cdn.zoom.us/prod/7.2.5.6661/zoom_amd64.deb
-7baa36baab285cb46101af958b8f7be6305458db9a44d8b3d0938d61f38597d7  https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.8.0-6733682917113856/linux-x64/Antigravity%20IDE.tar.gz
+f0193df2558e35ff98fafe829a5c318a1ae0957942343597eb9f97098e276b23  https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.9.0-4671306730438656/linux-x64/Antigravity%20IDE.tar.gz
 
 # Installer scripts. Several track a moving branch, so an upstream change fails the check until re-recorded.
-85ae798116fa0dda42a627333b36903b71291785c7395ad3634f8419f7adaeb5  https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh
+421809b558208d823054754db0dafcbf2b47cdf1fee8b78dc7232066048dd844  https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh
 d890e2fef6fa991b19cde2e608199bc1dca4e37f41f884edf8849ff693048de6  https://sh.rustup.rs
 434360efbde4d2ee31940ff28130fc6ec66121f1e1afc84aa37504752c4babb0  https://get.sdkman.io?rcupdate=false
 3f9f1b6269deddc51cdcab2a689f54821e6e62c24401f970de4bfafad328b2ef  https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh
 045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh
 748d55d713d0f17685bd68204a451f318b8bab814ac548d7a054740eb4c3a46f  https://cli.coderabbit.ai/install.sh
 cb68f168a6b22279a58ff58da052792237b17dbcf35a16e86e38bcbfc6bf3d6a  https://raw.githubusercontent.com/SonarSource/sonarqube-cli/refs/tags/1.11.0.16877/user-scripts/install.sh
-4d8fa56e00f16b66feecacbd943773c61d61ab768b13856de350d86fd8740e2f  https://astral.sh/uv/0.13.9/install.sh
+ccc888115ac831bd9c30855c1d4abeae32fce679701d2aac8e72eb0beffb41c2  https://astral.sh/uv/0.13.9/install.sh
