@@ -28,11 +28,6 @@ LEGACY = {
         "https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz",
         "zizmor-v1.33.1.tar.gz", "targz",
     ),
-    "mcp-grafana": (
-        "mcp-grafana", "v2.3.0",
-        "https://github.com/grafana/mcp-grafana/releases/download/v2.3.0/mcp-grafana_Linux_x86_64.tar.gz",
-        "mcp-grafana-v2.3.0.tar.gz", "targz",
-    ),
     "chip": (
         "chip", "0.0.67", "https://github.com/collibra/chip/releases/download/v0.0.67/chip-0.0.67-linux-amd64",
         "chip-0.0.67", "binary",

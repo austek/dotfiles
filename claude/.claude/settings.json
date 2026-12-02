@@ -149,7 +149,7 @@
     "babysit-pane@ustekai-skills": true,
     "claude-md-management@claude-plugins-official": false,
     "code-craftsmanship@wondelai-skills": false,
-    "code-modernization@claude-plugins-official": true,
+    "code-modernization@claude-plugins-official": false,
     "code-review@claude-plugins-official": false,
     "code-simplifier@claude-plugins-official": false,
     "dev-utilities@ustekai-skills": true,

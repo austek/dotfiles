@@ -93,14 +93,11 @@ def test_only_the_first_separator_is_consumed(tmp_path):
     assert _calls(tmp_path)[1] == ["claude", "--", "--burst"]
 
 
-def test_builtin_grafana_placeholder_is_passed_unexpanded(tmp_path):
-    env = _setup(tmp_path) | {"GRAFANA_SERVICE_ACCOUNT_TOKEN": "s3cret"}
-    result = _run(tmp_path, "_claude_with grafana", env)
+def test_builtin_coralogix_placeholder_is_passed_unexpanded(tmp_path):
+    env = _setup(tmp_path) | {"CORALOGIX_API_KEY": "s3cret"}
+    result = _run(tmp_path, "_claude_with coralogix", env)
     assert result.returncode == 0, result.stderr
-    assert (
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN=${GRAFANA_SERVICE_ACCOUNT_TOKEN}"
-        in _calls(tmp_path)[0]
-    )
+    assert "Authorization: Bearer ${CORALOGIX_API_KEY}" in _calls(tmp_path)[0]
 
 
 def test_missing_placeholder_secret_skips_the_entry(tmp_path):
@@ -138,9 +135,9 @@ def test_revert_runs_on_sigterm_and_exit_status_is_143(tmp_path):
     (tmp_path / "bin" / "claude").write_text(
         RECORDER + 'case "$1" in mcp) ;; *) kill -TERM $PPID; sleep 0.3 ;; esac\n'
     )
-    result = _run(tmp_path, "_claude_with idea", env)
+    result = _run(tmp_path, "_claude_with sonarqube", env)
     assert result.returncode == 143
-    assert ["claude", "mcp", "remove", "idea", "-s", "local"] in _calls(tmp_path)
+    assert ["claude", "mcp", "remove", "sonarqube", "-s", "local"] in _calls(tmp_path)
 
 
 def test_claude_exit_status_is_propagated_after_revert(tmp_path):
@@ -148,9 +145,9 @@ def test_claude_exit_status_is_propagated_after_revert(tmp_path):
     (tmp_path / "bin" / "claude").write_text(
         RECORDER + 'case "$1" in mcp) ;; *) exit 7 ;; esac\n'
     )
-    result = _run(tmp_path, "_claude_with idea", env)
+    result = _run(tmp_path, "_claude_with sonarqube", env)
     assert result.returncode == 7
-    assert _calls(tmp_path)[-1] == ["claude", "mcp", "remove", "idea", "-s", "local"]
+    assert _calls(tmp_path)[-1] == ["claude", "mcp", "remove", "sonarqube", "-s", "local"]
 
 
 def test_already_enabled_is_left_alone_and_not_reverted(tmp_path):
@@ -158,8 +155,8 @@ def test_already_enabled_is_left_alone_and_not_reverted(tmp_path):
     (tmp_path / "bin" / "claude").write_text(
         RECORDER + 'case "$1" in mcp) echo "already exists" >&2; exit 1 ;; esac\n'
     )
-    result = _run(tmp_path, "_claude_with idea", env)
-    assert "idea already enabled" in result.stdout
+    result = _run(tmp_path, "_claude_with sonarqube", env)
+    assert "sonarqube already enabled" in result.stdout
     assert not any(call[1:3] == ["mcp", "remove"] for call in _calls(tmp_path))
 
 
@@ -191,16 +188,16 @@ def test_extension_hint_stays_silent_for_other_names(tmp_path):
 
 def test_entry_without_revert_is_skipped_and_reported(tmp_path):
     ext = "restore_argv_norev=(claude mcp add norev)\n"
-    result = _run(tmp_path, "_claude_with norev idea", _setup(tmp_path, ext))
+    result = _run(tmp_path, "_claude_with norev sonarqube", _setup(tmp_path, ext))
     assert "no revert entry for 'norev'" in result.stderr
     assert "claude --with: running WITHOUT: norev" in result.stderr
     assert not any(call[1:4] == ["mcp", "add", "norev"] for call in _calls(tmp_path))
-    assert any(call[1:4] == ["mcp", "add", "--transport"] for call in _calls(tmp_path))
+    assert any(call[1:4] == ["mcp", "add", "sonarqube"] for call in _calls(tmp_path))
 
 
 def test_partial_skip_warns_before_launching_claude(tmp_path):
     env = _setup(tmp_path, EXTENSION)
-    result = _run(tmp_path, "_claude_with idea tricky nope -- go", env)
+    result = _run(tmp_path, "_claude_with sonarqube tricky nope -- go", env)
     assert result.returncode == 0
     assert "claude --with: running WITHOUT: tricky nope" in result.stderr
     assert _calls(tmp_path)[1] == ["claude", "go"]
@@ -211,8 +208,8 @@ def test_failed_add_counts_as_skipped(tmp_path):
     (tmp_path / "bin" / "claude").write_text(
         RECORDER + 'case "$1" in mcp) echo boom >&2; exit 1 ;; esac\n'
     )
-    result = _run(tmp_path, "_claude_with idea", env)
-    assert "failed to add idea" in result.stderr
+    result = _run(tmp_path, "_claude_with sonarqube", env)
+    assert "failed to add sonarqube" in result.stderr
     assert "nothing enabled, aborting" in result.stderr
     assert result.returncode == 1
 
@@ -227,9 +224,9 @@ def test_failed_revert_tells_the_user_how_to_clean_up(tmp_path):
     (tmp_path / "bin" / "claude").write_text(
         RECORDER + 'case "$2" in remove) exit 1 ;; esac\n'
     )
-    result = _run(tmp_path, "_claude_with idea", env)
+    result = _run(tmp_path, "_claude_with sonarqube", env)
     assert (
-        "claude --with: failed to revert idea; run: claude mcp remove idea -s local"
+        "claude --with: failed to revert sonarqube; run: claude mcp remove sonarqube -s local"
         in result.stderr
     )
 
@@ -251,7 +248,7 @@ def test_failed_revert_hint_shows_the_entrys_own_revert_command(tmp_path):
 
 def test_old_restore_commands_format_is_flagged(tmp_path):
     ext = 'restore_commands[old]="claude mcp add old"\nrevert_commands[old]="claude mcp remove old"\n'
-    result = _run(tmp_path, "_claude_with idea", _setup(tmp_path, ext))
+    result = _run(tmp_path, "_claude_with sonarqube", _setup(tmp_path, ext))
     assert "uses the removed restore_commands format" in result.stderr
     assert (
         "restore_argv_<id>/revert_argv_<id>/claude_with_secrets_<id>" in result.stderr
@@ -260,7 +257,7 @@ def test_old_restore_commands_format_is_flagged(tmp_path):
 
 def test_invalid_declared_secret_name_skips_the_entry(tmp_path):
     ext = "restore_argv_bad=(claude mcp add bad)\nrevert_argv_bad=(claude mcp remove bad)\nclaude_with_secrets_bad=('X;y')\n"
-    result = _run(tmp_path, "_claude_with bad idea", _setup(tmp_path, ext))
+    result = _run(tmp_path, "_claude_with bad sonarqube", _setup(tmp_path, ext))
     assert "invalid secret name 'X;y'" in result.stderr
     assert "running WITHOUT: bad" in result.stderr
     assert not any(call[1:4] == ["mcp", "add", "bad"] for call in _calls(tmp_path))
@@ -303,15 +300,15 @@ def _cksum(text: str) -> str:
 
 def test_tmux_session_name_starts_with_the_account(tmp_path):
     env = _tmux_stub(tmp_path) | {"DOTFILES_CLAUDE_ACCOUNT": "burst"}
-    _pty_run(tmp_path, "_claude_with idea", env)
-    assert _calls(tmp_path)[0][1].startswith("burst-with-idea-")
+    _pty_run(tmp_path, "_claude_with sonarqube", env)
+    assert _calls(tmp_path)[0][1].startswith("burst-with-sonarqube-")
 
 
 def test_tmux_reexec_forwards_session_name_and_arguments_intact(tmp_path):
     env = _tmux_stub(tmp_path)
-    _pty_run(tmp_path, "_claude_with sonarqube idea -- --resume 'a b'", env)
+    _pty_run(tmp_path, "_claude_with sonarqube coralogix -- --resume 'a b'", env)
     call = _calls(tmp_path)[0]
-    session = f"main-with-idea-sonarqube-{_cksum('sonarqube idea -- --resume a b')}"
+    session = f"main-with-coralogix-sonarqube-{_cksum('sonarqube coralogix -- --resume a b')}"
     assert call == [
         "_claude_tmux",
         session,
@@ -320,7 +317,7 @@ def test_tmux_reexec_forwards_session_name_and_arguments_intact(tmp_path):
         'if [[ -n ${DOTFILES_CLAUDE_API_KEY-} ]]; then export ANTHROPIC_API_KEY=$DOTFILES_CLAUDE_API_KEY; elif [[ ${DOTFILES_CLAUDE_ACCOUNT:-main} != main ]]; then unset ANTHROPIC_API_KEY; fi; _claude_with "$@"',
         "_claude_with",
         "sonarqube",
-        "idea",
+        "coralogix",
         "--",
         "--resume",
         "a b",
@@ -329,7 +326,7 @@ def test_tmux_reexec_forwards_session_name_and_arguments_intact(tmp_path):
 
 def test_tmux_session_name_is_stable_across_runs(tmp_path):
     env = _tmux_stub(tmp_path)
-    _pty_run(tmp_path, "_claude_with idea; _claude_with idea", env)
+    _pty_run(tmp_path, "_claude_with sonarqube; _claude_with sonarqube", env)
     calls = _calls(tmp_path)
     assert len(calls) == 2
     assert calls[0][1] == calls[1][1]
@@ -337,14 +334,14 @@ def test_tmux_session_name_is_stable_across_runs(tmp_path):
 
 def test_tmux_session_selection_stops_at_double_dash(tmp_path):
     env = _tmux_stub(tmp_path)
-    _pty_run(tmp_path, "_claude_with idea -- zzz aaa", env)
-    assert _calls(tmp_path)[0][1].startswith("main-with-idea-")
+    _pty_run(tmp_path, "_claude_with sonarqube -- zzz aaa", env)
+    assert _calls(tmp_path)[0][1].startswith("main-with-sonarqube-")
 
 
 @pytest.mark.parametrize("flag", ["--print", "-p"])
 def test_print_flag_bypasses_the_tmux_reexec(tmp_path, flag):
     env = _tmux_stub(tmp_path)
-    _pty_run(tmp_path, f"_claude_with idea -- {flag} hi", env)
+    _pty_run(tmp_path, f"_claude_with sonarqube -- {flag} hi", env)
     calls = _calls(tmp_path)
     assert all(call[0] != "_claude_tmux" for call in calls)
     assert ["claude", flag, "hi"] in calls
@@ -352,7 +349,7 @@ def test_print_flag_bypasses_the_tmux_reexec(tmp_path, flag):
 
 def test_tmux_env_bypasses_the_reexec(tmp_path):
     env = _tmux_stub(tmp_path) | {"TMUX": "/tmp/x,1,0"}
-    _pty_run(tmp_path, "_claude_with idea", env)
+    _pty_run(tmp_path, "_claude_with sonarqube", env)
     calls = _calls(tmp_path)
     assert all(call[0] != "_claude_tmux" for call in calls)
     assert ["claude"] in calls

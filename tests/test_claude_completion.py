@@ -94,11 +94,11 @@ def test_a_name_shared_by_two_marketplaces_is_offered_in_full(tmp_path):
 @pytest.mark.parametrize("line", ["claude --with=", "claude --with "])
 def test_with_names_are_offered(tmp_path, line):
     out = tab(tmp_path, line)
-    assert all(name in out for name in ("idea", "sonarqube", "grafana"))
+    assert all(name in out for name in ("sonarqube", "coralogix"))
 
 
 def test_with_continues_after_a_comma(tmp_path):
-    assert "sonarqube" in tab(tmp_path, "claude --with=idea,")
+    assert "coralogix" in tab(tmp_path, "claude --with=sonarqube,")
 
 
 @pytest.mark.parametrize(

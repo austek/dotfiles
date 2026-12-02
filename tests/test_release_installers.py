@@ -363,14 +363,10 @@ def test_istioctl_installs_the_binary_from_the_versioned_directory(tmp_path):
     assert not machine.ran("sudo")
 
 
-@pytest.mark.parametrize(("spec", "url"), [
-    (ri.ZIZMOR, "https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz"),
-    (ri.MCP_GRAFANA, "https://github.com/grafana/mcp-grafana/releases/download/v2.3.0/mcp-grafana_Linux_x86_64.tar.gz"),
-], ids=lambda value: getattr(value, "name", ""))
-def test_zizmor_and_mcp_grafana_download_their_pinned_tag(tmp_path, spec, url):
-    t, downloads = make(tmp_path, Machine(), payload=tarball(spec.name))
-    ri.install_release(t, spec)
-    assert downloads == [url]
+def test_zizmor_downloads_its_pinned_tag(tmp_path):
+    t, downloads = make(tmp_path, Machine(), payload=tarball(ri.ZIZMOR.name))
+    ri.install_release(t, ri.ZIZMOR)
+    assert downloads == ["https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz"]
 
 
 @pytest.mark.parametrize("spec", PINNED_SPECS, ids=lambda spec: spec.name)
@@ -679,7 +675,7 @@ def test_user_stage_tools_never_run_the_sudo_release_installers(tmp_path):
     machine = Machine()
     t, downloads = make(tmp_path, machine, payload=b"\x7fELF")
     assert tools.install_tools(
-        t, {"chip", "zoom", "istioctl", "awscli", "lazydocker", "zizmor", "mcp-grafana", "kubectl", "helm", "flux",
+        t, {"chip", "zoom", "istioctl", "awscli", "lazydocker", "zizmor", "kubectl", "helm", "flux",
             "kubeconform", "cargo-deny", "sops"},
     )
     assert downloads == []
@@ -695,7 +691,7 @@ def test_release_installers_run_after_the_script_installers(tmp_path):
 
 
 BINARY_PACKAGES = (
-    "lazydocker", "istioctl", "awscli", "zizmor", "mcp-grafana", "chip", "kubectl", "helm", "flux", "kubeconform",
+    "lazydocker", "istioctl", "awscli", "zizmor", "chip", "kubectl", "helm", "flux", "kubeconform",
     "cargo-deny", "sops", "kind", "actionlint", "gitleaks", "yq",
 )
 

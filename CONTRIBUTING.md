@@ -105,7 +105,7 @@ Put a package in the narrowest file that covers every machine that needs it. A p
 | vendor installer | URL and digest in `packages/checksums.txt` | `mise run pin`, then review the diff: it trusts whatever the URL serves now |
 | `mise.toml` (repo dev tools only) | pinned in the file | Renovate |
 
-Renovate bumps the version and URL together for lazydocker, istioctl, AWS CLI, zizmor and mcp-grafana, but cannot recompute the digest. Run `mise run pin <url substring>` on its PR. It bumps no version for zoom or JetBrains Toolbox, and bumps Antigravity's `PINNED_BUILD` without that build's `checksums.txt` URL, so those need the same follow-up edits by hand. `pin` only updates a URL already listed in `checksums.txt`, so change the URL there first after a hand bump. The nightly `pin-check` workflow reports digest drift.
+Renovate bumps the version and URL together for lazydocker, istioctl, AWS CLI and zizmor, but cannot recompute the digest. Run `mise run pin <url substring>` on its PR. It bumps no version for zoom or JetBrains Toolbox, and bumps Antigravity's `PINNED_BUILD` without that build's `checksums.txt` URL, so those need the same follow-up edits by hand. `pin` only updates a URL already listed in `checksums.txt`, so change the URL there first after a hand bump. The nightly `pin-check` workflow reports digest drift.
 
 ### 4. Checklist per mechanism
 
