@@ -1,5 +1,6 @@
 import hashlib
 import io
+import os
 import subprocess
 import tarfile
 import zipfile
@@ -125,6 +126,8 @@ def payload_for(spec):
         return zipball("aws/install", 0o755)
     if spec is ri.JETBRAINS_TOOLBOX:
         return tarball("jb/jetbrains-toolbox")
+    if spec.kind == "zip":
+        return zipball(spec.binary, 0o755)
     return tarball(spec.name)
 
 
@@ -657,6 +660,29 @@ def test_upgrade_skips_chip_when_it_is_not_installed_or_not_wanted(tmp_path, man
     assert not machine.ran(str(managed_chip))
 
 
+def test_upgrade_installs_the_bw_pin_from_its_zip_over_an_older_binary(tmp_path):
+    managed = tmp_path / ".local" / "bin" / "bw"
+    managed.parent.mkdir(parents=True)
+    managed.write_text("")
+    managed.chmod(0o755)
+    payload = io.BytesIO()
+    with zipfile.ZipFile(payload, "w") as archive:
+        archive.writestr("bw", "new")
+
+    class BwMachine(Machine):
+        def __call__(self, argv, **kwargs):
+            result = super().__call__(argv, **kwargs)
+            if argv == [str(managed), "--version"]:
+                return SimpleNamespace(returncode=0, stdout="2026.10.1\n", stderr="")
+            return result
+
+    t, downloads = make(tmp_path, BwMachine(), payload=payload.getvalue())
+    ri.upgrade_user_binaries(t, {"bw"})
+    assert downloads == [ri.SPEC_DATA["bw"].download_url]
+    assert managed.read_text() == "new"
+    assert os.access(managed, os.X_OK)
+
+
 def test_install_tools_without_upgrade_skips_an_installed_zoom(tmp_path):
     machine = Machine(dpkg_listing=zoom_listing("7.2.1.5760"))
     t, downloads = make(tmp_path, machine)
@@ -692,7 +718,7 @@ def test_release_installers_run_after_the_script_installers(tmp_path):
 
 BINARY_PACKAGES = (
     "lazydocker", "istioctl", "awscli", "zizmor", "chip", "kubectl", "helm", "flux", "kubeconform",
-    "cargo-deny", "sops", "kind", "actionlint", "gitleaks", "yq",
+    "cargo-deny", "sops", "kind", "actionlint", "gitleaks", "yq", "bw",
 )
 
 

@@ -1,1 +1,2 @@
 # Homelab-only extras. Shared Rust tooling lives in apt_rust.txt.
+bw

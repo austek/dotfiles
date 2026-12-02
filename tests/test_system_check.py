@@ -117,7 +117,7 @@ def test_an_installed_sudo_release_tool_is_not_a_reason(tmp_path, nosnap, monkey
 
 
 @pytest.mark.parametrize("package", [
-    "lazydocker", "istioctl", "awscli", "zizmor", "chip", "kubectl", "helm", "flux", "kubeconform", "sops",
+    "lazydocker", "istioctl", "awscli", "zizmor", "chip", "kubectl", "helm", "flux", "kubeconform", "sops", "bw",
 ])
 def test_a_missing_pinned_binary_alone_is_not_a_reason(tmp_path, nosnap, monkeypatch, package):
     monkeypatch.setattr("platform.machine", lambda: "x86_64")

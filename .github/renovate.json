@@ -176,6 +176,19 @@
     },
     {
       "customType": "regex",
+      "description": "Bitwarden CLI release (tags are cli-v<version>, other clients share the repo): version constant and the checksums.txt URL; the digest stays stale until re-recorded",
+      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
+      "matchStrings": [
+        "\"package\": \"bw\".*?\"version\": \"(?<currentValue>[^\"]+)\"",
+        "bitwarden/clients/releases/download/cli-v(?<currentValue>\\d[^/\\s\"]*)/",
+        "bw-bit-linux-(?<currentValue>\\d[\\d.]*)\\.zip"
+      ],
+      "depNameTemplate": "bitwarden/clients",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^cli-v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
       "description": "kind node image used by kdev",
       "managerFilePatterns": ["/^local/\\.local/bin/kdev$/"],
       "matchStrings": ["K8S_VERSION=\"(?<currentValue>v[^\"]+)\""],
