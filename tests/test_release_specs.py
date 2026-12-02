@@ -74,6 +74,11 @@ LEGACY = {
         "yq", "v4.54.3", "https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64",
         "yq-v4.54.3", "binary",
     ),
+    "bw": (
+        "Bitwarden CLI", "2026.11.1",
+        "https://github.com/bitwarden/clients/releases/download/cli-v2026.11.1/bw-bit-linux-2026.11.1.zip",
+        "bw-2026.11.1.zip", "zip",
+    ),
 }
 GOOD = {
     "package": "tool", "name": "Tool", "version": "1.0", "url": "https://example.com/{version}/tool.tgz",

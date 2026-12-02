@@ -80,6 +80,12 @@ def test_every_shipped_preset_installs_the_kubernetes_tools(preset):
     assert K8S_TOOLS <= set(resolve_packages(REPO / "packages", manifest).value)
 
 
+@pytest.mark.parametrize(("preset", "has_bw"), [("personal", True), ("homelab", True), ("work", False)])
+def test_only_personal_and_homelab_install_the_bitwarden_cli(preset, has_bw):
+    manifest = load_preset(REPO / "presets", preset).value
+    assert ("bw" in resolve_packages(REPO / "packages", manifest).value) is has_bw
+
+
 def test_resolve_packages_returns_err_for_missing_files(tmp_path):
     (tmp_path / "common.txt").write_text("zsh\n")
     preset = Preset(

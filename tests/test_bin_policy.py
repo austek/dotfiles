@@ -66,7 +66,7 @@ def zipball(member: str) -> bytes:
 
 def payload_for(spec: ri.ReleaseSpec) -> bytes:
     if spec.kind == "zip":
-        return zipball("aws/install")
+        return zipball("aws/install" if spec.binary == "aws" else spec.binary)
     if spec.kind == "binary":
         return b"\x7fELF"
     return tarball(spec.binary or "jetbrains-toolbox")
