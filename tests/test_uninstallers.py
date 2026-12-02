@@ -187,6 +187,18 @@ def test_remove_cozempic_deletes_its_cli_and_data_and_nothing_else(tmp_path):
     assert not (tmp_path / ".cozempic").exists()
 
 
+def test_remove_grafana_deletes_its_binary_and_mcp_registration_and_nothing_else(tmp_path):
+    bin_dir = tmp_path / ".local/bin"
+    bin_dir.mkdir(parents=True)
+    for name in ("mcp-grafana", "chip"):
+        (bin_dir / name).write_text("x")
+    (tmp_path / ".claude.json").write_text('{"mcpServers": {"grafana": {}}}')
+    machine = Machine()
+    assert un.remove(make(tmp_path, machine), "grafana") is True
+    assert machine.ran("claude", "mcp", "remove", "grafana", "--scope", "user")
+    assert sorted(p.name for p in bin_dir.iterdir()) == ["chip"]
+
+
 def test_remove_unlinks_a_symlinked_dir_without_touching_its_target(tmp_path):
     target = tmp_path / "elsewhere"
     target.mkdir()

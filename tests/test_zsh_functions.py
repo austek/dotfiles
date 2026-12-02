@@ -50,18 +50,18 @@ def _claude_stub(tmp_path: Path, extra: str = "") -> None:
 
 def test_claude_with_enables_then_reverts_on_normal_exit(tmp_path):
     _claude_stub(tmp_path)
-    result = _run(tmp_path, "_claude_with idea -- --resume")
+    result = _run(tmp_path, "_claude_with sonarqube -- --resume")
     assert result.returncode == 0
     lines = _log(tmp_path)
-    assert lines[0].startswith("claude mcp add --transport http idea")
+    assert lines[0].startswith("claude mcp add sonarqube")
     assert lines[1] == "claude --resume"
-    assert lines[2] == "claude mcp remove idea -s local"
+    assert lines[2] == "claude mcp remove sonarqube -s local"
 
 
 def test_claude_with_reverts_when_shell_receives_sigterm(tmp_path):
     _claude_stub(tmp_path, 'case "$1" in mcp) ;; *) kill -TERM $PPID; sleep 0.3 ;; esac')
-    result = _run(tmp_path, "_claude_with idea")
-    assert "claude mcp remove idea -s local" in _log(tmp_path)
+    result = _run(tmp_path, "_claude_with sonarqube")
+    assert "claude mcp remove sonarqube -s local" in _log(tmp_path)
     assert result.returncode == 143
 
 
@@ -302,19 +302,18 @@ def test_claude_sends_no_telemetry_on_the_work_preset(tmp_path):
 
 
 def _adds(tmp_path: Path) -> list[str]:
-    names = {"idea": " idea ", "sonarqube": " sonarqube "}
     adds = [line for line in _log(tmp_path) if line.startswith("claude mcp add")]
-    return [name for add in adds for name, token in names.items() if token in add]
+    return [add.split()[3] for add in adds]
 
 
 def test_claude_with_saves_the_selection_and_a_bare_with_reuses_it(tmp_path):
     _claude_stub(tmp_path)
-    _run(tmp_path, "claude --with idea,sonarqube")
-    assert _adds(tmp_path) == ["idea", "sonarqube"]
+    _run(tmp_path, "claude --with sonarqube")
+    assert _adds(tmp_path) == ["sonarqube"]
     (tmp_path / "log").unlink()
     result = _run(tmp_path, "claude --with -p hi")
     assert result.returncode == 0
-    assert _adds(tmp_path) == ["idea", "sonarqube"]
+    assert _adds(tmp_path) == ["sonarqube"]
     assert "claude -p hi" in _log(tmp_path)
 
 
@@ -324,23 +323,23 @@ def _saved_with(tmp_path: Path, account: str = "main") -> str:
 
 def test_an_unknown_with_name_does_not_overwrite_the_saved_selection(tmp_path):
     _claude_stub(tmp_path)
-    _run(tmp_path, "claude --with idea")
+    _run(tmp_path, "claude --with sonarqube")
     result = _run(tmp_path, "claude --with hello")
     assert result.returncode == 1
-    assert _saved_with(tmp_path) == "idea"
+    assert _saved_with(tmp_path) == "sonarqube"
 
 
 def test_only_known_with_names_are_saved(tmp_path):
     _claude_stub(tmp_path)
-    _run(tmp_path, "claude --with idea,nope,sonarqube")
-    assert _saved_with(tmp_path) == "idea sonarqube"
+    _run(tmp_path, "claude --with nope,sonarqube")
+    assert _saved_with(tmp_path) == "sonarqube"
 
 
 def test_a_bare_with_fails_when_the_account_has_no_saved_selection(tmp_path):
     _claude_stub(tmp_path)
     _claude_home(tmp_path)
     _account_dir(tmp_path, "burst")
-    _run(tmp_path, "claude --with idea")
+    _run(tmp_path, "claude --with sonarqube")
     (tmp_path / "log").unlink()
     result = _run(tmp_path, "claude --burst --with")
     assert (result.returncode, _log(tmp_path)) == (1, [])
@@ -352,7 +351,8 @@ def test_with_names_lists_builtin_and_extension_entries(tmp_path):
     ext.mkdir(parents=True)
     (ext / "private.zsh").write_text("local -a restore_argv_my_tool=(claude mcp add my-tool)\n")
     names = _run(tmp_path, "_claude_with_names").stdout.split()
-    assert {"idea", "sonarqube", "grafana", "coralogix", "my-tool"} <= set(names)
+    assert {"sonarqube", "coralogix", "my-tool"} <= set(names)
+    assert not {"idea", "grafana"} & set(names)
     assert len(names) == len(set(names))
 
 
@@ -362,7 +362,7 @@ def test_with_names_find_the_built_in_entries_when_the_function_file_is_a_stow_s
     (links / "_claude_with").symlink_to(FUNCTIONS / "_claude_with")
     script = f"autoload +X _claude_with_names _claude_with_extension_ids\nfpath=({shlex.quote(str(links))})\n_claude_with_names"
     names = _run(tmp_path, script).stdout.split()
-    assert {"idea", "sonarqube", "grafana", "coralogix"} <= set(names)
+    assert {"sonarqube", "coralogix"} <= set(names)
 
 
 def test_with_names_include_entries_an_extension_builds_dynamically(tmp_path):
@@ -383,7 +383,7 @@ def test_claude_with_runs_every_claude_call_on_the_chosen_account(tmp_path):
     _env_stub(tmp_path)
     _claude_home(tmp_path)
     burst = _account_dir(tmp_path, "burst")
-    result = _run(tmp_path, "claude --burst --with idea")
+    result = _run(tmp_path, "claude --burst --with sonarqube")
     assert result.returncode == 0
     cfgs = [line for line in _log(tmp_path) if line.startswith("cfg=")]
     assert len(cfgs) == 3

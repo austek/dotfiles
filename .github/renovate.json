@@ -93,11 +93,11 @@
     },
     {
       "customType": "regex",
-      "description": "GitHub binary releases (zizmor, mcp-grafana): tag argument and the checksums.txt URL; the digest stays stale until re-recorded",
+      "description": "GitHub binary releases (zizmor): tag argument and the checksums.txt URL; the digest stays stale until re-recorded",
       "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
       "matchStrings": [
-        "\"version\": \"(?<currentValue>v[^\"]+)\", \"url\": \"https://github\\.com/(?<depName>zizmorcore/zizmor|grafana/mcp-grafana)/",
-        "https://github\\.com/(?<depName>zizmorcore/zizmor|grafana/mcp-grafana)/releases/download/(?<currentValue>v[^/\\s]+)/"
+        "\"version\": \"(?<currentValue>v[^\"]+)\", \"url\": \"https://github\\.com/(?<depName>zizmorcore/zizmor)/",
+        "https://github\\.com/(?<depName>zizmorcore/zizmor)/releases/download/(?<currentValue>v[^/\\s]+)/"
       ],
       "datasourceTemplate": "github-releases"
     },

@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from dotfiles_setup.release_installers import user_bin_dir
 from dotfiles_setup.result import Err, Ok, Result
 from dotfiles_setup.tooling import Tooling
 
@@ -40,10 +41,20 @@ class HomePath:
             raise ValueError(f"HomePath needs a non-empty relative path without '..': {self.relative!r}")
 
 
-type Action = UvTool | PipxTool | ClaudeMcp | HomePath
+@dataclass(frozen=True)
+class UserBinary:
+    name: str
+
+    def __post_init__(self) -> None:
+        if not self.name or PurePosixPath(self.name).name != self.name or self.name in (".", ".."):
+            raise ValueError(f"UserBinary needs a bare file name: {self.name!r}")
+
+
+type Action = UvTool | PipxTool | ClaudeMcp | HomePath | UserBinary
 
 REGISTRY: dict[str, tuple[Action, ...]] = {
     "serena": (UvTool("serena-agent"), PipxTool("serena-agent"), ClaudeMcp("serena"), HomePath(".serena")),
+    "grafana": (ClaudeMcp("grafana"), UserBinary("mcp-grafana")),
     "cozempic": (
         UvTool("cozempic"), PipxTool("cozempic"), HomePath(".cozempic"), HomePath(".claude/cozempic-metrics"),
         HomePath(".claude/cozempic-sessions.json"), HomePath(".claude/cozempic-sessions.json.lock"),
@@ -104,6 +115,9 @@ def is_present(t: Tooling, action: Action) -> bool:
         case HomePath(relative=relative):
             path = t.home / relative
             return path.exists() or path.is_symlink()
+        case UserBinary(name=name):
+            path = user_bin_dir(t) / name
+            return path.exists() or path.is_symlink()
 
 
 def pending(t: Tooling, names: Sequence[str]) -> tuple[str, ...]:
@@ -133,6 +147,8 @@ def remove_action(t: Tooling, action: Action) -> bool:
             return t.run(["claude", "mcp", "remove", name, "--scope", "user"], capture_output=True, env=main_config).returncode == 0
         case HomePath(relative=relative):
             return _remove_path(t.home, t.home / relative)
+        case UserBinary(name=name):
+            return _remove_path(t.home, user_bin_dir(t) / name)
 
 
 def remove(t: Tooling, name: str) -> bool:
