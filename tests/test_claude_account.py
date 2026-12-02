@@ -385,11 +385,13 @@ def test_rename_refuses_when_the_recorded_account_matches(tmp_path):
         ("--account= work", "accounts=work with=- rest=-"),
         ("--account work", "accounts=work with=- rest=-"),
         ("--account=work", "accounts=work with=- rest=-"),
-        ("--with= alpha,beta", "accounts=- with=alpha,beta rest=-"),
+        ("--mcps= alpha,beta", "accounts=- with=alpha,beta rest=-"),
+        ("--mcps alpha", "accounts=- with=alpha rest=-"),
+        ("--mcps=alpha", "accounts=- with=alpha rest=-"),
+        ("--mcps= -x", "accounts=- with=- rest=-x"),
+        ("--mcps=", "accounts=- with=- rest=-"),
         ("--with alpha", "accounts=- with=alpha rest=-"),
-        ("--with=alpha", "accounts=- with=alpha rest=-"),
-        ("--with= -x", "accounts=- with=- rest=-x"),
-        ("--with=", "accounts=- with=- rest=-"),
+        ("--with=alpha,beta", "accounts=- with=alpha,beta rest=-"),
     ],
 )
 def test_an_empty_inline_value_takes_the_next_word_unless_it_is_a_flag_for_with(tmp_path, args, expected):

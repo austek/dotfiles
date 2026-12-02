@@ -1,8 +1,8 @@
 # Runs Claude Code on an account, optionally with temporary MCP servers/plugins (see _claude_with), inside a tmux session (see _claude_tmux).
 # --burst is --account burst; main is ~/.claude and any other account is ~/.claude-<name>, made by claude-account create.
-# --with <name>[,<name>...] enables entries for the session and saves them per account; a bare --with reuses the saved ones.
+# --mcps <name>[,<name>...] enables entries for the session and saves them per account; a bare --mcps reuses the saved ones. --with is a deprecated alias.
 # --plugins <name>[,<name>...] enables plugins listed in enabledPlugins for this session only (see _claude_plugin_settings); nothing is saved.
-# Usage: claude [--account <name> | --burst] [--with [<name>[,<name>...]]] [--plugins <name>[,<name>...]] [<claude-args>...]
+# Usage: claude [--account <name> | --burst] [--mcps [<name>[,<name>...]]] [--plugins <name>[,<name>...]] [<claude-args>...]
 claude() {
   local -a accounts=() with_names=() plugin_names=() rest=()
   local -i with_bare=0
@@ -21,7 +21,7 @@ claude() {
   _claude_account_manifest_ok $account || return 1
   key=$(_claude_account_key $account) || return
   if (( with_bare )); then
-    with_names=($(_claude_with_cache $account)) || { print -ru2 -- "claude: no saved --with selection for account '$account'"; return 1 }
+    with_names=($(_claude_with_cache $account)) || { print -ru2 -- "claude: no saved --mcps selection for account '$account'"; return 1 }
   elif (( $#with_names )); then
     local -a known=(${(f)"$(_claude_with_names)"})
     local -a saved=(${${with_names//_/-}:*known})
