@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from dotfiles_setup.pycache import STOW_IGNORE
 from dotfiles_setup.tooling import Tooling
 
 LOG_NAME = ".dotfiles-setup-rollback.log"
@@ -68,7 +69,7 @@ def _unstow(ctx: RollbackContext, label: str, data: str, root: Path | None, sudo
 
 def _restow_overlay(ctx: RollbackContext, data: str) -> None:
     ctx.t.logger.info(f"Restoring overlay package links to HOME: {data}")
-    argv = ["stow", "--restow", "--no-folding", f"--target={ctx.t.home}", data]
+    argv = ["stow", "--restow", "--no-folding", STOW_IGNORE, f"--target={ctx.t.home}", data]
     if ctx.overlay_root is None or not _run_quiet(ctx, argv, cwd=ctx.overlay_root):
         ctx.t.logger.warn(f"Failed to restow {data}")
 

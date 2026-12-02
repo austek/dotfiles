@@ -7,6 +7,7 @@ from enum import Enum
 from pathlib import Path
 
 from dotfiles_setup import overlay, stow, worktree
+from dotfiles_setup.pycache import STOW_IGNORE
 from dotfiles_setup.rollback import RollbackLog
 from dotfiles_setup.tooling import COMMAND_NOT_FOUND, Tooling, dry_run_all
 
@@ -66,7 +67,7 @@ def _unstow(t: Tooling, root: Path, packages: list[str]) -> int:
 
 
 def _restow(t: Tooling, root: Path, packages: list[str]) -> None:
-    argv = ["stow", "--restow", "--no-folding", f"--target={t.home}", *packages]
+    argv = ["stow", "--restow", "--no-folding", STOW_IGNORE, f"--target={t.home}", *packages]
     if packages and t.logger.quiet_run(argv, run=t.run, cwd=root).returncode != 0:
         t.logger.warn(f"Could not restow {' '.join(packages)} from {root}; re-run dfctl apply to link them.")
 
