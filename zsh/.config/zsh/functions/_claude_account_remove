@@ -1,4 +1,4 @@
-# Deletes an account's config dir (including its login), manifest and saved --with names. Asks first unless --yes is given; refuses without a terminal.
+# Deletes an account's config dir (including its login), manifest and saved --mcps names. Asks first unless --yes is given; refuses without a terminal.
 # Refuses a foothold account of the saved preset and an account with a running tmux session. Never follows the links into ~/.claude.
 # Usage: _claude_account_remove <name> [--yes]
 _claude_account_remove() {

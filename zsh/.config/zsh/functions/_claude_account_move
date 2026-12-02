@@ -1,4 +1,4 @@
-# Moves an account's manifest, config dir and saved --with names from <old> to <new>; a failed step leaves the account under its old name.
+# Moves an account's manifest, config dir and saved --mcps names from <old> to <new>; a failed step leaves the account under its old name.
 # Usage: _claude_account_move <old> <new>
 _claude_account_move() {
   local old=$1 new=$2 file target with_dir=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/claude-with

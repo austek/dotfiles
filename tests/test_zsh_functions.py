@@ -308,13 +308,26 @@ def _adds(tmp_path: Path) -> list[str]:
 
 def test_claude_with_saves_the_selection_and_a_bare_with_reuses_it(tmp_path):
     _claude_stub(tmp_path)
-    _run(tmp_path, "claude --with sonarqube")
+    _run(tmp_path, "claude --mcps sonarqube")
     assert _adds(tmp_path) == ["sonarqube"]
     (tmp_path / "log").unlink()
-    result = _run(tmp_path, "claude --with -p hi")
+    result = _run(tmp_path, "claude --mcps -p hi")
     assert result.returncode == 0
     assert _adds(tmp_path) == ["sonarqube"]
     assert "claude -p hi" in _log(tmp_path)
+
+
+def test_the_deprecated_with_flag_still_enables_entries_and_prints_a_notice(tmp_path):
+    _claude_stub(tmp_path)
+    result = _run(tmp_path, "claude --with sonarqube")
+    assert _adds(tmp_path) == ["sonarqube"]
+    assert "claude: --with is deprecated; use --mcps" in result.stderr
+
+
+def test_the_mcps_flag_prints_no_deprecation_notice(tmp_path):
+    _claude_stub(tmp_path)
+    result = _run(tmp_path, "claude --mcps sonarqube")
+    assert "deprecated" not in result.stderr
 
 
 def _saved_with(tmp_path: Path, account: str = "main") -> str:
@@ -323,15 +336,15 @@ def _saved_with(tmp_path: Path, account: str = "main") -> str:
 
 def test_an_unknown_with_name_does_not_overwrite_the_saved_selection(tmp_path):
     _claude_stub(tmp_path)
-    _run(tmp_path, "claude --with sonarqube")
-    result = _run(tmp_path, "claude --with hello")
+    _run(tmp_path, "claude --mcps sonarqube")
+    result = _run(tmp_path, "claude --mcps hello")
     assert result.returncode == 1
     assert _saved_with(tmp_path) == "sonarqube"
 
 
 def test_only_known_with_names_are_saved(tmp_path):
     _claude_stub(tmp_path)
-    _run(tmp_path, "claude --with nope,sonarqube")
+    _run(tmp_path, "claude --mcps nope,sonarqube")
     assert _saved_with(tmp_path) == "sonarqube"
 
 
@@ -339,11 +352,11 @@ def test_a_bare_with_fails_when_the_account_has_no_saved_selection(tmp_path):
     _claude_stub(tmp_path)
     _claude_home(tmp_path)
     _account_dir(tmp_path, "burst")
-    _run(tmp_path, "claude --with sonarqube")
+    _run(tmp_path, "claude --mcps sonarqube")
     (tmp_path / "log").unlink()
-    result = _run(tmp_path, "claude --burst --with")
+    result = _run(tmp_path, "claude --burst --mcps")
     assert (result.returncode, _log(tmp_path)) == (1, [])
-    assert "no saved --with selection for account 'burst'" in result.stderr
+    assert "no saved --mcps selection for account 'burst'" in result.stderr
 
 
 def test_with_names_lists_builtin_and_extension_entries(tmp_path):
@@ -383,7 +396,7 @@ def test_claude_with_runs_every_claude_call_on_the_chosen_account(tmp_path):
     _env_stub(tmp_path)
     _claude_home(tmp_path)
     burst = _account_dir(tmp_path, "burst")
-    result = _run(tmp_path, "claude --burst --with sonarqube")
+    result = _run(tmp_path, "claude --burst --mcps sonarqube")
     assert result.returncode == 0
     cfgs = [line for line in _log(tmp_path) if line.startswith("cfg=")]
     assert len(cfgs) == 3
