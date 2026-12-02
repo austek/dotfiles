@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from dotfiles_setup.pycache import STOW_IGNORE, in_cache
 from dotfiles_setup.rollback import RollbackLog
 from dotfiles_setup.tooling import COMMAND_NOT_FOUND, Tooling, dry_run_all
 
@@ -135,7 +136,7 @@ def stow_with_backup(plan: StowPlan, args: Sequence[str], cwd: Path) -> bool:
 
 
 def _package_files(package_dir: Path) -> list[Path]:
-    return sorted(p for p in package_dir.rglob("*") if p.is_file() or p.is_symlink())
+    return sorted(p for p in package_dir.rglob("*") if (p.is_file() or p.is_symlink()) and not in_cache(p, package_dir))
 
 
 def _links_to(link: Path, source: Path) -> bool:
@@ -156,7 +157,7 @@ def pkgs_not_yet_linked(root: Path, target: Path, packages: Sequence[str]) -> li
 
 
 def _regular_files(directory: Path) -> list[Path]:
-    return sorted(p for p in directory.rglob("*") if p.is_file() and not p.is_symlink())
+    return [p for p in _package_files(directory) if not p.is_symlink()]
 
 
 _STOW_CHANGES = ("LINK:", "UNLINK:", "MV:")
@@ -167,7 +168,7 @@ def _stow_would_change(plan: StowPlan, root: Path, pkg: str, flags: Sequence[str
     """Whether a `stow -n` dry run would link or unlink anything; a non-zero exit counts as a change, and no stow means no."""
     if not (root / pkg).is_dir():
         return False
-    argv = ["stow", "-n", VERBOSE_FLAG, *flags, f"--dir={root}", f"--target={plan.t.home}", pkg]
+    argv = ["stow", "-n", VERBOSE_FLAG, STOW_IGNORE, *flags, f"--dir={root}", f"--target={plan.t.home}", pkg]
     done = plan.t.run(argv, capture_output=True, text=True, cwd=root)
     if done.returncode == COMMAND_NOT_FOUND:
         return False
@@ -209,13 +210,7 @@ def overlay_override_ignores(plan: StowPlan) -> list[str]:
 
 
 def _file_count_over_limit(package_dir: Path) -> bool:
-    count = 0
-    for path in package_dir.rglob("*"):
-        if path.is_file() or path.is_symlink():
-            count += 1
-            if count > UNFOLD_LIMIT:
-                return True
-    return False
+    return len(_package_files(package_dir)) > UNFOLD_LIMIT
 
 
 def _stow_tracked(plan: StowPlan, action: str, root: Path, args: Sequence[str], packages: Sequence[str]) -> bool:
@@ -250,7 +245,7 @@ def stow_common_to_home(plan: StowPlan, ignores: list[str]) -> bool:
     if dry_run_all(plan.t, f"Would stow (unfolded) to {home}: {' '.join(nofold) or 'none'}",
                    f"Would stow (folded) to {home}: {' '.join(folded) or 'none'}"):
         return True
-    common = [*ignores, f"--target={home}", VERBOSE_FLAG]
+    common = [STOW_IGNORE, *ignores, f"--target={home}", VERBOSE_FLAG]
     groups = ((nofold, ["--restow", "--no-folding"]), (folded, ["--restow"]))
     for group, flags in groups:
         if group and not _stow_tracked(plan, "STOW_HOME", plan.dotfiles_dir, [*flags, *common, *group], group):
@@ -302,7 +297,7 @@ def _stow_overlay_packages(plan: StowPlan, packages: list[str]) -> bool:
     for pkg in packages:
         for file in _regular_files(plan.overlay_root / pkg):
             clear_public_symlink_at_overlay_path(plan, pkg, file)
-    args = ["--restow", "--no-folding", f"--target={home}", VERBOSE_FLAG, *packages]
+    args = ["--restow", "--no-folding", STOW_IGNORE, f"--target={home}", VERBOSE_FLAG, *packages]
     if not _stow_tracked(plan, "STOW_PRIVATE", plan.overlay_root, args, packages):
         return False
     logger.success("All overlay packages stowed.")

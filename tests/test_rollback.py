@@ -533,7 +533,7 @@ def test_an_unstowed_private_package_is_restowed(tmp_path):
     ctx.log.track("UNSTOW_PRIVATE:claude-collibra", dry_run=False)
     rollback.perform_rollback(ctx)
     assert machine.commands == [
-        (["stow", "--restow", "--no-folding", f"--target={tmp_path / 'home'}", "claude-collibra"], tmp_path / "private"),
+        (["stow", "--restow", "--no-folding", "--ignore=__pycache__", f"--target={tmp_path / 'home'}", "claude-collibra"], tmp_path / "private"),
     ]
 
 

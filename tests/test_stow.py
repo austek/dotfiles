@@ -277,7 +277,7 @@ def test_the_private_overlay_replaces_a_public_symlink_and_tracks_its_packages(w
     plan, runner = plan_for(world, private=private, force=False)
     assert stow.stow_overlay_to_home(plan)
     assert target.resolve() == (private / "claude/.claude/CLAUDE.md").resolve()
-    assert runner.stow_calls() == [["--restow", "--no-folding", f"--target={world.home}", "--verbose=1", "claude"]]
+    assert runner.stow_calls() == [["--restow", "--no-folding", "--ignore=__pycache__", f"--target={world.home}", "--verbose=1", "claude"]]
     assert runner.calls[0][1] == private
     assert plan.changes.entries() == ["STOW_PRIVATE:claude"]
 
@@ -312,7 +312,7 @@ def test_a_preset_scoped_package_is_stowed_only_for_that_preset(world):
     plan, runner = plan_for(world, private=private, force=False, preset="work")
     assert stow.stow_overlay_to_home(plan)
     assert runner.stow_calls() == [
-        ["--restow", "--no-folding", f"--target={world.home}", "--verbose=1", "claude", "claude-collibra"]
+        ["--restow", "--no-folding", "--ignore=__pycache__", f"--target={world.home}", "--verbose=1", "claude", "claude-collibra"]
     ]
 
 
@@ -321,7 +321,7 @@ def test_other_presets_skip_the_scoped_package(world):
     plan, runner = plan_for(world, private=private, force=False, preset="homelab")
     assert stow.stow_overlay_to_home(plan)
     assert runner.stow_calls() == [
-        ["--restow", "--no-folding", f"--target={world.home}", "--verbose=1", "claude"],
+        ["--restow", "--no-folding", "--ignore=__pycache__", f"--target={world.home}", "--verbose=1", "claude"],
     ]
     assert plan.changes.entries() == ["STOW_PRIVATE:claude"]
 
