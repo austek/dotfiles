@@ -279,6 +279,10 @@ PRIVILEGED_MODULES: dict[str, tuple[str, frozenset[str]]] = {
         frozenset({"rm", "mkdir", "cp", "chown", "chmod", "mv", "gtk-update-icon-cache", "tee",
                    "update-desktop-database", DYNAMIC}),
     ),
+    "apt_components.py": (
+        "system stage: enables an apt component, backing up the sources it edits",
+        frozenset({"add-apt-repository", "mkdir", "cp"}),
+    ),
     "apt_packages.py": ("system stage: apt and dpkg", frozenset({"rm", "apt-get", "dpkg"})),
     "apt_sources.py": (
         "system stage: apt source and key files under /etc",

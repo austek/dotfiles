@@ -4,5 +4,7 @@ cargo-deny
 cmake
 libespeak-ng-dev
 llvm-tools-preview
+mbrola
+mbrola-en1
 rust-clippy
 rustfmt

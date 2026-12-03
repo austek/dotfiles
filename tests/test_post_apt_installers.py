@@ -268,11 +268,12 @@ def test_llvm_tools_dry_run_reports_an_installed_component(tmp_path, on_path, ca
 
 
 @pytest.mark.parametrize("preset", ["personal", "homelab"])
-def test_rust_presets_install_the_espeak_build_deps_and_llvm_tools(preset):
+def test_rust_presets_install_the_espeak_deps_and_llvm_tools(preset):
     root = Path(__file__).parent.parent
     files = json.loads((root / "presets" / f"{preset}.json").read_text())["package_files"]
     names = {line for f in files for line in (root / "packages" / f).read_text().splitlines()}
-    assert {"cmake", "libespeak-ng-dev", "llvm-tools-preview"} <= names
+    espeak = {"cmake", "libespeak-ng-dev", "mbrola", "mbrola-en1"}
+    assert espeak | {"llvm-tools-preview"} <= names
     assert not is_apt_package("llvm-tools-preview")
 
 

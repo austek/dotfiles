@@ -5,6 +5,7 @@ from collections.abc import Collection
 from pathlib import Path
 
 from dotfiles_setup import (
+    apt_components,
     claude_profile,
     desktop_defaults,
     release_installers,
@@ -44,6 +45,12 @@ def _releases_row(ctx: SystemContext, system: str) -> StepPlan:
     return StepPlan(
         "system releases", 0, 0, install=missing, needs_sudo=True, reason=system_check.releases_reason(missing),
     )
+
+
+def components_row(ctx: SystemContext, system: str) -> StepPlan:
+    needed = system != "never" and apt_components.pending(ctx)
+    change = (f"enable the {apt_components.COMPONENT} component",) if needed else ()
+    return _sudo_row("apt components", system, change, system_check.COMPONENT_REASON if needed else None)
 
 
 def system_rows(ctx: SystemContext, installed: set[str], system: str) -> tuple[StepPlan, ...]:

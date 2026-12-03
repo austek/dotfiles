@@ -204,7 +204,8 @@ def test_an_explicit_main_account_ignores_a_tmux_servers_config_dir(tmp_path):
     socket_dir.mkdir()
     env = {**os.environ, "HOME": str(tmp_path / "home"), "TMUX_TMPDIR": str(socket_dir), "TERM": "xterm"}
     env.pop("TMUX", None)
-    env.pop("CLAUDE_CONFIG_DIR", None)
+    for inherited in ("CLAUDE_CONFIG_DIR", "CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_RESOURCE_ATTRIBUTES"):
+        env.pop(inherited, None)
     tmux = ["tmux", "-f", "/dev/null"]
     subprocess.run([*tmux, "new-session", "-d", "-s", "keep", "sleep 60"], env=env, check=True, timeout=10)
     try:
