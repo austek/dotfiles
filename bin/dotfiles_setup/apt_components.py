@@ -1,0 +1,37 @@
+"""Enables the apt component that some wanted packages come from, before apt installs them."""
+from __future__ import annotations
+
+from dotfiles_setup.system_steps import SystemContext
+from dotfiles_setup.tooling import dry_run_all
+
+COMPONENT = "multiverse"
+# Add every listed package that comes from COMPONENT, or apt cannot find it while the component is disabled.
+MULTIVERSE_PACKAGES = frozenset({"mbrola", "mbrola-en1", "ubuntu-restricted-addons"})
+# apt expands "$(COMPONENT)" itself. Without --no-release-info, sources with no downloaded index are omitted.
+LIST_COMPONENTS = (
+    "apt-get", "indextargets", "--no-release-info", "--format", "$(COMPONENT)", "Created-By: Packages",
+)
+ROLLBACK_ACTION = "APT_COMPONENT_ENABLED"
+
+
+def pending(ctx: SystemContext) -> bool:
+    """True when a wanted package needs the component and apt's sources are readable and lack it."""
+    if not MULTIVERSE_PACKAGES.intersection(ctx.packages):
+        return False
+    done = ctx.t.run(list(LIST_COMPONENTS), capture_output=True, text=True)
+    enabled = set((done.stdout or "").split())
+    return done.returncode == 0 and bool(enabled) and COMPONENT not in enabled
+
+
+def enable_multiverse(ctx: SystemContext) -> bool:
+    if not pending(ctx) or dry_run_all(ctx.t, f"Would enable the {COMPONENT} apt component"):
+        return True
+    if not ctx.quiet("sudo", "add-apt-repository", "-y", "--no-update", "--component", COMPONENT):
+        return False
+    # add-apt-repository exits 0 without a change when the Ubuntu entries are in a file it does not edit.
+    if pending(ctx):
+        ctx.t.logger.error(f"The {COMPONENT} apt component is still missing; enable it by hand and re-run.")
+        return False
+    ctx.track(f"{ROLLBACK_ACTION}:{COMPONENT}")
+    ctx.t.logger.success(f"Enabled the {COMPONENT} apt component.")
+    return True

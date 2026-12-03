@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from dotfiles_setup import (
+    apt_components,
     apt_packages,
     apt_sources,
     claude_profile,
@@ -41,7 +42,7 @@ Step = tuple[str, Callable[[], bool | None]]
 INTERRUPTED_EXIT_CODE = 130
 SYSTEM_STEPS = frozenset({
     "install_core_deps", "disable_snapd", "strip_snap_from_system_path", "configure_apt_sources",
-    "install_system_tools", "install_packages", "upgrade_packages", "remove_apt_packages", "install_github_bins", "configure_docker_group",
+    "enable_apt_components", "install_system_tools", "install_packages", "upgrade_packages", "remove_apt_packages", "install_github_bins", "configure_docker_group",
     "change_shell", "set_default_terminal",
 })
 
@@ -173,6 +174,7 @@ def build_steps(inputs: FlowInputs, packages: frozenset[str], changes: RollbackL
         ("disable_snapd", lambda: system_steps.disable_snapd(ctx)),
         ("strip_snap_from_system_path", lambda: system_steps.strip_snap_from_system_path(ctx)),
         ("configure_apt_sources", lambda: apt_sources.configure_apt_sources(ctx)),
+        ("enable_apt_components", lambda: apt_components.enable_multiverse(ctx)),
         ("install_tools", lambda: tools.install_tools(t, packages)),
         ("install_user_binaries", lambda: tools.install_user_binaries(t, packages, changes, inputs.upgrade)),
         ("link_user_tools", lambda: user_links.link_user_tools(t, packages, changes)),

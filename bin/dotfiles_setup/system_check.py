@@ -6,6 +6,7 @@ from pathlib import Path
 
 from dotfiles_setup import (
     antigravity,
+    apt_components,
     apt_packages,
     desktop_defaults,
     release_installers,
@@ -18,7 +19,8 @@ NOSNAP_PREFERENCE = Path("/etc/apt/preferences.d/nosnap.pref")
 STATUS_FORMAT = "-f=${db:Status-Abbrev} ${Package}\\n"
 DOCKER_REASON = "the docker group is not set up"
 SHELL_REASON = "the login shell is not zsh"
-REASON_ORDER = ("apt", "removals", "snapd", "github debs", "system releases", "docker group", "login shell")
+COMPONENT_REASON = "an apt component is not enabled"
+REASON_ORDER = ("apt components", "apt", "removals", "snapd", "github debs", "system releases", "docker group", "login shell")
 
 
 def _installed_packages(ctx: SystemContext) -> set[str]:
@@ -81,6 +83,7 @@ def system_stage_reasons(
         return _planned_reasons(ctx, plans)
     installed = _installed_packages(ctx)
     checks = (
+        COMPONENT_REASON if apt_components.pending(ctx) else None,
         _missing_apt_packages(ctx, installed),
         _pending_removals(ctx, installed),
         snapd_reason(installed, nosnap),

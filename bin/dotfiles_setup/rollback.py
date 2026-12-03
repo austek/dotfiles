@@ -280,6 +280,12 @@ def _apt_removed(ctx: RollbackContext, data: str) -> None:
         ctx.t.logger.warn(f"Failed to reinstall {data}")
 
 
+def _apt_component_enabled(ctx: RollbackContext, data: str) -> None:
+    ctx.t.logger.info(f"Disabling apt component: {data}")
+    if not _run_quiet(ctx, ["sudo", "add-apt-repository", "-y", "--no-update", "--remove", "--component", data]):
+        ctx.t.logger.warn(f"Failed to disable apt component {data}")
+
+
 def _deb_removed(ctx: RollbackContext, data: str) -> None:
     ctx.t.logger.warn(f"Removed {data} is not in apt; reinstall {data} manually.")
 
@@ -321,6 +327,7 @@ _UNDO_HANDLERS: dict[str, Callable[[RollbackContext, str], None]] = {
     "TERMINFO_INSTALLED": _binary_installed,
     "TREE_INSTALLED": _tree_installed,
     "LINK_INSTALLED": _link_only_installed,
+    "APT_COMPONENT_ENABLED": _apt_component_enabled,
     "APT_REMOVED": _apt_removed,
     "DEB_REMOVED": _deb_removed,
     "FLATPAK_REMOVED": _flatpak_removed,

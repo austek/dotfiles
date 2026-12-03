@@ -41,7 +41,7 @@ UNKNOWN_ROWS = {
 # Every step in install_flow.build_steps needs an entry here, or a plan-guided dry run drops it.
 STEP_ROWS = {
     "install_core_deps": "apt", "disable_snapd": "snapd", "strip_snap_from_system_path": "snapd",
-    "configure_apt_sources": APT_SOURCES, "install_tools": "user tools", "install_user_binaries": "user tools",
+    "configure_apt_sources": APT_SOURCES, "enable_apt_components": "apt components", "install_tools": "user tools", "install_user_binaries": "user tools",
     "link_user_tools": "user links", "install_ghostty_terminfo": "terminfo", "install_system_tools": "system releases",
     "install_packages": "apt", "upgrade_packages": "apt", "report_upgradable": "apt", "install_flatpaks": "flatpak",
     "remove_flatpaks": "removals", "remove_apt_packages": "removals", "report_unremoved": "removals",
@@ -138,6 +138,7 @@ def build_step_plans(
     installed = system_check._installed_packages(ctx) if system != "never" else set()
     return (
         *filter(None, (_overlay_plan(),)),
+        config_plans.components_row(ctx, system),
         _apt_plan(ctx, installed, system, upgrade),
         _flatpak_plan(t, wanted, upgrade),
         _debs_plan(ctx, system),
