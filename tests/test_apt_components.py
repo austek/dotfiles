@@ -110,7 +110,8 @@ def test_the_plan_row_and_stage_reason_follow_the_pending_check(tmp_path, compon
 def test_no_system_plans_no_component_work(tmp_path):
     machine = Machine()
     plan = config_plans.components_row(make(tmp_path, machine), "never")
-    assert not plan.change and machine.commands == []
+    assert not plan.change
+    assert machine.commands == []
 
 
 def test_the_component_is_enabled_before_the_package_step(tmp_path):
