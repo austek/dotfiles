@@ -242,6 +242,22 @@ def test_llvm_tools_dry_run_changes_nothing(tmp_path, on_path):
     assert downloads == []
 
 
+def test_the_component_listing_never_auto_installs_a_toolchain(tmp_path, on_path):
+    machine = Machine()
+    pa.install_llvm_tools(make(tmp_path, machine, dry_run=True))
+    assert machine.envs[0]["RUSTUP_AUTO_INSTALL"] == "0"
+
+
+@pytest.mark.parametrize("failing", [("sh",), (".cargo/bin/rustup", *ADD_LLVM_TOOLS)], ids=["no toolchain", "add fails"])
+def test_llvm_tools_recovery_command_names_the_stable_toolchain(tmp_path, on_path, capsys, failing):
+    rustup = str(tmp_path / ".cargo/bin/rustup")
+    prefix = (str(tmp_path / failing[0]), *failing[1:]) if len(failing) > 1 else failing
+    machine = Machine({(rustup, *LIST_COMPONENTS): (1, ""), prefix: (1, "")})
+    pa.install_llvm_tools(make(tmp_path, machine, downloads=[]))
+    captured = capsys.readouterr()
+    assert "rustup component add --toolchain stable llvm-tools-preview" in captured.out + captured.err
+
+
 def test_llvm_tools_dry_run_reports_an_installed_component(tmp_path, on_path, capsys):
     rustup = existing_rustup(tmp_path)
     machine = Machine({(rustup, *LIST_COMPONENTS): (0, "llvm-tools-x86_64-unknown-linux-gnu\n")})

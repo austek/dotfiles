@@ -12,6 +12,7 @@ from dotfiles_setup.vendor_installers import install_ruff, run_vendor_script
 AUDITR_VERSION = "0.10.5"
 CARGO_MIN_MINOR = 88
 RUSTUP_INIT_URL = "https://sh.rustup.rs"
+LLVM_TOOLS_MANUAL = "rustup component add --toolchain stable llvm-tools-preview"
 
 
 def _auditr_working(t: Tooling) -> bool:
@@ -127,8 +128,10 @@ def install_cargo_crate(t: Tooling, crate: str) -> None:
 
 def _stable_components(t: Tooling, rustup: str) -> str | None:
     """Returns the stable toolchain's installed components; None when rustup is missing or cannot list them."""
+    # rustup otherwise downloads a missing toolchain here, even on a dry run.
+    env = {**os.environ, "RUSTUP_AUTO_INSTALL": "0"}
     try:
-        result = t.run([rustup, "component", "list", "--installed", "--toolchain", "stable"], capture_output=True, text=True)
+        result = t.run([rustup, "component", "list", "--installed", "--toolchain", "stable"], capture_output=True, text=True, env=env)
     except OSError:
         return None
     return result.stdout if result.returncode == 0 else None
@@ -139,7 +142,7 @@ def _add_llvm_tools(t: Tooling, rustup: str) -> None:
     if t.run(add).returncode == 0:
         t.logger.success("llvm-tools-preview added to the stable toolchain.")
     else:
-        t.logger.error("Failed to add llvm-tools-preview. Add it manually: rustup component add llvm-tools-preview")
+        t.logger.error(f"Failed to add llvm-tools-preview. Add it manually: {LLVM_TOOLS_MANUAL}")
 
 
 def install_llvm_tools(t: Tooling) -> None:
@@ -152,7 +155,7 @@ def install_llvm_tools(t: Tooling) -> None:
     elif dry_run_all(t, "Would add llvm-tools-preview to the stable rustup toolchain, installing it first if missing."):
         return
     elif components is None and not _install_rustup_toolchain(t):
-        t.logger.error("No stable rustup toolchain. Install rustup (https://rustup.rs), then: rustup component add llvm-tools-preview")
+        t.logger.error(f"No stable rustup toolchain. Install rustup (https://rustup.rs), then: {LLVM_TOOLS_MANUAL}")
     else:
         _add_llvm_tools(t, rustup)
 
