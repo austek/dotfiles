@@ -9,10 +9,22 @@ from dotfiles_setup.log import Logger
 from dotfiles_setup.rollback import RollbackContext, RollbackLog, perform_rollback
 
 ENABLE = ["sudo", "add-apt-repository", "-y", "--no-update", "--component", "multiverse"]
+RELEASE = "http://archive.ubuntu.com/ubuntu/dists/noble/"
+UPDATES = "http://archive.ubuntu.com/ubuntu/dists/noble-updates/"
+PPA = "https://ppa.launchpadcontent.net/owner/name/ubuntu/dists/noble/"
+DOCKER = "https://download.docker.com/linux/ubuntu/dists/noble/"
+
+
+def listing(*rows):
+    return "".join(f"{base_uri} {component}\n" for base_uri, component in rows)
+
+
+WITHOUT_MULTIVERSE = listing((RELEASE, "main"), (RELEASE, "universe"))
+ADDS_MULTIVERSE = listing((RELEASE, "multiverse"))
 
 
 class Machine:
-    def __init__(self, components="main\nuniverse\n", query_status=0, enable_status=0, adds="multiverse\n"):
+    def __init__(self, components=WITHOUT_MULTIVERSE, query_status=0, enable_status=0, adds=ADDS_MULTIVERSE):
         self.commands = []
         self.components = components
         self.query_status = query_status
@@ -45,7 +57,25 @@ def test_nothing_is_pending_without_a_multiverse_package(tmp_path):
 
 
 def test_nothing_is_pending_when_the_component_is_enabled(tmp_path):
-    assert not ac.pending(make(tmp_path, Machine(components="main\nmultiverse\n")))
+    assert not ac.pending(make(tmp_path, Machine(components=listing((RELEASE, "main"), (RELEASE, "multiverse")))))
+
+
+def test_a_suite_without_the_component_is_pending_when_another_suite_has_it(tmp_path):
+    components = listing((RELEASE, "universe"), (UPDATES, "universe"), (UPDATES, "multiverse"))
+    assert ac.pending(make(tmp_path, Machine(components=components)))
+
+
+def test_repositories_outside_the_ubuntu_archive_are_not_checked(tmp_path):
+    components = listing((RELEASE, "universe"), (RELEASE, "multiverse"), (PPA, "main"), (DOCKER, "stable"))
+    assert not ac.pending(make(tmp_path, Machine(components=components)))
+
+
+def test_enabling_covers_every_archive_suite(tmp_path):
+    machine = Machine(
+        components=listing((RELEASE, "universe"), (UPDATES, "universe"), (UPDATES, "multiverse")),
+        adds=listing((RELEASE, "multiverse")),
+    )
+    assert ac.enable_multiverse(make(tmp_path, machine))
 
 
 @pytest.mark.parametrize("machine", [Machine(query_status=100), Machine(components="")], ids=["failed", "empty"])
@@ -65,7 +95,7 @@ def test_the_source_query_includes_sources_without_downloaded_indexes(tmp_path):
     machine = Machine()
     ac.pending(make(tmp_path, machine))
     assert machine.commands == [
-        ["apt-get", "indextargets", "--no-release-info", "--format", "$(COMPONENT)", "Created-By: Packages"]
+        ["apt-get", "indextargets", "--no-release-info", "--format", "$(BASE_URI) $(COMPONENT)", "Created-By: Packages"]
     ]
 
 
@@ -98,7 +128,11 @@ def test_rollback_disables_the_component(tmp_path):
     assert ["sudo", "add-apt-repository", "-y", "--no-update", "--remove", "--component", "multiverse"] in machine.commands
 
 
-@pytest.mark.parametrize(("components", "needs_sudo"), [("main\n", True), ("main\nmultiverse\n", False)])
+@pytest.mark.parametrize(("components", "needs_sudo"), [
+        (listing((RELEASE, "universe")), True),
+        (listing((RELEASE, "universe"), (RELEASE, "multiverse")), False),
+    ],
+)
 def test_the_plan_row_and_stage_reason_follow_the_pending_check(tmp_path, components, needs_sudo):
     ctx = make(tmp_path, Machine(components=components))
     plan = config_plans.components_row(ctx, "auto")
