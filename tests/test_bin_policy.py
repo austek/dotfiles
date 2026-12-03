@@ -279,7 +279,10 @@ PRIVILEGED_MODULES: dict[str, tuple[str, frozenset[str]]] = {
         frozenset({"rm", "mkdir", "cp", "chown", "chmod", "mv", "gtk-update-icon-cache", "tee",
                    "update-desktop-database", DYNAMIC}),
     ),
-    "apt_components.py": ("system stage: enables an apt component", frozenset({"add-apt-repository"})),
+    "apt_components.py": (
+        "system stage: enables an apt component, backing up the sources it edits",
+        frozenset({"add-apt-repository", "mkdir", "cp"}),
+    ),
     "apt_packages.py": ("system stage: apt and dpkg", frozenset({"rm", "apt-get", "dpkg"})),
     "apt_sources.py": (
         "system stage: apt source and key files under /etc",
@@ -292,7 +295,7 @@ PRIVILEGED_MODULES: dict[str, tuple[str, frozenset[str]]] = {
     "removals.py": ("system stage: apt removals", frozenset({"apt-get"})),
     "rollback.py": (
         "undoes system-stage changes; `_unstow` adds the sudo prefix conditionally",
-        frozenset({"mv", "gpasswd", "rm", "apt-get", "add-apt-repository", DYNAMIC}),
+        frozenset({"mv", "gpasswd", "rm", "apt-get", DYNAMIC}),
     ),
     "system_steps.py": (
         "system stage: system config, backed up before editing",
