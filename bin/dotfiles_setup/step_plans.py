@@ -34,7 +34,7 @@ CLAUDE_TOOLS = "claude tools"
 GITHUB_DEBS = "github debs"
 UNKNOWN_ROWS = {
     APT_SOURCES: "keys, PPAs and source files",
-    POST_APT_TOOLS: "auditr, cargo crates and the GPaste extension",
+    POST_APT_TOOLS: "auditr, cargo crates, rustup components and the GPaste extension",
     CLAUDE_TOOLS: "tool and plugin installs, and the stale-copy report",
     "default terminal": "alternatives, xdg lists and gsettings",
 }

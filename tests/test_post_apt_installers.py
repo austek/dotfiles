@@ -1,8 +1,11 @@
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from dotfiles_setup import post_apt_installers as pa
 from dotfiles_setup import tools
+from dotfiles_setup.apt_packages import is_apt_package
 from dotfiles_setup.log import Logger
 
 
@@ -187,8 +190,78 @@ def test_crate_dry_run_installs_nothing(tmp_path, on_path):
     assert machine.commands == []
 
 
+LIST_COMPONENTS = ("component", "list", "--installed", "--toolchain", "stable")
+ADD_LLVM_TOOLS = ("component", "add", "--toolchain", "stable", "llvm-tools-preview")
+
+
+def existing_rustup(tmp_path):
+    rustup = tmp_path / ".cargo/bin/rustup"
+    rustup.parent.mkdir(parents=True)
+    rustup.write_text("")
+    rustup.chmod(0o755)
+    return str(rustup)
+
+
+def test_llvm_tools_are_added_to_the_stable_toolchain(tmp_path, on_path):
+    rustup = existing_rustup(tmp_path)
+    machine = Machine({(rustup, *LIST_COMPONENTS): (0, "cargo-x86_64-unknown-linux-gnu\n")})
+    pa.install_llvm_tools(make(tmp_path, machine))
+    assert machine.ran(rustup, *ADD_LLVM_TOOLS)
+    assert not machine.ran(rustup, "update")
+
+
+def test_installed_llvm_tools_are_left_alone(tmp_path, on_path):
+    rustup = existing_rustup(tmp_path)
+    machine = Machine({(rustup, *LIST_COMPONENTS): (0, "llvm-tools-x86_64-unknown-linux-gnu\n")})
+    pa.install_llvm_tools(make(tmp_path, machine))
+    assert not machine.ran(rustup, "component", "add")
+
+
+def test_llvm_tools_install_rustup_first_when_it_is_missing(tmp_path, on_path):
+    rustup = str(tmp_path / ".cargo/bin/rustup")
+    machine = Machine({(rustup, *LIST_COMPONENTS): (1, "")})
+    downloads = []
+    pa.install_llvm_tools(make(tmp_path, machine, downloads=downloads))
+    assert downloads == [pa.RUSTUP_INIT_URL]
+    assert machine.ran(rustup, *ADD_LLVM_TOOLS)
+
+
+def test_llvm_tools_are_not_added_when_the_toolchain_install_fails(tmp_path, on_path):
+    rustup = str(tmp_path / ".cargo/bin/rustup")
+    machine = Machine({(rustup, *LIST_COMPONENTS): (1, ""), ("sh",): (1, "")})
+    pa.install_llvm_tools(make(tmp_path, machine, downloads=[]))
+    assert not machine.ran(rustup, "component", "add")
+
+
+def test_llvm_tools_dry_run_changes_nothing(tmp_path, on_path):
+    rustup = str(tmp_path / ".cargo/bin/rustup")
+    machine = Machine({(rustup, *LIST_COMPONENTS): (1, "")})
+    downloads = []
+    pa.install_llvm_tools(make(tmp_path, machine, dry_run=True, downloads=downloads))
+    assert machine.commands == [[rustup, *LIST_COMPONENTS]]
+    assert downloads == []
+
+
+def test_llvm_tools_dry_run_reports_an_installed_component(tmp_path, on_path, capsys):
+    rustup = existing_rustup(tmp_path)
+    machine = Machine({(rustup, *LIST_COMPONENTS): (0, "llvm-tools-x86_64-unknown-linux-gnu\n")})
+    pa.install_llvm_tools(make(tmp_path, machine, dry_run=True))
+    output = capsys.readouterr().out
+    assert "already installed" in output
+    assert "Would add" not in output
+
+
+@pytest.mark.parametrize("preset", ["personal", "homelab"])
+def test_rust_presets_install_the_espeak_build_deps_and_llvm_tools(preset):
+    root = Path(__file__).parent.parent
+    files = json.loads((root / "presets" / f"{preset}.json").read_text())["package_files"]
+    names = {line for f in files for line in (root / "packages" / f).read_text().splitlines()}
+    assert {"cmake", "libespeak-ng-dev", "llvm-tools-preview"} <= names
+    assert not is_apt_package("llvm-tools-preview")
+
+
 def test_ruff_runs_after_the_apt_step_that_provides_pipx():
-    assert [name for name, _ in pa.POST_APT_INSTALLERS] == ["ruff", "auditr", "cargo-audit"]
+    assert [name for name, _ in pa.POST_APT_INSTALLERS] == ["ruff", "auditr", "cargo-audit", "llvm-tools-preview"]
 
 
 def test_cargo_deny_is_no_longer_built_from_a_crate():

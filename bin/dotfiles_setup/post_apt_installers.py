@@ -77,7 +77,6 @@ def _cargo_meets_min(t: Tooling, cargo: str) -> bool:
 
 def _install_rustup_toolchain(t: Tooling) -> bool:
     rustup = t.home / ".cargo/bin/rustup"
-    t.logger.info(f"No cargo >= 1.{CARGO_MIN_MINOR} found; installing a minimal rustup toolchain...")
     if rustup.is_file() and os.access(rustup, os.X_OK):
         return t.run([str(rustup), "update", "stable", "--no-self-update"]).returncode == 0
     return run_vendor_script(t, RUSTUP_INIT_URL, "sh", "-y", "--profile", "minimal", "--no-modify-path")
@@ -88,8 +87,10 @@ def _cargo_for_crates(t: Tooling) -> str | None:
     if _cargo_meets_min(t, "cargo"):
         return shutil.which("cargo")
     rustup_cargo = str(t.home / ".cargo/bin/cargo")
-    if not _cargo_meets_min(t, rustup_cargo) and not _install_rustup_toolchain(t):
-        return None
+    if not _cargo_meets_min(t, rustup_cargo):
+        t.logger.info(f"No cargo >= 1.{CARGO_MIN_MINOR} found; installing a minimal rustup toolchain...")
+        if not _install_rustup_toolchain(t):
+            return None
     return rustup_cargo if _cargo_meets_min(t, rustup_cargo) else None
 
 
@@ -124,8 +125,41 @@ def install_cargo_crate(t: Tooling, crate: str) -> None:
         t.logger.error(f"Failed to install {crate}. Install it manually: {manual}")
 
 
+def _stable_components(t: Tooling, rustup: str) -> str | None:
+    """Returns the stable toolchain's installed components; None when rustup is missing or cannot list them."""
+    try:
+        result = t.run([rustup, "component", "list", "--installed", "--toolchain", "stable"], capture_output=True, text=True)
+    except OSError:
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def _add_llvm_tools(t: Tooling, rustup: str) -> None:
+    add = [rustup, "component", "add", "--toolchain", "stable", "llvm-tools-preview"]
+    if t.run(add).returncode == 0:
+        t.logger.success("llvm-tools-preview added to the stable toolchain.")
+    else:
+        t.logger.error("Failed to add llvm-tools-preview. Add it manually: rustup component add llvm-tools-preview")
+
+
+def install_llvm_tools(t: Tooling) -> None:
+    t.logger.info("Installing llvm-tools-preview...")
+    rustup = str(t.home / ".cargo/bin/rustup")
+    components = _stable_components(t, rustup)
+    # rustup lists the preview component without its suffix.
+    if components is not None and "llvm-tools" in components:
+        t.logger.info("llvm-tools-preview is already installed. Skipping.")
+    elif dry_run_all(t, "Would add llvm-tools-preview to the stable rustup toolchain, installing it first if missing."):
+        return
+    elif components is None and not _install_rustup_toolchain(t):
+        t.logger.error("No stable rustup toolchain. Install rustup (https://rustup.rs), then: rustup component add llvm-tools-preview")
+    else:
+        _add_llvm_tools(t, rustup)
+
+
 POST_APT_INSTALLERS: tuple[tuple[str, Installer], ...] = (
     ("ruff", install_ruff),
     ("auditr", install_auditr),
     ("cargo-audit", lambda t: install_cargo_crate(t, "cargo-audit")),
+    ("llvm-tools-preview", install_llvm_tools),
 )
