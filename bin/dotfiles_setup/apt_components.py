@@ -23,26 +23,46 @@ def _components_by_suite(listing: str) -> dict[str, set[str]]:
     return suites
 
 
+def _archive_suites(ctx: SystemContext) -> list[set[str]] | None:
+    """The components of each suite carrying ARCHIVE_COMPONENTS, or None when apt cannot list its sources."""
+    done = ctx.t.run(list(LIST_COMPONENTS), capture_output=True, text=True)
+    if done.returncode != 0:
+        return None
+    suites = _components_by_suite(done.stdout or "").values()
+    return [components for components in suites if components & ARCHIVE_COMPONENTS]
+
+
+def _missing(suites: list[set[str]]) -> bool:
+    return any(COMPONENT not in components for components in suites)
+
+
 def pending(ctx: SystemContext) -> bool:
     """True when a wanted package needs the component and a readable suite carrying ARCHIVE_COMPONENTS lacks it."""
     if not MULTIVERSE_PACKAGES.intersection(ctx.packages):
         return False
-    done = ctx.t.run(list(LIST_COMPONENTS), capture_output=True, text=True)
-    if done.returncode != 0:
-        return False
-    suites = _components_by_suite(done.stdout or "").values()
-    return any(components & ARCHIVE_COMPONENTS and COMPONENT not in components for components in suites)
+    suites = _archive_suites(ctx)
+    return suites is not None and _missing(suites)
 
 
 def enable_multiverse(ctx: SystemContext) -> bool:
-    if not pending(ctx) or dry_run_all(ctx.t, f"Would enable the {COMPONENT} apt component"):
+    before = _archive_suites(ctx) if MULTIVERSE_PACKAGES.intersection(ctx.packages) else None
+    if before is None or not _missing(before) or dry_run_all(ctx.t, f"Would enable the {COMPONENT} apt component"):
         return True
     if not ctx.quiet("sudo", "add-apt-repository", "-y", "--no-update", "--component", COMPONENT):
         return False
+    return _verify_enabled(ctx, before)
+
+
+def _verify_enabled(ctx: SystemContext, before: list[set[str]]) -> bool:
+    after = _archive_suites(ctx)
     # add-apt-repository exits 0 without a change when the Ubuntu entries are in a file it does not edit.
-    if pending(ctx):
+    if after is None or _missing(after):
         ctx.t.logger.error(f"The {COMPONENT} apt component is still missing; enable it by hand and re-run.")
         return False
-    ctx.track(f"{ROLLBACK_ACTION}:{COMPONENT}")
+    # Rollback removes the component from every suite, so it is recorded only when no suite had it before.
+    if all(COMPONENT not in components for components in before):
+        ctx.track(f"{ROLLBACK_ACTION}:{COMPONENT}")
+    else:
+        ctx.t.logger.info(f"Rollback keeps the {COMPONENT} apt component: some suites had it before.")
     ctx.t.logger.success(f"Enabled the {COMPONENT} apt component.")
     return True

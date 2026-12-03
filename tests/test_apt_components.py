@@ -78,6 +78,27 @@ def test_enabling_covers_every_archive_suite(tmp_path):
     assert ac.enable_multiverse(make(tmp_path, machine))
 
 
+def test_enabling_where_a_suite_already_had_the_component_records_no_rollback(tmp_path):
+    machine = Machine(components=listing((RELEASE, "universe"), (UPDATES, "universe"), (UPDATES, "multiverse")))
+    ctx = make(tmp_path, machine)
+    assert ac.enable_multiverse(ctx)
+    assert not ctx.changes.has_entries()
+
+
+class FailsAfterEnable(Machine):
+    def __call__(self, argv, **kwargs):
+        done = super().__call__(argv, **kwargs)
+        if argv[:2] == ["apt-get", "indextargets"] and ENABLE in self.commands:
+            return SimpleNamespace(returncode=100, stdout="", stderr="")
+        return done
+
+
+def test_an_unreadable_source_list_after_the_enable_stops_the_run(tmp_path):
+    ctx = make(tmp_path, FailsAfterEnable())
+    assert not ac.enable_multiverse(ctx)
+    assert not ctx.changes.has_entries()
+
+
 @pytest.mark.parametrize("machine", [Machine(query_status=100), Machine(components="")], ids=["failed", "empty"])
 def test_an_unreadable_source_list_changes_nothing(tmp_path, machine):
     assert not ac.pending(make(tmp_path, machine))
