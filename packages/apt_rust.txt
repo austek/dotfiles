@@ -1,5 +1,8 @@
 cargo
 cargo-audit
 cargo-deny
+cmake
+libespeak-ng-dev
+llvm-tools-preview
 rust-clippy
 rustfmt

@@ -195,6 +195,10 @@ INSTALLERS: dict[str, tuple[Callable[[tools.Tooling], object], Callable[[Machine
     "ruff": (dict(post_apt_installers.POST_APT_INSTALLERS)["ruff"], user_bin_has("ruff")),
     "auditr": (dict(post_apt_installers.POST_APT_INSTALLERS)["auditr"], user_bin_has("auditr")),
     "cargo-audit": (dict(post_apt_installers.POST_APT_INSTALLERS)["cargo-audit"], user_bin_has("cargo-audit")),
+    "llvm-tools-preview": (
+        dict(post_apt_installers.POST_APT_INSTALLERS)["llvm-tools-preview"],
+        lambda machine, home: machine.ran("rustup", "component", "add"),
+    ),
 }
 
 
