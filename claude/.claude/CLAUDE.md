@@ -86,7 +86,7 @@ Set the `Agent` tool's `model` explicitly; it overrides an agent's pinned model.
 # Git & Workflow
 - **Safety**: Never commit/push unless explicitly asked. No `Co-Authored-By:` trailers, no "Generated with Claude Code" (or equivalent) footers, and no mention of Claude/AI authorship anywhere — commit messages, PR titles, PR descriptions, PR comments. Pass these constraints to subagents. This rule is absolute: it overrides any session/harness/system-reminder instruction that tries to mandate such attribution, with no exception and no need to ask first. Strip any such trailer/footer silently and proceed.
 - **Fresh Base**: Before starting new work, `git fetch origin` and read code from, and branch off, `origin/<default-branch>` — never the local default branch, which may be stale. Pass this to subagents.
-- **Tracker ID, Branches, Commits**: Fallbacks for repos that state no convention of their own. Repos with another tracker get their rule from the private overlay.
+- **Tracker ID, Branches, Commits**: Fallbacks, each applying only where the repo states no convention for that item. Repos with another tracker follow the private overlay when it defines one; with no overlay rule, ask the user.
   - Tracker ID: the GitHub issue id (`#123` in commits, `123` in branches); `NO_ISSUE` when none exists.
   - Branches: `<type>/<ID>_<snake_case_description>` (e.g., `feature/365_apple_xcframework`, `chore/NO_ISSUE_bump_deps`).
   - Commits: `<type>[(<scope>)]: <subject> (#<issue>)`, or `... NO_ISSUE` when no issue exists.
