@@ -131,7 +131,7 @@ def _build_clone_parser(overlay_sub: Any) -> None:
 
 def _build_overlay_parser(sub: Any) -> None:
     overlay_p = sub.add_parser(
-        "overlay", help="manage the optional overlay repo (see AGENTS.md's Presets and Portability)"
+        "overlay", help="manage the optional overlay repo (see docs/agents/presets.md)"
     )
     overlay_sub = overlay_p.add_subparsers(dest="overlay_command", metavar="overlay-command", required=True)
     _build_clone_parser(overlay_sub)

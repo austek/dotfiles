@@ -1,5 +1,5 @@
 # Reminds you every few days to run `dfctl apply --upgrade`, like Oh My Zsh's update prompt.
-# The zstyle keys, stamp and lock are documented in AGENTS.md.
+# The zstyle keys, stamp and lock are documented in docs/agents/shell.md.
 dfctl-update-check() {
   emulate -L zsh
   setopt local_traps
