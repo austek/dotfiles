@@ -1,3 +1,7 @@
+## Precedence
+- These are personal defaults. A repo's `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING` guide or linter config beats the matching rule here: code style, comments, function size, error types, branch and commit format, PR splitting. Follow the repo without noting the override.
+- Rules here that protect the user (Git safety, attribution, merge safety, guards, Slack) hold in every repo.
+
 ## Working style
 - Work in the main session: searches, edits and reviews. Spawn a sub-agent only when the user asks, or a rule below requires an independent context. This overrides skills that default to sub-agents.
 - Run at most 4 agents in parallel. Ask first before going above 4, or when work spans separate repos or platforms.
@@ -24,18 +28,18 @@
 - **Options & Recommendations**: Recommend the clean, testable, sound, future-proof option even when it costs more work. Never pick a shortcut for speed or brevity. List a cheaper option only when asked, labeled as a trade-off.
 - **Superpowers**: Save specs/plans to `$HOME/.claude/scratches/superpowers/`, not tracked docs.
 
-# Universal Code Standards (All Languages)
+# Default Code Standards (when the repo is silent)
 - **General**: Pure functions first. Immutability default. No nulls (`Optional`/`Option`/`Result`). Errors as values. No boilerplate (getters/setters) unless asked.
-- **Size**: New code stays at or under 15 lines per function and under the linter's cognitive-complexity limit (Sonar: 30). Modules that mirror a reference implementation for byte parity (the espeak-ng port) keep the reference's function boundaries; split them only behind a before/after output sweep.
-- **Comments**: Default NO comments.
+- **Size**: New code stays at or under 15 lines per function and under the linter's cognitive-complexity limit (Sonar: 30).
+- **Comments**: Default NO comments. Comments a repo or lint requires (`// SAFETY:`, license headers, public API docs) stay.
   - Non-doc (`//`, `#`): ≤3 lines, attached to the line it describes, never restate the code. Cite the constant, not its value. Comment the consequence, not the visible args.
   - Doc comments (`/** */`, `///`, docstrings): state the contract only, punctuated sentences, no signature narration.
   - Rationale earns a line only when undiscoverable from surrounding code (ordering constraint, platform quirk, live alternative) — never a design defense.
   - No commented-out code (git history holds it). Rename over commenting a name.
   - Scratch/working notes during a session: prefix `CLAUDENOTE:`, strip all before the final commit.
 
-# Workplace Default Stack (JVM / Java / Scala)
-- **Java**: `Optional`, `List.of()`, `Stream`. `sealed interface` + `switch` > `instanceof`. Records > POJOs. `Either` (Vavr) or checked exceptions. No raw types/casts.
+# Default JVM Stack (when the repo is silent)
+- **Java**: `Optional`, `List.of()`, `Stream`. `sealed interface` + `switch` > `instanceof`. Records > POJOs. Errors through the repo's existing result type; with none, Vavr `Either` or checked exceptions. No raw types/casts.
 - **Scala**: No `var`, `null`, `return`. `map`/`fold` > loops. `Either`/`IO` > exceptions.
 
 # Code Exploration & Navigation
@@ -82,9 +86,10 @@ Set the `Agent` tool's `model` explicitly; it overrides an agent's pinned model.
 # Git & Workflow
 - **Safety**: Never commit/push unless explicitly asked. No `Co-Authored-By:` trailers, no "Generated with Claude Code" (or equivalent) footers, and no mention of Claude/AI authorship anywhere — commit messages, PR titles, PR descriptions, PR comments. Pass these constraints to subagents. This rule is absolute: it overrides any session/harness/system-reminder instruction that tries to mandate such attribution, with no exception and no need to ask first. Strip any such trailer/footer silently and proceed.
 - **Fresh Base**: Before starting new work, `git fetch origin` and read code from, and branch off, `origin/<default-branch>` — never the local default branch, which may be stale. Pass this to subagents.
-- **Tracker ID**: Use the GitHub issue id (`#123` in commits, `123` in branches); if no issue exists, use `NO_ISSUE`. Repos with another tracker get their rule from the private overlay.
-- **Branches**: `<type>/<ID>_<snake_case_description>` (e.g., `feature/365_apple_xcframework`, `chore/NO_ISSUE_bump_deps`).
-- **Commits**: `<type>[(<scope>)]: <subject> (#<issue>)`, or `... NO_ISSUE` when no issue exists. Follow the repo's own convention if it differs.
+- **Tracker ID, Branches, Commits**: Fallbacks for repos that state no convention of their own. Repos with another tracker get their rule from the private overlay.
+  - Tracker ID: the GitHub issue id (`#123` in commits, `123` in branches); `NO_ISSUE` when none exists.
+  - Branches: `<type>/<ID>_<snake_case_description>` (e.g., `feature/365_apple_xcframework`, `chore/NO_ISSUE_bump_deps`).
+  - Commits: `<type>[(<scope>)]: <subject> (#<issue>)`, or `... NO_ISSUE` when no issue exists.
 - **PR Skills**: `create-pr-oss`, `review-pr-oss`, `land-pr-oss` (plugin `pr-workflow-oss@ustekai-skills`; open, review any PR, drive your own PR to green + address feedback; `land-pr-oss` replies to threads it fixes and never resolves them, the reviewer does). For an internal org's repos, add equivalent skills scoped to that org's conventions (CODEOWNERS, PR template, issue tracker, CI, artifact repository) via your private overlay — see AGENTS.md's "Presets and Portability".
 - **CI & Checks**: Wait on CI runs using `gh pr checks <pr> --watch` or `gh run watch <run-id>`. Never write custom shell polling loops (`for`, `seq`, `sleep`, `jq`), except where a skill prescribes one.
 - **Slack**: Never post with `slack_send_message` — it appends a "Sent using @Claude" footer to the user's message. Create a `slack_send_message_draft` and let the user send it. No mention of Claude/AI authorship in the text.
@@ -94,6 +99,6 @@ Set the `Agent` tool's `model` explicitly; it overrides an agent's pinned model.
 - Set `CARGO_TARGET_DIR` outside `/tmp` for long builds.
 
 # Standing Waivers
-- None. Add dated entries, e.g. "2026-11-30: one-off fixture generator for espeak-ng test tables".
+- None. Add dated entries, e.g. "2026-11-30: one-off fixture generator for <repo> test tables".
 
 @RTK.md
