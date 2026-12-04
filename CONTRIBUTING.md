@@ -1,6 +1,6 @@
 # Contributing
 
-Personal dotfiles for Ubuntu machines, installed by `dfctl` and linked by GNU Stow. `AGENTS.md` holds the architecture notes and the rules for AI assistants; this file holds what a contributor needs to change the repo.
+Personal dotfiles for Ubuntu machines, installed by `dfctl` and linked by GNU Stow. `AGENTS.md` holds the rules for coding agents and `docs/agents/` the architecture notes; this file holds what a contributor needs to change the repo.
 
 ## Where to develop
 
