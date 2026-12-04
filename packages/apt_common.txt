@@ -1,4 +1,5 @@
 # Common packages for ALL machines (headless-safe: no GUI/desktop packages here)
+7zip
 actionlint
 auditr
 coderabbit
