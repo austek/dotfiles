@@ -10,14 +10,16 @@ from dotfiles_setup.rollback import RollbackLog
 pytestmark = pytest.mark.usefixtures("no_core_packages")
 
 
-def inputs(tmp_path, dry_run=False, euid=1000, packages="vim\n", system="always", upgrade=False, run=None, removals=()):
+def inputs(
+    tmp_path, dry_run=False, euid=1000, packages="vim\n", system="always", upgrade=False, run=None, removals=(), prune=False,
+):
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     run = run or (lambda *a, **k: SimpleNamespace(returncode=0))
     t =tools.Tooling(Logger(dry_run=dry_run, verbosity=1), home, run=run)
     return flow.FlowInputs(
         t, tmp_path / "repo", "work", frozenset(packages.split()), None, False, "T1", euid=euid, system=system,
-        upgrade=upgrade, removals=removals,
+        upgrade=upgrade, removals=removals, prune=prune,
     )
 
 
@@ -72,7 +74,7 @@ def test_steps_run_in_the_order_the_shell_installer_used(tmp_path):
         "report_unremoved", "report_skipped_sources", "install_post_apt_tools",
         "enable_gpaste_extension",
         "install_github_bins", "configure_docker_group", "configure_dotfiles", "refresh_zsh_completion_cache", "ensure_secrets_env", "retire_claude_profile",
-        "uninstall_tools", "configure_claude_tools", "report_stale_copies", "change_shell", "set_default_terminal",
+        "uninstall_tools", "uninstall_system_tools", "configure_claude_tools", "report_stale_copies", "change_shell", "set_default_terminal",
         "disable_ibus_unicode_hotkey",
     ]
 
@@ -234,31 +236,6 @@ def test_the_report_stale_copies_step_leaves_a_shadowing_copy_to_the_doctor_chec
     assert "shadows it" not in capsys.readouterr().out
 
 
-def antigravity_probe(monkeypatch):
-    ran = []
-    monkeypatch.setattr(tools, "SYSTEM_TOOL_INSTALLERS", (("antigravity-ide", lambda t: ran.append("antigravity")),))
-    real = flow.build_steps
-    monkeypatch.setattr(flow, "build_steps", lambda *a: [s for s in real(*a) if s[0] == "install_system_tools"])
-    return ran
-
-
-def test_antigravity_runs_in_the_system_stage_under_system(tmp_path, no_sudo, monkeypatch):
-    ran = antigravity_probe(monkeypatch)
-    assert flow.run_install(inputs(tmp_path, system="always", packages="antigravity-ide")).succeeded
-    assert ran == ["antigravity"]
-
-
-def test_antigravity_does_not_run_under_no_system(tmp_path, monkeypatch):
-    ran = antigravity_probe(monkeypatch)
-    _no_sudo_prompt(monkeypatch)
-    assert flow.run_install(inputs(tmp_path, system="never", packages="antigravity-ide")).succeeded
-    assert ran == []
-
-
-def test_antigravity_is_not_a_user_stage_tool():
-    assert "antigravity-ide" not in [name for name, _ in tools.TOOL_INSTALLERS]
-
-
 def test_install_user_binaries_is_a_user_stage_step():
     assert "install_user_binaries" not in flow.SYSTEM_STEPS
     assert {"link_user_tools", "install_ghostty_terminfo", "report_stale_copies"}.isdisjoint(flow.SYSTEM_STEPS)
@@ -298,38 +275,66 @@ def settled_machine(tmp_path, monkeypatch):
     return Machine(installed="htop vim")
 
 
-@pytest.fixture
-def antigravity_layout(tmp_path, monkeypatch):
-    from dotfiles_setup import antigravity
+def _uninstall_run(tmp_path, system_root, machine, **options):
+    (system_root / "opt/antigravity-ide").mkdir()
+    (tmp_path / "repo/packages").mkdir(parents=True)
+    (tmp_path / "repo/packages/uninstall.txt").write_text("antigravity\n")
+    flow_inputs = inputs(tmp_path, run=machine, **options)
+    (flow_inputs.t.home / ".cache/dotfiles-setup/antigravity-ide").mkdir(parents=True)
+    return flow_inputs
 
-    real, root = antigravity.Layout, tmp_path / "ag-root"
-    monkeypatch.setattr("platform.machine", lambda: "x86_64")
-    monkeypatch.setattr(antigravity, "Layout", lambda: real(root=root))
-    return real(root=root)
+
+def _run_both_uninstall_steps(tmp_path, flow_inputs):
+    steps = dict(flow.build_steps(flow_inputs, flow_inputs.packages, RollbackLog(tmp_path / "log")))
+    steps["uninstall_tools"]()
+    steps["uninstall_system_tools"]()
 
 
-def test_auto_starts_the_system_stage_when_only_antigravity_is_pending(
-    tmp_path, no_sudo, monkeypatch, settled_machine, antigravity_layout, capsys,
+def test_a_root_uninstall_belongs_to_the_system_stage():
+    assert "uninstall_system_tools" in flow.SYSTEM_STEPS
+    assert "uninstall_tools" not in flow.SYSTEM_STEPS
+
+
+def test_only_the_system_step_removes_a_root_owned_tool(tmp_path, system_root):
+    machine = Machine()
+    flow_inputs = _uninstall_run(tmp_path, system_root, machine, prune=True)
+    steps = dict(flow.build_steps(flow_inputs, flow_inputs.packages, RollbackLog(tmp_path / "log")))
+    steps["uninstall_tools"]()
+    assert not machine.ran("sudo")
+    assert (flow_inputs.t.home / ".cache/dotfiles-setup/antigravity-ide").exists()
+    steps["uninstall_system_tools"]()
+    assert machine.ran("sudo", "rm", "-rf", "--", str(system_root / "opt/antigravity-ide"))
+    assert not (flow_inputs.t.home / ".cache/dotfiles-setup/antigravity-ide").exists()
+
+
+def test_a_root_uninstall_is_held_back_once_without_prune(tmp_path, system_root, capsys):
+    machine = Machine()
+    _run_both_uninstall_steps(tmp_path, _uninstall_run(tmp_path, system_root, machine))
+    assert not machine.ran("sudo")
+    assert capsys.readouterr().out.count("Uninstall held back (pass --prune to remove): antigravity") == 1
+
+
+def test_a_held_back_root_uninstall_without_the_system_stage_names_both_flags(tmp_path, system_root, capsys):
+    flow_inputs = _uninstall_run(tmp_path, system_root, Machine(), system="never")
+    (tmp_path / "repo/packages/uninstall.txt").write_text("antigravity\nserena\n")
+    (flow_inputs.t.home / ".serena").mkdir()
+    _run_both_uninstall_steps(tmp_path, flow_inputs)
+    message = (
+        "Uninstall held back (pass --prune to remove; antigravity also needs the system stage (use --system)): "
+        "antigravity, serena"
+    )
+    assert message in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("prune", "warned"), [(True, True), (False, False)])
+def test_a_root_uninstall_without_the_system_stage_warns_only_when_pruning(
+    tmp_path, system_root, monkeypatch, capsys, prune, warned,
 ):
-    ran = _recorded_steps(monkeypatch)
-    flow_inputs = inputs(tmp_path, system="auto", run=settled_machine, packages="vim htop antigravity-ide")
+    _recorded_steps(monkeypatch)
+    flow_inputs = _uninstall_run(tmp_path, system_root, Machine(), system="never", prune=prune)
     assert flow.run_install(flow_inputs).succeeded
-    assert ran == ["install_packages", "configure_dotfiles"]
-    assert "System stage needed: 1 release tool(s) not installed (antigravity-ide)" in capsys.readouterr().out
-
-
-def test_auto_skips_the_system_stage_when_antigravity_is_current(
-    tmp_path, monkeypatch, settled_machine, antigravity_layout,
-):
-    from dotfiles_setup import antigravity
-
-    antigravity_layout.build_file.parent.mkdir(parents=True)
-    antigravity_layout.build_file.write_text(f"{antigravity.PINNED_BUILD}\n")
-    ran = _recorded_steps(monkeypatch)
-    _no_sudo_prompt(monkeypatch)
-    flow_inputs = inputs(tmp_path, system="auto", run=settled_machine, packages="vim htop antigravity-ide")
-    assert flow.run_install(flow_inputs).succeeded
-    assert ran == ["configure_dotfiles"]
+    message = "uninstall of antigravity skipped: system stage not run (use --system)"
+    assert (message in capsys.readouterr().out) == warned
 
 
 def test_auto_starts_the_system_stage_for_an_approved_installed_apt_removal(

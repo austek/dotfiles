@@ -8,12 +8,18 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from dotfiles_setup.release_installers import user_bin_dir
+from dotfiles_setup.release_installers import tool_cache_dir, user_bin_dir
 from dotfiles_setup.result import Err, Ok, Result
 from dotfiles_setup.tooling import Tooling
 
 BASE_FILE = Path("packages") / "uninstall.txt"
 EXTRAS_FILE = Path("packages") / "uninstall_extra.txt"
+SYSTEM_ROOT = Path("/")
+APPLICATIONS_DIR = "usr/share/applications"
+ICON_THEME = "usr/share/icons/hicolor"
+ICON_DIR = f"{ICON_THEME}/512x512/apps"
+# Bounds what the root `rm -rf` may delete: only direct children of these.
+SYSTEM_PARENTS = ("opt", "usr/local/bin", APPLICATIONS_DIR, ICON_DIR)
 
 
 @dataclass(frozen=True)
@@ -41,16 +47,50 @@ class HomePath:
             raise ValueError(f"HomePath needs a non-empty relative path without '..': {self.relative!r}")
 
 
+def _require_bare_name(kind: str, name: str) -> None:
+    if not name or PurePosixPath(name).name != name or name in (".", ".."):
+        raise ValueError(f"{kind} needs a bare file name: {name!r}")
+
+
 @dataclass(frozen=True)
 class UserBinary:
     name: str
 
     def __post_init__(self) -> None:
-        if not self.name or PurePosixPath(self.name).name != self.name or self.name in (".", ".."):
-            raise ValueError(f"UserBinary needs a bare file name: {self.name!r}")
+        _require_bare_name("UserBinary", self.name)
 
 
-type Action = UvTool | PipxTool | ClaudeMcp | HomePath | UserBinary
+@dataclass(frozen=True)
+class CacheDir:
+    """The download cache the release installers keep for `tool`."""
+
+    tool: str
+
+    def __post_init__(self) -> None:
+        _require_bare_name("CacheDir", self.tool)
+
+
+@dataclass(frozen=True)
+class SystemPath:
+    """A direct child of one of `SYSTEM_PARENTS` under `SYSTEM_ROOT`, removed as root."""
+
+    relative: str
+
+    def __post_init__(self) -> None:
+        path = PurePosixPath(self.relative)
+        if str(path.parent) not in SYSTEM_PARENTS or path.name in ("", ".."):
+            raise ValueError(f"SystemPath needs a direct child of {SYSTEM_PARENTS}: {self.relative!r}")
+
+
+@dataclass(frozen=True)
+class MarkedInstall:
+    """An install directory and the files that count as its own only while that directory exists."""
+
+    directory: SystemPath
+    files: tuple[SystemPath, ...]
+
+
+type Action = UvTool | PipxTool | ClaudeMcp | HomePath | UserBinary | CacheDir | SystemPath | MarkedInstall
 
 REGISTRY: dict[str, tuple[Action, ...]] = {
     "serena": (UvTool("serena-agent"), PipxTool("serena-agent"), ClaudeMcp("serena"), HomePath(".serena")),
@@ -59,6 +99,16 @@ REGISTRY: dict[str, tuple[Action, ...]] = {
         UvTool("cozempic"), PipxTool("cozempic"), HomePath(".cozempic"), HomePath(".claude/cozempic-metrics"),
         HomePath(".claude/cozempic-sessions.json"), HomePath(".claude/cozempic-sessions.json.lock"),
         HomePath(".claude/cozempic-active-sessions.json"), HomePath(".claude/cozempic-active-sessions.json.lock"),
+    ),
+    "antigravity": (
+        SystemPath("opt/antigravity-ide"), SystemPath("opt/antigravity-ide.staging"), SystemPath("opt/antigravity-ide.old"),
+        SystemPath("usr/local/bin/antigravity-ide"), SystemPath(f"{APPLICATIONS_DIR}/antigravity-ide.desktop"),
+        SystemPath(f"{ICON_DIR}/antigravity-ide.png"),
+        MarkedInstall(SystemPath("opt/antigravity"), (
+            SystemPath("usr/local/bin/antigravity"), SystemPath(f"{APPLICATIONS_DIR}/antigravity.desktop"),
+            SystemPath(f"{ICON_DIR}/antigravity.png"),
+        )),
+        CacheDir("antigravity-ide"),
     ),
 }
 
@@ -118,6 +168,14 @@ def is_present(t: Tooling, action: Action) -> bool:
         case UserBinary(name=name):
             path = user_bin_dir(t) / name
             return path.exists() or path.is_symlink()
+        case CacheDir(tool=tool):
+            path = tool_cache_dir(t, tool)
+            return path.exists() or path.is_symlink()
+        case SystemPath(relative=relative):
+            path = SYSTEM_ROOT / relative
+            return path.exists() or path.is_symlink()
+        case MarkedInstall(directory=directory):
+            return (SYSTEM_ROOT / directory.relative).is_dir()
 
 
 def pending(t: Tooling, names: Sequence[str]) -> tuple[str, ...]:
@@ -125,8 +183,13 @@ def pending(t: Tooling, names: Sequence[str]) -> tuple[str, ...]:
     return tuple(name for name in names if any(is_present(t, a) for a in REGISTRY.get(name, ())))
 
 
+def needs_root(t: Tooling, name: str) -> bool:
+    """True while a root-owned target of `name` is still there. Read-only."""
+    return any(isinstance(a, SystemPath | MarkedInstall) and is_present(t, a) for a in REGISTRY.get(name, ()))
+
+
 def _remove_path(home: Path, path: Path) -> bool:
-    """Deletes a file, a symlink (never its target) or a directory tree; refuses a path whose parent resolves outside `home`, so a symlinked parent cannot redirect the delete; False when the delete fails."""
+    """Deletes a file, a symlink (never its target) or a directory tree; refuses a path whose parent resolves outside `home` (the cache root for a `CacheDir`), so a symlinked parent cannot redirect the delete; False when the delete fails."""
     if not path.parent.resolve().is_relative_to(home.resolve()):
         return False
     try:
@@ -134,6 +197,39 @@ def _remove_path(home: Path, path: Path) -> bool:
     except OSError:
         return False
     return True
+
+
+def _cache_refresh(parent: str) -> list[str] | None:
+    if parent == APPLICATIONS_DIR:
+        return ["sudo", "update-desktop-database", str(SYSTEM_ROOT / APPLICATIONS_DIR)]
+    if parent == ICON_DIR:
+        return ["sudo", "gtk-update-icon-cache", "-f", "-t", str(SYSTEM_ROOT / ICON_THEME)]
+    return None
+
+
+def _refresh_desktop_caches(t: Tooling, parent: str) -> None:
+    argv = _cache_refresh(parent)
+    if argv and t.run(argv).returncode != 0:
+        t.logger.warn(f"{argv[1]} failed; menus may list the removed entry until the cache is next rebuilt.")
+
+
+def _remove_system_path(t: Tooling, relative: str) -> bool:
+    """`rm -rf` as root; refuses a parent that a symlink redirects; False when refused or the delete fails."""
+    parent = str(PurePosixPath(relative).parent)
+    path = SYSTEM_ROOT / relative
+    if path.parent.resolve() != SYSTEM_ROOT.resolve() / parent:
+        return False
+    if t.run(["sudo", "rm", "-rf", "--", str(path)]).returncode != 0:
+        return False
+    _refresh_desktop_caches(t, parent)
+    return True
+
+
+def _remove_marked(t: Tooling, install: MarkedInstall) -> bool:
+    present = [f.relative for f in install.files if is_present(t, f)]
+    failed = [relative for relative in present if not _remove_system_path(t, relative)]
+    # The directory goes last: the files count only while it exists, so a failed file stays pending.
+    return not failed and _remove_system_path(t, install.directory.relative)
 
 
 def remove_action(t: Tooling, action: Action) -> bool:
@@ -149,6 +245,13 @@ def remove_action(t: Tooling, action: Action) -> bool:
             return _remove_path(t.home, t.home / relative)
         case UserBinary(name=name):
             return _remove_path(t.home, user_bin_dir(t) / name)
+        case CacheDir(tool=tool):
+            path = tool_cache_dir(t, tool)
+            return _remove_path(path.parent.parent, path)
+        case SystemPath(relative=relative):
+            return _remove_system_path(t, relative)
+        case MarkedInstall():
+            return _remove_marked(t, action)
 
 
 def remove(t: Tooling, name: str) -> bool:

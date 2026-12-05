@@ -713,7 +713,7 @@ def test_release_installers_run_after_the_script_installers(tmp_path):
     assert names == [
         "oh-my-zsh", "sdkman", "nvm", "jetbrains-toolbox", "coderabbit", "sonarqube-cli", "uv",
     ]
-    assert [name for name, _ in tools.SYSTEM_TOOL_INSTALLERS] == ["zoom", "antigravity-ide"]
+    assert [name for name, _ in tools.SYSTEM_TOOL_INSTALLERS] == ["zoom"]
 
 
 BINARY_PACKAGES = (

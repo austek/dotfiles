@@ -61,7 +61,7 @@ def user_bin_dir(t: Tooling) -> Path:
     return t.home / ".local" / "bin"
 
 
-def _cache_dir(t: Tooling, tool: str) -> Path:
+def tool_cache_dir(t: Tooling, tool: str) -> Path:
     root = Path(os.environ.get("XDG_CACHE_HOME") or t.home / ".cache")
     return root / "dotfiles-setup" / tool
 
@@ -90,7 +90,7 @@ def download_with_cache(
     t: Tooling, tool: str, resolved: Resolved, dest: Path, verify: Callable[[Path], None] = lambda _: None,
 ) -> bool:
     """`verify` runs on every artifact before it is returned or cached, and raises to refuse it."""
-    cache_dir = _cache_dir(t, tool)
+    cache_dir = tool_cache_dir(t, tool)
     cached = cache_dir / resolved.cache_key
     try:
         if cached.is_file() and cached.stat().st_size > 0:

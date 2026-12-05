@@ -48,7 +48,7 @@ fpath=(~/.config/zsh/completions "${fpath[@]}")
 source $ZSH/oh-my-zsh.sh
 
 export EDITOR='nano'
-export VISUAL="antigravity-ide --wait"
+export VISUAL="code --wait"
 
 export RTK_TELEMETRY_DISABLED=1     # telemetry is opt-in already; belt-and-suspenders
 unset RTK_TRUST_PROJECT_FILTERS     # never let a repo's build files flip the trust bypass

@@ -43,7 +43,7 @@ INTERRUPTED_EXIT_CODE = 130
 SYSTEM_STEPS = frozenset({
     "install_core_deps", "disable_snapd", "strip_snap_from_system_path", "configure_apt_sources",
     "enable_apt_components", "install_system_tools", "install_packages", "upgrade_packages", "remove_apt_packages", "install_github_bins", "configure_docker_group",
-    "change_shell", "set_default_terminal",
+    "change_shell", "set_default_terminal", "uninstall_system_tools",
 })
 
 
@@ -117,16 +117,44 @@ def _uninstall_one(t: Tooling, name: str) -> None:
         t.logger.warn(f"Could not fully remove {name}; it is offered again next run.")
 
 
+def _held_back_message(inputs: FlowInputs, found: tuple[str, ...]) -> str:
+    root = [n for n in found if inputs.system == "never" and uninstallers.needs_root(inputs.t, n)]
+    also = f"; {', '.join(root)} also needs the system stage (use --system)" if root else ""
+    return f"Uninstall held back (pass --prune to remove{also}): {', '.join(found)}"
+
+
 def _run_uninstalls(inputs: FlowInputs, names: tuple[str, ...]) -> None:
     t = inputs.t
     for name in uninstallers.unknown(names):
         t.logger.warn(f"uninstall entry '{name}' is not in the registry; nothing removed.")
     found = uninstallers.pending(t, names)
     if found and not inputs.prune:
-        t.logger.info(f"Uninstall held back (pass --prune to remove): {', '.join(found)}")
+        t.logger.info(_held_back_message(inputs, found))
         return
     for name in found:
-        _uninstall_one(t, name)
+        if not uninstallers.needs_root(t, name):
+            _uninstall_one(t, name)
+
+
+def _pending_root_uninstalls(inputs: FlowInputs) -> tuple[str, ...]:
+    """Empty when the list cannot be read; `uninstall_tools` reports that."""
+    match uninstallers.load(inputs.dotfiles_dir, inputs.overlay_root):
+        case Ok(value=names):
+            return tuple(name for name in names if uninstallers.needs_root(inputs.t, name))
+        case Err():
+            return ()
+
+
+def _uninstall_system_tools(inputs: FlowInputs) -> None:
+    if inputs.prune:
+        for name in _pending_root_uninstalls(inputs):
+            _uninstall_one(inputs.t, name)
+
+
+def _warn_skipped_root_uninstalls(inputs: FlowInputs) -> None:
+    names = _pending_root_uninstalls(inputs) if inputs.prune else ()
+    if names:
+        inputs.t.logger.warn(f"uninstall of {', '.join(names)} skipped: system stage not run (use --system)")
 
 
 def _uninstall_tools(inputs: FlowInputs) -> None:
@@ -197,6 +225,7 @@ def build_steps(inputs: FlowInputs, packages: frozenset[str], changes: RollbackL
         ("ensure_secrets_env", lambda: secrets_env.ensure_secrets_env(t, changes)),
         ("retire_claude_profile", lambda: claude_profile.retire_claude_profile(t)),
         ("uninstall_tools", lambda: _uninstall_tools(inputs)),
+        ("uninstall_system_tools", lambda: _uninstall_system_tools(inputs)),
         ("configure_claude_tools", lambda: claude_tools.configure_claude_tools(t)),
         ("report_stale_copies", lambda: stale_copies.report_stale_copies(t, stale_copies.managed_names(packages))),
         ("change_shell", lambda: desktop_defaults.change_shell(t)),
@@ -263,6 +292,7 @@ def _system_stage(inputs: FlowInputs, ctx: SystemContext) -> bool:
     wanted = _system_stage_wanted(inputs, ctx)
     if not wanted:
         _warn_skipped_apt_removals(inputs)
+        _warn_skipped_root_uninstalls(inputs)
     return wanted
 
 

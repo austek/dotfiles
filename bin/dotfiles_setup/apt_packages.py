@@ -15,9 +15,12 @@ from dotfiles_setup.tooling import dry_run_all
 
 # Package names installed outside apt; the apt install skips them. Every release_specs.json package is one.
 CUSTOM_INSTALL_PACKAGES = frozenset({
-    "oh-my-zsh", "sdkman", "nvm", "antigravity-ide", "ruff", "coderabbit", "auditr", "sonarqube-cli", "uv",
+    "oh-my-zsh", "sdkman", "nvm", "ruff", "coderabbit", "auditr", "sonarqube-cli", "uv",
     "cargo-audit", "llvm-tools-preview", *SPEC_DATA,
 })
+
+# An overlay list may still name these; apt cannot locate them and would fail the whole install.
+RETIRED_PACKAGES = frozenset({"antigravity-ide"})
 
 # Custom entries whose installer leaves a dpkg package of the same name.
 DPKG_BACKED_CUSTOM = frozenset({"zoom"})
@@ -31,7 +34,9 @@ KEEP_LOCAL_CONFIG = ("-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Optio
 
 def is_apt_package(name: str) -> bool:
     return (
-        name not in CUSTOM_INSTALL_PACKAGES and not flatpak.is_flatpak_entry(name) and not name.startswith(PIN_PREFIX)
+        name not in CUSTOM_INSTALL_PACKAGES | RETIRED_PACKAGES
+        and not flatpak.is_flatpak_entry(name)
+        and not name.startswith(PIN_PREFIX)
     )
 
 

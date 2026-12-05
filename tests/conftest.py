@@ -9,7 +9,7 @@ sys.path.insert(0, str(_ROOT / "bin"))
 sys.path.insert(0, str(_ROOT / "local" / ".local" / "bin"))
 
 from cli_support import stub_subprocess
-from dotfiles_setup import overlay, state
+from dotfiles_setup import overlay, state, uninstallers
 from dotfiles_setup.backends import InstallResult
 
 
@@ -41,6 +41,17 @@ def no_network_tool_fetch(monkeypatch):
 
     for name in ("fetch_https", "fetch_bytes_https", "download_https", "redirect_location"):
         monkeypatch.setattr(f"dotfiles_setup.tooling.{name}", refuse)
+
+
+@pytest.fixture(autouse=True)
+def system_root(tmp_path_factory, monkeypatch):
+    """Stands in for `/` with empty system parents and unsets `XDG_CACHE_HOME`, so no test sees or removes this host's tools or cache."""
+    root = tmp_path_factory.mktemp("system-root")
+    for parent in uninstallers.SYSTEM_PARENTS:
+        (root / parent).mkdir(parents=True)
+    monkeypatch.setattr(uninstallers, "SYSTEM_ROOT", root)
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    return root
 
 
 @pytest.fixture

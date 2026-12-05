@@ -3,18 +3,10 @@
   "extends": ["github>austek/renovate-config"],
   "packageRules": [
     { "matchDatasources": ["docker"], "matchPackageNames": ["ubuntu"], "allowedVersions": "/^\\d{2}\\.04$/" },
-    { "matchDatasources": ["custom.antigravity-ide"], "minimumReleaseAgeBehaviour": "timestamp-optional" },
     { "matchDepNames": ["astral-sh/uv", "uv"], "groupName": "uv" },
     { "matchDepNames": ["aws/aws-cli"], "allowedVersions": "/^2\\./" },
     { "matchFileNames": ["bin/dotfiles_setup/claude_tools.py"], "matchDepNames": ["python"], "allowedVersions": "<3.15" }
   ],
-  "customDatasources": {
-    "antigravity-ide": {
-      "defaultRegistryUrlTemplate": "https://antigravity-ide-auto-updater-974169037036.us-central1.run.app/releases",
-      "format": "json",
-      "transformTemplates": ["{ \"releases\": $.{ \"version\": version & \"-\" & execution_id } }"]
-    }
-  },
   "customManagers": [
     {
       "customType": "regex",
@@ -222,15 +214,6 @@
       "depNameTemplate": "python",
       "datasourceTemplate": "python-version",
       "versioningTemplate": "python"
-    },
-    {
-      "customType": "regex",
-      "description": "Antigravity IDE pinned build, version-executionId; its checksums.txt URL and digest need a manual follow-up",
-      "managerFilePatterns": ["/^bin/dotfiles_setup/antigravity\\.py$/"],
-      "matchStrings": ["PINNED_BUILD = \"(?<currentValue>[^\"]+)\""],
-      "depNameTemplate": "antigravity-ide",
-      "datasourceTemplate": "custom.antigravity-ide",
-      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-(?<build>\\d+)$"
     },
     {
       "customType": "regex",
