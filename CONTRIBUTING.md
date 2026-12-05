@@ -5,7 +5,7 @@ Personal dotfiles for Ubuntu machines, installed by `dfctl` and linked by GNU St
 ## Where to develop
 
 - `~/.dotfiles` and `~/.dotfiles-overlay` are live checkouts for `dfctl` only. Stow links point into them, so never switch branches or develop there.
-- Develop in a clone under `~/Workspace/austek/`, branching from `origin/main` after `git fetch origin`. For parallel work add a worktree: `git worktree add ~/Workspace/austek/<repo>-wt/<slug> -b <branch> origin/main`.
+- Develop in a clone under `~/Workspace/austek/`, branching from `origin/main` after `git fetch origin`. For parallel work add a worktree: `git worktree add ~/Workspace/austek/<repo>/.claude/worktrees/<slug> -b <branch> origin/main`.
 - Never run `dfctl apply` or `stow` from a worktree. `apply` refuses (exit 1) unless it is a `--dry-run`.
 - `main` is protected: PR and CI required. Never push to it.
 
