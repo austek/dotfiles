@@ -117,13 +117,19 @@ def _uninstall_one(t: Tooling, name: str) -> None:
         t.logger.warn(f"Could not fully remove {name}; it is offered again next run.")
 
 
+def _held_back_message(inputs: FlowInputs, found: tuple[str, ...]) -> str:
+    root = [n for n in found if inputs.system == "never" and uninstallers.needs_root(inputs.t, n)]
+    also = f"; {', '.join(root)} also needs the system stage (use --system)" if root else ""
+    return f"Uninstall held back (pass --prune to remove{also}): {', '.join(found)}"
+
+
 def _run_uninstalls(inputs: FlowInputs, names: tuple[str, ...]) -> None:
     t = inputs.t
     for name in uninstallers.unknown(names):
         t.logger.warn(f"uninstall entry '{name}' is not in the registry; nothing removed.")
     found = uninstallers.pending(t, names)
     if found and not inputs.prune:
-        t.logger.info(f"Uninstall held back (pass --prune to remove): {', '.join(found)}")
+        t.logger.info(_held_back_message(inputs, found))
         return
     for name in found:
         if not uninstallers.needs_root(t, name):

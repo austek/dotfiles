@@ -278,6 +278,15 @@ def test_removing_a_desktop_file_or_icon_refreshes_its_cache(tmp_path, system_ro
     assert machine.commands[-1] == [*refresh[:-1], str(system_root / refresh[-1])]
 
 
+def test_a_failed_cache_refresh_warns_but_the_removal_still_succeeds(tmp_path, system_root, capsys):
+    relative = "usr/share/applications/antigravity-ide.desktop"
+    (system_root / relative).write_text("x")
+    t = make(tmp_path, Machine({("sudo", "update-desktop-database"): (1, "")}))
+    assert un.remove_action(t, un.SystemPath(relative)) is True
+    captured = capsys.readouterr()
+    assert "update-desktop-database failed" in captured.out + captured.err
+
+
 def test_a_name_needs_root_only_while_one_of_its_system_paths_is_there(tmp_path, system_root):
     t = make(tmp_path)
     (tmp_path / ".cache/dotfiles-setup/antigravity-ide").mkdir(parents=True)

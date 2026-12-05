@@ -199,11 +199,18 @@ def _remove_path(home: Path, path: Path) -> bool:
     return True
 
 
-def _refresh_desktop_caches(t: Tooling, parent: str) -> None:
+def _cache_refresh(parent: str) -> list[str] | None:
     if parent == APPLICATIONS_DIR:
-        t.run(["sudo", "update-desktop-database", str(SYSTEM_ROOT / APPLICATIONS_DIR)])
-    elif parent == ICON_DIR:
-        t.run(["sudo", "gtk-update-icon-cache", "-f", "-t", str(SYSTEM_ROOT / ICON_THEME)])
+        return ["sudo", "update-desktop-database", str(SYSTEM_ROOT / APPLICATIONS_DIR)]
+    if parent == ICON_DIR:
+        return ["sudo", "gtk-update-icon-cache", "-f", "-t", str(SYSTEM_ROOT / ICON_THEME)]
+    return None
+
+
+def _refresh_desktop_caches(t: Tooling, parent: str) -> None:
+    argv = _cache_refresh(parent)
+    if argv and t.run(argv).returncode != 0:
+        t.logger.warn(f"{argv[1]} failed; menus may list the removed entry until the cache is next rebuilt.")
 
 
 def _remove_system_path(t: Tooling, relative: str) -> bool:
@@ -219,9 +226,10 @@ def _remove_system_path(t: Tooling, relative: str) -> bool:
 
 
 def _remove_marked(t: Tooling, install: MarkedInstall) -> bool:
-    removed = [_remove_system_path(t, f.relative) for f in install.files if is_present(t, f)]
+    present = [f.relative for f in install.files if is_present(t, f)]
+    failed = [relative for relative in present if not _remove_system_path(t, relative)]
     # The directory goes last: the files count only while it exists, so a failed file stays pending.
-    return all(removed) and _remove_system_path(t, install.directory.relative)
+    return not failed and _remove_system_path(t, install.directory.relative)
 
 
 def remove_action(t: Tooling, action: Action) -> bool:

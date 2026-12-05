@@ -314,6 +314,18 @@ def test_a_root_uninstall_is_held_back_once_without_prune(tmp_path, system_root,
     assert capsys.readouterr().out.count("Uninstall held back (pass --prune to remove): antigravity") == 1
 
 
+def test_a_held_back_root_uninstall_without_the_system_stage_names_both_flags(tmp_path, system_root, capsys):
+    flow_inputs = _uninstall_run(tmp_path, system_root, Machine(), system="never")
+    (tmp_path / "repo/packages/uninstall.txt").write_text("antigravity\nserena\n")
+    (flow_inputs.t.home / ".serena").mkdir()
+    _run_both_uninstall_steps(tmp_path, flow_inputs)
+    message = (
+        "Uninstall held back (pass --prune to remove; antigravity also needs the system stage (use --system)): "
+        "antigravity, serena"
+    )
+    assert message in capsys.readouterr().out
+
+
 @pytest.mark.parametrize(("prune", "warned"), [(True, True), (False, False)])
 def test_a_root_uninstall_without_the_system_stage_warns_only_when_pruning(
     tmp_path, system_root, monkeypatch, capsys, prune, warned,
