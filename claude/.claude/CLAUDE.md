@@ -68,6 +68,9 @@
 - **PRs**: Split mechanical cleanup from semantic changes. Run `pr-review-toolkit:comment-analyzer` on the diff before opening or updating a PR — a hook can grep for markers, not judge whether a comment is load-bearing.
 - **Tickets**: Acceptance Criteria (AC) = "Given X, when Y, then Z". 1 goal per story. Concrete triggers/roles. No implementation details in body. DoD stays in templates.
 
+# Code Modernization
+Before any `/code-modernization:*` command or question about its pane, read `~/.dotfiles/claude/.claude/MODERNIZATION.md`.
+
 # Subagent Model Routing
 Set the `Agent` tool's `model` explicitly; it overrides an agent's pinned model.
 - `haiku`: fan-out search, symbol/file lookup, log or CI triage, `comment-analyzer`, mechanical edits and renames.
@@ -93,6 +96,9 @@ Set the `Agent` tool's `model` explicitly; it overrides an agent's pinned model.
 - **PR Skills**: `create-pr-oss`, `review-pr-oss`, `land-pr-oss` (plugin `pr-workflow-oss@ustekai-skills`; open, review any PR, drive your own PR to green + address feedback; `land-pr-oss` replies to threads it fixes and never resolves them, the reviewer does). For an internal org's repos, add equivalent skills scoped to that org's conventions (CODEOWNERS, PR template, issue tracker, CI, artifact repository) via your private overlay — see `docs/agents/presets.md` in the dotfiles repo.
 - **CI & Checks**: Wait on CI runs using `gh pr checks <pr> --watch` or `gh run watch <run-id>`. Never write custom shell polling loops (`for`, `seq`, `sleep`, `jq`), except where a skill prescribes one.
 - **Slack**: Never post with `slack_send_message` — it appends a "Sent using @Claude" footer to the user's message. Create a `slack_send_message_draft` and let the user send it. No mention of Claude/AI authorship in the text.
+
+# Worktrees
+Create all worktrees in `<repo>/.claude/worktrees/<slug>`, where `<repo>` is the main checkout. Use the native worktree tool; otherwise `git worktree add <repo>/.claude/worktrees/<slug> -b <branch> origin/<default-branch>`. Never use `.worktrees/`, `<repo>-wt/`, sibling folders or `/tmp`. This overrides skill defaults. Before creating one by hand, run `git -C <repo> check-ignore -q .claude/worktrees/x`; if it fails, add `.claude/worktrees/` to `<repo>/.git/info/exclude`.
 
 # Resource Limits
 - When disk or temp quota is exhausted, report it and name what you would delete. Delete only your own finished worktrees and scratch, after the user agrees.

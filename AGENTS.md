@@ -51,7 +51,7 @@ Read the page for the area you touch before changing it.
 ### Development Checkout
 - Where to develop, branch and commit format, and the CI tasks are in `CONTRIBUTING.md`.
 - The live checkouts keep a `propose` backup branch until its PR merges (`git switch main && git pull`).
-- Develop in the clones `~/Workspace/austek/dotfiles`, `~/Workspace/austek/dotfiles-overlay` and `~/Workspace/austek/ustekai-skills`. Branch from `origin/main` there, or for parallel work add a worktree of the clone (`git worktree add ~/Workspace/austek/<repo>-wt/<slug> -b <branch> origin/main`). Never run `dfctl apply` or `stow` from a worktree: `apply` refuses to run when the dotfiles checkout or the overlay is a linked worktree (exit 1, detected by a `.git` file in the checkout) unless it is a `--dry-run`, because stow would link `/etc` and `$HOME` into the worktree and break them once it is removed.
+- Develop in the clones `~/Workspace/austek/dotfiles`, `~/Workspace/austek/dotfiles-overlay` and `~/Workspace/austek/ustekai-skills`. Branch from `origin/main` there, or for parallel work add a worktree of the clone (`git worktree add ~/Workspace/austek/<repo>/.claude/worktrees/<slug> -b <branch> origin/main`). Never run `dfctl apply` or `stow` from a worktree: `apply` refuses to run when the dotfiles checkout or the overlay is a linked worktree (exit 1, detected by a `.git` file in the checkout) unless it is a `--dry-run`, because stow would link `/etc` and `$HOME` into the worktree and break them once it is removed.
 
 ### Modifying Configurations
 - Edit configuration files directly inside their respective `stow` packages (e.g., `zsh/.zshrc`, relative to your worktree).
