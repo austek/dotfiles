@@ -5,7 +5,6 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from dotfiles_setup import (
-    antigravity,
     apt_components,
     apt_packages,
     desktop_defaults,
@@ -20,7 +19,10 @@ STATUS_FORMAT = "-f=${db:Status-Abbrev} ${Package}\\n"
 DOCKER_REASON = "the docker group is not set up"
 SHELL_REASON = "the login shell is not zsh"
 COMPONENT_REASON = "an apt component is not enabled"
-REASON_ORDER = ("apt components", "apt", "removals", "snapd", "github debs", "system releases", "docker group", "login shell")
+REASON_ORDER = (
+    "apt components", "apt", "removals", "uninstall", "snapd", "github debs", "system releases", "docker group",
+    "login shell",
+)
 
 
 def _installed_packages(ctx: SystemContext) -> set[str]:
@@ -40,6 +42,10 @@ def releases_reason(missing: Sequence[str]) -> str | None:
     return f"{len(missing)} release tool(s) not installed ({', '.join(missing)})" if missing else None
 
 
+def uninstall_reason(names: Sequence[str]) -> str | None:
+    return f"{len(names)} tool(s) to uninstall as root ({', '.join(names)})" if names else None
+
+
 def snapd_reason(installed: set[str], nosnap: Path = NOSNAP_PREFERENCE) -> str | None:
     if "snapd" in installed:
         return "snapd is installed"
@@ -48,8 +54,7 @@ def snapd_reason(installed: set[str], nosnap: Path = NOSNAP_PREFERENCE) -> str |
 
 def pending_releases(ctx: SystemContext) -> list[str]:
     """Wanted sudo-installed release tools that are absent or not the pinned build."""
-    missing = release_installers.pending_system_releases(ctx.t, ctx.packages)
-    return [*missing, "antigravity-ide"] if "antigravity-ide" in ctx.packages and antigravity.pending() else missing
+    return release_installers.pending_system_releases(ctx.t, ctx.packages)
 
 
 def _missing_apt_packages(ctx: SystemContext, installed: set[str]) -> str | None:

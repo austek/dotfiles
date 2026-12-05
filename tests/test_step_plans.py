@@ -319,6 +319,32 @@ def test_uninstall_row_is_empty_when_nothing_is_installed_or_the_file_is_absent(
     assert (row.remove, row.held, row.note) == ((), (), None)
 
 
+def _root_uninstall(tmp_path, monkeypatch, system_root):
+    _machine(monkeypatch)
+    _list_uninstall(tmp_path, "antigravity\n")
+    (system_root / "opt/antigravity-ide").mkdir()
+
+
+def test_a_pruned_root_uninstall_asks_for_the_system_stage(tmp_path, monkeypatch, system_root):
+    _root_uninstall(tmp_path, monkeypatch, system_root)
+    row = _plans(tmp_path, set(), prune=True)["uninstall"]
+    assert (row.remove, row.needs_sudo) == (("antigravity",), True)
+    assert row.reason == "1 tool(s) to uninstall as root (antigravity)"
+
+
+def test_a_held_root_uninstall_never_asks_for_sudo(tmp_path, monkeypatch, system_root):
+    _root_uninstall(tmp_path, monkeypatch, system_root)
+    row = _plans(tmp_path, set())["uninstall"]
+    assert (row.held, row.needs_sudo, row.reason) == (("antigravity",), False, None)
+
+
+def test_a_root_uninstall_is_not_planned_under_system_never(tmp_path, monkeypatch, system_root):
+    _root_uninstall(tmp_path, monkeypatch, system_root)
+    row = _plans(tmp_path, set(), prune=True, system="never")["uninstall"]
+    assert (row.remove, row.needs_sudo, row.reason) == ((), False, None)
+    assert "antigravity" in row.note
+
+
 def test_uninstall_row_notes_an_unknown_entry(tmp_path, monkeypatch):
     _machine(monkeypatch)
     _list_uninstall(tmp_path, "nope\n")

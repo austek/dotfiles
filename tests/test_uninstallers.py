@@ -228,8 +228,140 @@ def test_remove_returns_false_when_a_command_fails_and_still_tries_the_rest(tmp_
 def test_the_shipped_uninstall_file_lists_only_registered_names():
     repo = Path(__file__).resolve().parent.parent
     names = un.load(repo, None).value
-    assert {"serena", "cozempic"} <= set(names)
+    assert {"serena", "cozempic", "antigravity"} <= set(names)
     assert un.unknown(names) == ()
+
+
+@pytest.mark.parametrize("relative", [
+    "", "opt", "/opt/x", "opt/..", "opt/a/b", "etc/passwd", "usr/local/bin/../x", "usr/bin/x",
+])
+def test_system_path_accepts_only_a_direct_child_of_an_allowed_directory(relative):
+    with pytest.raises(ValueError):
+        un.SystemPath(relative)
+
+
+def test_system_path_removal_runs_sudo_rm_on_exactly_that_path(tmp_path, system_root):
+    (system_root / "opt/antigravity-ide").mkdir()
+    machine = Machine()
+    action = un.SystemPath("opt/antigravity-ide")
+    t = make(tmp_path, machine)
+    assert un.is_present(t, action)
+    assert un.remove_action(t, action) is True
+    assert machine.commands == [["sudo", "rm", "-rf", "--", str(system_root / "opt/antigravity-ide")]]
+
+
+def test_system_path_removal_reports_a_failed_rm(tmp_path, system_root):
+    (system_root / "opt/antigravity-ide").mkdir()
+    t = make(tmp_path, Machine({("sudo", "rm"): (1, "")}))
+    assert un.remove_action(t, un.SystemPath("opt/antigravity-ide")) is False
+
+
+def test_a_symlinked_system_parent_never_redirects_a_deletion(tmp_path, system_root):
+    (system_root / "opt").rmdir()
+    (tmp_path / "elsewhere/antigravity-ide").mkdir(parents=True)
+    (system_root / "opt").symlink_to(tmp_path / "elsewhere")
+    machine = Machine()
+    assert un.remove_action(make(tmp_path, machine), un.SystemPath("opt/antigravity-ide")) is False
+    assert machine.commands == []
+
+
+@pytest.mark.parametrize("relative,refresh", [
+    ("usr/share/applications/antigravity-ide.desktop",
+     ["sudo", "update-desktop-database", "usr/share/applications"]),
+    ("usr/share/icons/hicolor/512x512/apps/antigravity-ide.png",
+     ["sudo", "gtk-update-icon-cache", "-f", "-t", "usr/share/icons/hicolor"]),
+])
+def test_removing_a_desktop_file_or_icon_refreshes_its_cache(tmp_path, system_root, relative, refresh):
+    (system_root / relative).write_text("x")
+    machine = Machine()
+    assert un.remove_action(make(tmp_path, machine), un.SystemPath(relative)) is True
+    assert machine.commands[-1] == [*refresh[:-1], str(system_root / refresh[-1])]
+
+
+def test_a_name_needs_root_only_while_one_of_its_system_paths_is_there(tmp_path, system_root):
+    t = make(tmp_path)
+    (tmp_path / ".cache/dotfiles-setup/antigravity-ide").mkdir(parents=True)
+    assert not un.needs_root(t, "antigravity")
+    (system_root / "opt/antigravity-ide").mkdir()
+    assert un.needs_root(t, "antigravity")
+    assert not un.needs_root(t, "serena")
+    assert not un.needs_root(t, "no-such-name")
+
+
+LEGACY_FILES = (
+    "usr/local/bin/antigravity",
+    "usr/share/applications/antigravity.desktop",
+    "usr/share/icons/hicolor/512x512/apps/antigravity.png",
+)
+LEGACY = un.MarkedInstall(un.SystemPath("opt/antigravity"), tuple(map(un.SystemPath, LEGACY_FILES)))
+
+
+def test_the_registry_removes_every_location_antigravity_was_installed_to():
+    assert set(un.REGISTRY["antigravity"]) == {
+        un.SystemPath("opt/antigravity-ide"), un.SystemPath("opt/antigravity-ide.staging"),
+        un.SystemPath("opt/antigravity-ide.old"), un.SystemPath("usr/local/bin/antigravity-ide"),
+        un.SystemPath("usr/share/applications/antigravity-ide.desktop"),
+        un.SystemPath("usr/share/icons/hicolor/512x512/apps/antigravity-ide.png"),
+        LEGACY, un.CacheDir("antigravity-ide"),
+    }
+
+
+def _removed_paths(machine, system_root):
+    return [argv[-1].removeprefix(f"{system_root}/") for argv in machine.commands if argv[:2] == ["sudo", "rm"]]
+
+
+def test_legacy_files_without_the_legacy_install_directory_are_left_alone(tmp_path, system_root):
+    for relative in LEGACY_FILES:
+        (system_root / relative).write_text("x")
+    t = make(tmp_path)
+    assert not un.is_present(t, LEGACY)
+    assert not un.needs_root(t, "antigravity")
+    assert un.pending(t, ("antigravity",)) == ()
+
+
+def test_a_legacy_install_removes_its_files_before_its_directory(tmp_path, system_root):
+    (system_root / "opt/antigravity").mkdir()
+    for relative in LEGACY_FILES:
+        (system_root / relative).write_text("x")
+    machine = Machine()
+    assert un.remove_action(make(tmp_path, machine), LEGACY) is True
+    assert _removed_paths(machine, system_root) == [*LEGACY_FILES, "opt/antigravity"]
+
+
+def test_a_failed_legacy_file_removal_keeps_the_directory_so_it_is_offered_again(tmp_path, system_root):
+    (system_root / "opt/antigravity").mkdir()
+    for relative in LEGACY_FILES:
+        (system_root / relative).write_text("x")
+    machine = Machine({("sudo", "rm", "-rf", "--", str(system_root / LEGACY_FILES[0])): (1, "")})
+    assert un.remove_action(make(tmp_path, machine), LEGACY) is False
+    assert _removed_paths(machine, system_root) == list(LEGACY_FILES)
+    assert un.needs_root(make(tmp_path), "antigravity")
+
+
+def test_the_download_cache_follows_xdg_cache_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))
+    cache = tmp_path / "xdg/dotfiles-setup/antigravity-ide"
+    cache.mkdir(parents=True)
+    t = make(tmp_path / "home")
+    action = un.CacheDir("antigravity-ide")
+    assert un.is_present(t, action)
+    assert un.remove_action(t, action) is True
+    assert not cache.exists()
+
+
+def test_a_symlinked_cache_parent_never_redirects_a_deletion(tmp_path):
+    outside = tmp_path / "outside/antigravity-ide"
+    outside.mkdir(parents=True)
+    (tmp_path / "home/.cache").mkdir(parents=True)
+    (tmp_path / "home/.cache/dotfiles-setup").symlink_to(tmp_path / "outside")
+    assert un.remove_action(make(tmp_path / "home"), un.CacheDir("antigravity-ide")) is False
+    assert outside.is_dir()
+
+
+@pytest.mark.parametrize("tool", ["", ".", "..", "a/b", "/abs"])
+def test_cache_dir_accepts_only_a_bare_tool_name(tool):
+    with pytest.raises(ValueError):
+        un.CacheDir(tool)
 
 
 def test_the_registry_covers_serena_with_all_three_actions():

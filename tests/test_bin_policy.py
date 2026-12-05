@@ -271,14 +271,9 @@ def test_an_awscli_installer_that_forgets_the_bin_dir_flag_is_caught(home):
 SUDO_COMMAND = re.compile(r"^\s*sudo(\s|$)")
 SUDO_WRITE = re.compile(r"\bsudo\s+(-\S+\s+)*(install|cp|mv|ln|tee|rsync)\b")
 DYNAMIC = "*"  # a verb the scan cannot read: a splatted argv, or a bare ["sudo"] prefix.
-# Modules whose sudo calls belong to the system stage, a root-owned GUI app, or the rollback of one.
+# Modules whose sudo calls belong to the system stage, or to the rollback of one.
 # Each may run sudo only with the verbs declared here.
 PRIVILEGED_MODULES: dict[str, tuple[str, frozenset[str]]] = {
-    "antigravity.py": (
-        "system stage: root-owned /opt install with a setuid sandbox; `_sudo(t, *link)` carries ln",
-        frozenset({"rm", "mkdir", "cp", "chown", "chmod", "mv", "gtk-update-icon-cache", "tee",
-                   "update-desktop-database", DYNAMIC}),
-    ),
     "apt_components.py": (
         "system stage: enables an apt component, backing up the sources it edits",
         frozenset({"add-apt-repository", "mkdir", "cp"}),
@@ -300,6 +295,10 @@ PRIVILEGED_MODULES: dict[str, tuple[str, frozenset[str]]] = {
     "system_steps.py": (
         "system stage: system config, backed up before editing",
         frozenset({"apt-get", "snap", "stow", "cp", "sed", "groupadd", "usermod", "true", "-v"}),
+    ),
+    "uninstallers.py": (
+        "system stage: removes a retired root-owned install and refreshes the desktop caches",
+        frozenset({"rm", "update-desktop-database", "gtk-update-icon-cache"}),
     ),
 }
 
@@ -501,7 +500,7 @@ def test_the_verb_extraction_reads_what_sudo_runs(source, expected):
     ("deb_helpers.py", 't.run(["sudo", "tee", path])'),
     ("removals.py", 'ctx.quiet("sudo", "apt-get", "remove", name); ctx.quiet("sudo", "mv", a, b)'),
     ("desktop_defaults.py", 't.run(["bash", "-c", "sudo install a /usr/local/bin"])'),
-    ("antigravity.py", '_sudo(t, "rsync", a, b)'),
+    ("uninstallers.py", 't.run(["sudo", "rsync", a, b])'),
     ("apt_packages.py", 't.run(["sh", "-c", "sudo chmod 777 target"])'),
     ("apt_packages.py", 't.run(["bash", "-c", "sudo dpkg -i x && sudo chmod 777 target"])'),
 ])
@@ -511,7 +510,7 @@ def test_an_exempt_module_is_still_caught_on_a_verb_it_did_not_declare(module, s
 
 @pytest.mark.parametrize(("module", "source"), [
     ("apt_packages.py", 't.run(["sudo", "dpkg", "-i", deb]); t.run(["sudo", "rm", "-f", p])'),
-    ("antigravity.py", '_sudo(t, "cp", "--", a, b); _sudo(t, *link)'),
+    ("uninstallers.py", 't.run(["sudo", "rm", "-rf", "--", p]); t.run(["sudo", "update-desktop-database", d])'),
     ("apt_packages.py", 't.run(["sh", "-c", "sudo dpkg -i x && sudo -n rm -f y"])'),
 ])
 def test_an_exempt_module_may_use_its_declared_verbs(module, source):

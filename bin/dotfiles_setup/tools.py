@@ -7,7 +7,6 @@ from collections.abc import Collection
 from pathlib import Path
 
 from dotfiles_setup import (
-    antigravity,
     checksums,
     post_apt_installers,
     release_installers,
@@ -118,10 +117,7 @@ TOOL_INSTALLERS: tuple[tuple[str, Installer], ...] = (
     *release_installers.USER_RELEASE_INSTALLERS,
     *vendor_installers.VENDOR_INSTALLERS,
 )
-SYSTEM_TOOL_INSTALLERS: tuple[tuple[str, Installer], ...] = (
-    *release_installers.SYSTEM_RELEASE_INSTALLERS,
-    ("antigravity-ide", antigravity.install_antigravity_ide),
-)
+SYSTEM_TOOL_INSTALLERS: tuple[tuple[str, Installer], ...] = release_installers.SYSTEM_RELEASE_INSTALLERS
 
 
 HOME_MARKERS = {"oh-my-zsh": ".oh-my-zsh", "sdkman": ".sdkman", "nvm": ".nvm"}

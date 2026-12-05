@@ -48,7 +48,7 @@ A tool `dfctl` installs at user level puts its executable in `~/.local/bin`, or 
 
 - **Install or link, never spell the path.** Call `release_installers.user_bin_dir` for the directory. `fsutil.install_executable` writes a file there atomically (mode 0755). `fsutil.link_executable` makes an atomic symlink, replaces only a symlink, and returns an error for a regular file or directory instead of replacing it. A file that appears between its check and the replace can still be overwritten.
 - **A tool with its own directory** (JetBrains Toolbox, SonarQube CLI, AWS CLI) installs there and gets a symlink in `~/.local/bin`, so it needs no `PATH` entry of its own. Do not add a single-tool entry to `zsh/.zshenv`.
-- **Exceptions:** files dpkg owns (apt, `github_bins.txt`, zoom), Flatpak exports, self-managing toolchains under `~/.sdkman`, `~/.nvm` and `~/.cargo`, and Antigravity, which is a root-owned `/opt` install in the system stage. `tests/test_bin_policy.py` holds the allowed roots (also `~/.oh-my-zsh`, `~/.local/aws-cli` and `~/.local/share/<tool>/`) and the exempt modules, each with its reason. A new installer that needs sudo or another location extends that file in the same change.
+- **Exceptions:** files dpkg owns (apt, `github_bins.txt`, zoom), Flatpak exports, self-managing toolchains under `~/.sdkman`, `~/.nvm` and `~/.cargo`. `tests/test_bin_policy.py` holds the allowed roots (also `~/.oh-my-zsh`, `~/.local/aws-cli` and `~/.local/share/<tool>/`) and the exempt modules, each with its reason. A new installer that needs sudo or another location extends that file in the same change.
 - **No sudo in the user stage.** A sudo call outside a declared module fails `tests/test_bin_policy.py`, and each declared module lists the sudo verbs it may run: any other verb in it fails too. A step that needs root belongs in `SYSTEM_STEPS`.
 - **Spelling the path:** the same test fails on code that spells `~/.local/bin` as a path outside `release_installers.py`: a string literal that ends in or runs through `.local/bin`, or `.local` then `bin` joined with `/`, `os.path.join`, `joinpath` or `Path(...)`. A path built by concatenation or from a variable escapes it. `foothold.py` is a named exception because a systemd unit needs the `%h/.local/bin` specifier.
 - **Rollback:** record what you installed (`BIN_INSTALLED`, `LINK_INSTALLED`, `DIR_CREATED`) so an undo removes only what you installed: a file only while it is still the file you wrote, a directory only when it is empty.
@@ -105,7 +105,7 @@ Put a package in the narrowest file that covers every machine that needs it. A p
 | vendor installer | URL and digest in `packages/checksums.txt` | `mise run pin`, then review the diff: it trusts whatever the URL serves now |
 | `mise.toml` (repo dev tools only) | pinned in the file | Renovate |
 
-Renovate bumps the version and URL together for lazydocker, istioctl, AWS CLI, `bw` and zizmor, but cannot recompute the digest. Run `mise run pin <url substring>` on its PR. It bumps no version for zoom or JetBrains Toolbox, and bumps Antigravity's `PINNED_BUILD` without that build's `checksums.txt` URL, so those need the same follow-up edits by hand. `pin` only updates a URL already listed in `checksums.txt`, so change the URL there first after a hand bump. The nightly `pin-check` workflow reports digest drift.
+Renovate bumps the version and URL together for lazydocker, istioctl, AWS CLI, `bw` and zizmor, but cannot recompute the digest. Run `mise run pin <url substring>` on its PR. It bumps no version for zoom or JetBrains Toolbox, so those need the same follow-up edits by hand. `pin` only updates a URL already listed in `checksums.txt`, so change the URL there first after a hand bump. The nightly `pin-check` workflow reports digest drift.
 
 ### 4. Checklist per mechanism
 
@@ -130,5 +130,6 @@ Dropping a name from a list uninstalls it after confirmation, but only for some 
 - apt and Flatpak entries are removed. apt removal is simulation-checked and never cascades or autoremoves.
 - A GitHub `.deb` is removed through dpkg, and its undo only warns to reinstall by hand. zoom, which is `.deb`-backed, is removed the same way when dpkg reports it installed.
 - Every other vendor-script entry is reported once and never removed.
+- A retired tool named in `packages/uninstall.txt` is removed by its `uninstallers.REGISTRY` entry; root-owned paths need the system stage.
 
 `--prune` approves removals without a prompt, `--yes` never approves them, and `--dry-run` only lists them. The plan shows pending removals either way. Keep these rules intact in any change that touches package planning.

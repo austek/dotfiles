@@ -14,6 +14,10 @@ def test_every_release_spec_package_is_installed_outside_apt(package):
     assert not ap.is_apt_package(package)
 
 
+def test_a_retired_tool_still_listed_in_an_overlay_is_never_passed_to_apt():
+    assert not ap.is_apt_package("antigravity-ide")
+
+
 class Machine:
     def __init__(self, failing=(), dpkg="", simulated="", compare=0):
         self.commands = []
@@ -52,7 +56,7 @@ def make(tmp_path, machine, packages=(), dry_run=False, downloads=None):
 
 def test_only_apt_packages_are_installed_and_custom_ones_are_left_to_their_installers(tmp_path):
     machine = Machine()
-    ctx = make(tmp_path, machine, packages=["vim", "git", "nvm", "uv", "cargo-deny", "antigravity-ide"])
+    ctx = make(tmp_path, machine, packages=["vim", "git", "nvm", "uv", "cargo-deny"])
     assert ap.install_packages(ctx, tmp_path / "sources")
     assert machine.commands == [
         ["sudo", "apt-get", "update"],

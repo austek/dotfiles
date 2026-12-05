@@ -22,7 +22,6 @@ aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  https://github
 eb2181c8f391ee63acbadf53b13a80efe8702cbfef6a7da99a57e60631b47665  https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.42.2.zip
 43add3c33c9b86ee560adc8579261e8e26465a101b281720937c6d1d4967b3e4  https://download.jetbrains.com/toolbox/jetbrains-toolbox-3.9.1.89198.tar.gz
 5cd7b9f1e6dc7226a44193df23d0664790496e8267f26152b0cbbd5888025444  https://cdn.zoom.us/prod/7.2.5.6661/zoom_amd64.deb
-f0193df2558e35ff98fafe829a5c318a1ae0957942343597eb9f97098e276b23  https://edgedl.me.gvt1.com/edgedl/release2/j0qc3/antigravity/stable/2.9.0-4671306730438656/linux-x64/Antigravity%20IDE.tar.gz
 
 # Installer scripts. Several track a moving branch, so an upstream change fails the check until re-recorded.
 421809b558208d823054754db0dafcbf2b47cdf1fee8b78dc7232066048dd844  https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh
