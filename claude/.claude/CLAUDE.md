@@ -98,7 +98,7 @@ Set the `Agent` tool's `model` explicitly; it overrides an agent's pinned model.
 - **Slack**: Never post with `slack_send_message` — it appends a "Sent using @Claude" footer to the user's message. Create a `slack_send_message_draft` and let the user send it. No mention of Claude/AI authorship in the text.
 
 # Worktrees
-Create all worktrees in `<repo>/.claude/worktrees/<slug>`, where `<repo>` is the main checkout. Use the native worktree tool; otherwise `git worktree add <repo>/.claude/worktrees/<slug> -b <branch> origin/<default-branch>`. Never use `.worktrees/`, `<repo>-wt/`, sibling folders or `/tmp`. This overrides skill defaults. Before creating one by hand, run `git check-ignore -q .claude/worktrees/x`; if it fails, add `.claude/worktrees/` to `.git/info/exclude`.
+Create all worktrees in `<repo>/.claude/worktrees/<slug>`, where `<repo>` is the main checkout. Use the native worktree tool; otherwise `git worktree add <repo>/.claude/worktrees/<slug> -b <branch> origin/<default-branch>`. Never use `.worktrees/`, `<repo>-wt/`, sibling folders or `/tmp`. This overrides skill defaults. Before creating one by hand, run `git -C <repo> check-ignore -q .claude/worktrees/x`; if it fails, add `.claude/worktrees/` to `<repo>/.git/info/exclude`.
 
 # Resource Limits
 - When disk or temp quota is exhausted, report it and name what you would delete. Delete only your own finished worktrees and scratch, after the user agrees.

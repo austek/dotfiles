@@ -22,7 +22,7 @@ while IFS= read -r -d '' file; do
     if [[ "$FIRST_LINE" =~ ^#!.*/bash ]] || [[ "$FIRST_LINE" =~ ^#!.*/sh ]] || [[ "$file" == *.sh && ! "$FIRST_LINE" =~ zsh ]]; then
         SHELL_FILES+=("$file")
     fi
-done < <(find . -path "./gradle/.gradle" -prune -o -type f \( -name "*.sh" -o -name "*.bash" \) -not -path "./.git/*" -not -path "*/.oh-my-zsh/*" -not -path "*/p10k.zsh" -not -path "*/shellcheck-stable/*" -print0)
+done < <(find . \( -path "./gradle/.gradle" -o -path "./.claude/worktrees" \) -prune -o -type f \( -name "*.sh" -o -name "*.bash" \) -not -path "./.git/*" -not -path "*/.oh-my-zsh/*" -not -path "*/p10k.zsh" -not -path "*/shellcheck-stable/*" -print0)
 
 # Also check files with bash/sh shebang (exclude zsh)
 while IFS= read -r -d '' file; do
@@ -32,7 +32,7 @@ while IFS= read -r -d '' file; do
             SHELL_FILES+=("$file")
         fi
     fi
-done < <(find . -path "./gradle/.gradle" -prune -o -type f -executable -not -path "./.git/*" -not -path "*/.oh-my-zsh/*" -not -path "*/shellcheck-stable/*" -print0)
+done < <(find . \( -path "./gradle/.gradle" -o -path "./.claude/worktrees" \) -prune -o -type f -executable -not -path "./.git/*" -not -path "*/.oh-my-zsh/*" -not -path "*/shellcheck-stable/*" -print0)
 
 UNIQUE_FILES=()
 if [[ ${#SHELL_FILES[@]} -gt 0 ]]; then
