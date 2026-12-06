@@ -2,12 +2,12 @@
 
 Read this before running any `/code-modernization:*` command or explaining the pane. Checked against plugin 1.2.0; on a newer version, check the plugin's `README.md` and `hooks/README.md` first.
 
-## Decide first: does the plugin fit?
+## Use the plugin as designed, with the pane on
 - Every build path writes new or copied code under `modernized/`: `transform` (rewrite), `uplift` (version move), `reimagine` (new architecture).
-- The pane has no mode for refactoring in place. If the work will change the real source tree directly, say so before the brief is approved and let the user choose:
-  - build under `modernized/` as the plugin expects, or
-  - work in place, write in the brief that the pane will not tick phases, and set the pane's `panel` option to `off`.
-- Record that choice in the brief.
+- Build through those commands so the pane updates from their output. Never turn the pane off, and never replace a build command with direct edits to the source tree.
+- Each brief phase names exactly one of those commands and `Modules:` ids from `topology.json`. Never write `Command: none` or "no command applies".
+- The pane marks a module done once, so a module listed in two phases ticks both. Plan each module in one phase.
+- If the work fits no build path, stop before writing the brief, say so, and let the user choose how to reshape it.
 
 ## Order of work
 Run `/code-modernization:modernize <system>` to start, and `/code-modernization:modernize-status <system>` whenever unsure.
