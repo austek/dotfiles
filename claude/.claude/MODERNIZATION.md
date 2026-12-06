@@ -7,7 +7,7 @@ Read this before running any `/code-modernization:*` command or explaining the p
 - Build through those commands so the pane updates from their output. Never turn the pane off, and never replace a build command with direct edits to the source tree.
 - Each brief phase names exactly one of those commands and `Modules:` ids from `topology.json`. Never write `Command: none` or "no command applies".
 - The pane marks a module done once, so a module listed in two phases ticks both. Plan each module in one phase.
-- If the work fits no build path, stop before writing the brief, say so, and let the user choose how to reshape it.
+- If the work fits no build path, or `topology.json` has too few modules to fill the brief's 3 phases, stop before writing the brief, say so, and let the user choose how to reshape it.
 
 ## Order of work
 Run `/code-modernization:modernize <system>` to start, and `/code-modernization:modernize-status <system>` whenever unsure.
