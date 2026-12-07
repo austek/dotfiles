@@ -631,7 +631,7 @@ def test_upgrade_installs_the_chip_pin_over_an_older_binary(tmp_path, managed_ch
     assert not machine.ran("sudo")
 
 
-@pytest.mark.parametrize("installed", ["0.0.67", "0.1.0"])
+@pytest.mark.parametrize("installed", ["0.0.72", "0.1.0"])
 def test_upgrade_leaves_a_chip_at_or_above_the_pin(tmp_path, managed_chip, installed):
     machine = ChipMachine(installed, managed_chip, fail=NOT_OLDER)
     t, downloads = make(tmp_path, machine)

@@ -21,7 +21,7 @@ LEGACY = {
         "istio-1.32.0-linux-amd64.tar.gz", "targz",
     ),
     "awscli": (
-        "AWS CLI", "2.42.2", "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.42.2.zip", "awscliv2-2.42.2.zip", "zip",
+        "AWS CLI", "2.43.3", "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.43.3.zip", "awscliv2-2.43.3.zip", "zip",
     ),
     "zizmor": (
         "zizmor", "v1.33.1",
@@ -29,8 +29,8 @@ LEGACY = {
         "zizmor-v1.33.1.tar.gz", "targz",
     ),
     "chip": (
-        "chip", "0.0.67", "https://github.com/collibra/chip/releases/download/v0.0.67/chip-0.0.67-linux-amd64",
-        "chip-0.0.67", "binary",
+        "chip", "0.0.72", "https://github.com/collibra/chip/releases/download/v0.0.72/chip-0.0.72-linux-amd64",
+        "chip-0.0.72", "binary",
     ),
     "kubectl": (
         "kubectl", "v1.36.6", "https://dl.k8s.io/release/v1.36.6/bin/linux/amd64/kubectl", "kubectl-v1.36.6", "binary",
@@ -48,9 +48,9 @@ LEGACY = {
         "kubeconform-v0.8.0.tar.gz", "targz",
     ),
     "cargo-deny": (
-        "cargo-deny", "0.22.0",
-        "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.0/cargo-deny-0.22.0-x86_64-unknown-linux-musl.tar.gz",
-        "cargo-deny-0.22.0.tar.gz", "targz",
+        "cargo-deny", "0.22.3",
+        "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz",
+        "cargo-deny-0.22.3.tar.gz", "targz",
     ),
     "sops": (
         "sops", "v3.13.3", "https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64",
