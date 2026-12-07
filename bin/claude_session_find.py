@@ -34,8 +34,9 @@ class Session:
     def haystack(self) -> str:
         return "\n".join((self.title, self.cwd, self.branch, *self.prs, *self.prompts)).lower()
 
-    def resume_command(self) -> str:
-        return f"cd {shlex.quote(self.cwd)} && claude --resume {self.id}"
+    def resume_command(self, config_dir: Path | None = None) -> str:
+        env = f"CLAUDE_CONFIG_DIR={shlex.quote(str(config_dir))} " if config_dir else ""
+        return f"cd {shlex.quote(self.cwd)} && {env}claude --resume {self.id}"
 
 
 @dataclass
@@ -111,10 +112,11 @@ def search(root: Path, keywords: Sequence[str], limit: int) -> list[Session]:
     return sorted(found, key=lambda s: s.modified, reverse=True)[:limit]
 
 
-def format_session(session: Session) -> str:
+def format_session(session: Session, root: Path = DEFAULT_ROOT) -> str:
     when = datetime.fromtimestamp(session.modified).strftime("%Y-%m-%d %H:%M")
     head = f"{when}  {session.title or '(untitled)'}  [{session.branch or '-'}]"
-    return f"{head}\n    {session.resume_command()}"
+    config_dir = None if root == DEFAULT_ROOT else root.parent
+    return f"{head}\n    {session.resume_command(config_dir)}"
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -131,5 +133,5 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"claude-session-find: no such directory: {args.root}", file=sys.stderr)
         return 2
     sessions = search(args.root, args.keywords, args.limit)
-    print("\n".join(format_session(s) for s in sessions))
+    print("\n".join(format_session(s, args.root) for s in sessions))
     return 0 if sessions else 1

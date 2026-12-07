@@ -91,7 +91,13 @@ def test_cli_prints_title_branch_and_resume_command(tmp_path):
     result = subprocess.run([str(SCRIPT), "--root", str(tmp_path), "pane"], capture_output=True, text=True, check=False, timeout=30)
     assert result.returncode == 0
     assert "fix pane  [fix/x]" in result.stdout
-    assert "cd /work/repo && claude --resume abc" in result.stdout
+    assert f"cd /work/repo && CLAUDE_CONFIG_DIR={tmp_path.parent} claude --resume abc" in result.stdout
+
+
+def test_default_root_resume_command_sets_no_config_dir(tmp_path):
+    _write(tmp_path, "p", "abc", [_user("x")])
+    session = _search(tmp_path)[0]
+    assert csf.format_session(session, csf.DEFAULT_ROOT).endswith("cd /work/repo && claude --resume abc")
 
 
 def test_cli_exits_1_without_a_match_and_2_without_a_root(tmp_path):
