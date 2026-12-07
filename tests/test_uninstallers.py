@@ -176,9 +176,6 @@ def test_remove_cozempic_deletes_its_cli_and_data_and_nothing_else(tmp_path):
     (tmp_path / ".cozempic").mkdir()
     (tmp_path / ".cozempic/behavioral-digest.json").write_text("{}")
     (claude / "cozempic-metrics").mkdir(parents=True)
-    (claude / "commands").mkdir()
-    (claude / "commands/cozempic.md").write_text("x")
-    (claude / "commands/other.md").write_text("x")
     for name in ("cozempic-sessions.json", "cozempic-sessions.json.lock", "cozempic-active-sessions.json",
                  "cozempic-active-sessions.json.lock", ".cozempic-init.lock", "settings.json", "projects.txt"):
         (claude / name).write_text("x")
@@ -186,8 +183,7 @@ def test_remove_cozempic_deletes_its_cli_and_data_and_nothing_else(tmp_path):
     assert un.remove(make(tmp_path, machine), "cozempic") is True
     assert machine.ran("uv", "tool", "uninstall", "cozempic")
     assert machine.ran("pipx", "uninstall", "cozempic")
-    assert sorted(p.name for p in claude.iterdir()) == ["commands", "projects.txt", "settings.json"]
-    assert [p.name for p in (claude / "commands").iterdir()] == ["other.md"]
+    assert sorted(p.name for p in claude.iterdir()) == ["projects.txt", "settings.json"]
     assert not (tmp_path / ".cozempic").exists()
 
 

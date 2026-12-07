@@ -69,11 +69,9 @@ def prompt_text(record: dict) -> str:
     return "\n".join(texts).strip()
 
 
-def is_typed_prompt(record: dict) -> bool:
-    return record.get("type") == "user" and not record.get("isMeta") and not record.get("isSidechain")
-
-
 def absorb(draft: _Draft, record: dict) -> None:
+    if record.get("isMeta") or record.get("isSidechain"):
+        return
     kind = record.get("type")
     draft.cwd = draft.cwd or str(record.get("cwd") or "")
     draft.branch = draft.branch or str(record.get("gitBranch") or "")
@@ -81,7 +79,7 @@ def absorb(draft: _Draft, record: dict) -> None:
         draft.titles[kind] = str(record.get(TITLE_KEYS[kind]) or "")
     elif kind == "pr-link" and record.get("prUrl"):
         draft.prs.append(str(record["prUrl"]))
-    elif is_typed_prompt(record) and (text := prompt_text(record)):
+    elif record.get("type") == "user" and (text := prompt_text(record)):
         draft.prompts.append(text)
 
 

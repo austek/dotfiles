@@ -24,5 +24,5 @@ _claude_tmux() {
   while [[ $(tmux display-message -p -t "=$session:" '#{session_attached}' 2>/dev/null) == [1-9]* ]]; do
     session=$base-$((++n))
   done
-  tmux $setup \; new-session -A -s "$session" -- "$@"
+  tmux $setup \; new-session -A -s "$session" -- env "$@"
 }
