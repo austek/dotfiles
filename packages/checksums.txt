@@ -7,19 +7,19 @@ c0f3213a3b9ccdf88b005eb91c406c1c0186fbdc3115385907d8cced6313cf41  https://github
 0d9dbfc26068b218e7ed84b104748cadc6e3cf733c0afd35465306fb39b9523c  https://github.com/jesseduffield/lazydocker/releases/download/v0.25.2/lazydocker_0.25.2_Linux_x86_64.tar.gz
 b9cc0d427e2742b63ade28e15332a4b5da37ebf2d777a25ba22cc91bbfd51fbf  https://github.com/istio/istio/releases/download/1.32.0/istio-1.32.0-linux-amd64.tar.gz
 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
-265e1080d1a5e8818f954648ed60e8238889c683c13a506d748677d4f0608a52  https://github.com/collibra/chip/releases/download/v0.0.67/chip-0.0.67-linux-amd64
+265e1080d1a5e8818f954648ed60e8238889c683c13a506d748677d4f0608a52  https://github.com/collibra/chip/releases/download/v0.0.72/chip-0.0.72-linux-amd64
 29818b6729dc9262b692307470d0558d027725e738be5dd47c760261868a2634  https://dl.k8s.io/release/v1.36.6/bin/linux/amd64/kubectl
 d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983  https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz
 208dd7012c04fedeed5b2d0b6e63df3b15b1c34a381527811685c098bc9f8659  https://github.com/fluxcd/flux2/releases/download/v2.10.0/flux_2.10.0_linux_amd64.tar.gz
 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883  https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz
-98c56e6a408bfa5c3c60744b6015aaa6aa08f743fdeb88386d06fca035bb1786  https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.0/cargo-deny-0.22.0-x86_64-unknown-linux-musl.tar.gz
+98c56e6a408bfa5c3c60744b6015aaa6aa08f743fdeb88386d06fca035bb1786  https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.2/cargo-deny-0.22.2-x86_64-unknown-linux-musl.tar.gz
 e5bec3346a873ae91d871550f3e698c1aad962aff462a080e40f25fde17fef6b  https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64
 aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973  https://github.com/mikefarah/yq/releases/download/v4.54.3/yq_linux_amd64
 4c074b8d7a4365075d6628a224f65f29e6797d806b0896850973997464346622  https://github.com/bitwarden/clients/releases/download/cli-v2026.11.1/bw-bit-linux-2026.11.1.zip
-eb2181c8f391ee63acbadf53b13a80efe8702cbfef6a7da99a57e60631b47665  https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.42.2.zip
+eb2181c8f391ee63acbadf53b13a80efe8702cbfef6a7da99a57e60631b47665  https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.42.7.zip
 43add3c33c9b86ee560adc8579261e8e26465a101b281720937c6d1d4967b3e4  https://download.jetbrains.com/toolbox/jetbrains-toolbox-3.9.1.89198.tar.gz
 5cd7b9f1e6dc7226a44193df23d0664790496e8267f26152b0cbbd5888025444  https://cdn.zoom.us/prod/7.2.5.6661/zoom_amd64.deb
 
