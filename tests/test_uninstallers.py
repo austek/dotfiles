@@ -177,7 +177,7 @@ def test_remove_cozempic_deletes_its_cli_and_data_and_nothing_else(tmp_path):
     (tmp_path / ".cozempic/behavioral-digest.json").write_text("{}")
     (claude / "cozempic-metrics").mkdir(parents=True)
     for name in ("cozempic-sessions.json", "cozempic-sessions.json.lock", "cozempic-active-sessions.json",
-                 "cozempic-active-sessions.json.lock", "settings.json", "projects.txt"):
+                 "cozempic-active-sessions.json.lock", ".cozempic-init.lock", "settings.json", "projects.txt"):
         (claude / name).write_text("x")
     machine = Machine({("uv", "tool", "list"): (0, "cozempic v1.8.39\n- cozempic\n"), ("pipx", "list", "--short"): (0, "cozempic 1.8\n")})
     assert un.remove(make(tmp_path, machine), "cozempic") is True
