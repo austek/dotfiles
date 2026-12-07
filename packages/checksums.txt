@@ -31,4 +31,4 @@ d890e2fef6fa991b19cde2e608199bc1dca4e37f41f884edf8849ff693048de6  https://sh.rus
 045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh
 0f8026cedd7f44638bc12693949f603c3450e930d13b9dbf370734fda7e2baf2  https://cli.coderabbit.ai/install.sh
 cb68f168a6b22279a58ff58da052792237b17dbcf35a16e86e38bcbfc6bf3d6a  https://raw.githubusercontent.com/SonarSource/sonarqube-cli/refs/tags/1.11.0.16877/user-scripts/install.sh
-ccc888115ac831bd9c30855c1d4abeae32fce679701d2aac8e72eb0beffb41c2  https://astral.sh/uv/0.13.9/install.sh
+ccc888115ac831bd9c30855c1d4abeae32fce679701d2aac8e72eb0beffb41c2  https://astral.sh/uv/0.13.10/install.sh
