@@ -117,6 +117,18 @@
         ]
       }
     ],
+    "StopFailure": [
+      {
+        "matcher": "server_error|unknown",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.claude/hooks/api_stall.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "matcher": "",
