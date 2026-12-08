@@ -71,12 +71,21 @@ $bad"
 
 property() {
   [ -r "$PROPS" ] || return 0
-  # The last occurrence wins, as in Java properties; the file may carry CRLF.
+  # Java properties rules: the last occurrence wins, "=", ":" or blanks separate
+  # the key, and a backslash escapes the next character. The file may carry CRLF.
   awk -v key="$1" '
+    function unescape(s,   out, i, c) {
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "\\" && i < length(s)) c = substr(s, ++i, 1)
+        out = out c
+      }
+      return out
+    }
     { line = $0; sub(/^[ \t]+/, "", line); sub(/[ \r]+$/, "", line) }
     index(line, key) == 1 {
       rest = substr(line, length(key) + 1)
-      if (match(rest, /^[ \t]*[=:][ \t]*/)) value = substr(rest, RLENGTH + 1)
+      if (match(rest, /^[ \t]*[=:][ \t]*|^[ \t]+/)) value = unescape(substr(rest, RLENGTH + 1))
     }
     END { if (value != "") print value }' "$PROPS"
 }
@@ -198,7 +207,18 @@ cmd_repo_add() {
 }
 
 secret_name() {
-  printf '%s' "$1" | tr 'A-Z:' 'a-z-'
+  name=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9.-' '-')
+  [ "$name" = "$1" ] && { printf '%s' "$name"; return 0; }
+  printf '%s-%s' "$name" "$(printf '%s' "$1" | cksum | cut -d ' ' -f 1)"
+}
+
+docker_hosts() {
+  configured=$(pairs_of_kind docker | awk '{ print $2 }')
+  [ $# -gt 0 ] || { pairs_of_kind docker; return 0; }
+  for host in "$@"; do
+    printf '%s\n' "$configured" | grep -qxF -- "$host" || die "$host is not a docker host in $CONF"
+    printf 'docker %s\n' "$host"
+  done
 }
 
 secret_manifest() {
@@ -236,7 +256,7 @@ cmd_pull_secrets() {
   parse_pull_secret_options "$@"
   load_credentials
   # shellcheck disable=SC2086
-  list=$(targets pull-secrets docker $HOSTS)
+  list=$(docker_hosts $HOSTS)
   hosts=$(printf '%s\n' "$list" | awk '!seen[$2]++ { print $2 }')
   for host in $hosts; do secret_manifest "$host" | kube apply -f -; done
   # shellcheck disable=SC2046

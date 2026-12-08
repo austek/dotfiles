@@ -1,4 +1,5 @@
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -249,8 +250,33 @@ def test_pull_secrets_names_secrets_in_dns_form_and_skips_duplicate_hosts(box):
     _run(["pull-secrets"], box[3])
     calls = _calls(box[3])
     assert calls.count("kubectl apply -f -") == 1
-    assert calls[-1].endswith('{"imagePullSecrets":[{"name":"reg.example-5000"}]}')
-    assert "name: reg.example-5000" in _stdin(box[3])
+    assert re.search(r'\{"imagePullSecrets":\[\{"name":"reg\.example-5000-\d+"\}\]\}$', calls[-1])
+    assert re.search(r"name: reg\.example-5000-\d+\n", _stdin(box[3]))
+
+
+@pytest.mark.parametrize("hosts", [["reg.example:5000", "reg.example-5000"], ["a_b.example", "a-b.example"]])
+def test_pull_secrets_gives_distinct_hosts_distinct_secret_names(box, hosts):
+    (box[2] / ".config" / "dotfiles" / "registries.conf").write_text("".join(f"docker {h}\n" for h in hosts))
+    _run(["pull-secrets"], box[3])
+    names = re.findall(r"^  name: (\S+)$", _stdin(box[3]), re.MULTILINE)
+    assert len(names) == 2
+    assert len(set(names)) == 2
+    assert all(re.fullmatch(r"[a-z0-9][a-z0-9.-]*", n) for n in names)
+
+
+def test_properties_follow_java_escapes_and_blank_separators(box):
+    (box[2] / ".gradle" / "gradle.properties").write_text("repositoryUsername alice\nrepositoryPassword=s3cr\\=et\\\\x\n")
+    _run(["login", "docker.one.example"], box[3])
+    assert _calls(box[3]) == ["docker login docker.one.example --username alice --password-stdin"]
+    assert _stdin(box[3]) == "s3cr=et\\x"
+
+
+@pytest.mark.parametrize("host", ["typo.example", "charts.example"])
+def test_pull_secrets_rejects_hosts_that_are_not_configured_docker_hosts(box, host):
+    result = _run(["pull-secrets", host], box[3])
+    assert result.returncode == 1
+    assert f"{host} is not a docker host" in result.stderr
+    assert _calls(box[3]) == []
 
 
 def test_the_last_duplicate_property_wins(box):
@@ -269,9 +295,9 @@ def test_help_is_only_recognised_as_the_first_argument(box):
     assert _calls(box[3]) == ["curl -fsS -K - --max-time 60 https://docker.one.example/v2/-h/tags/list"]
 
 
+@pytest.mark.skipif(shutil.which("helm", path="/usr/bin:/bin") is not None, reason="helm is installed system-wide")
 def test_a_missing_helm_does_not_stop_docker_logins(box):
-    for name in ("helm",):
-        (box[1] / name).unlink()
+    (box[1] / "helm").unlink()
     result = _run(["login"], {**box[3], "PATH": f"{box[1]}:/usr/bin:/bin"})
     assert result.returncode == 1
     assert "helm is not installed" in result.stderr

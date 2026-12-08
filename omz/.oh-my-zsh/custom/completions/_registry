@@ -3,6 +3,7 @@
 _registry_hosts() {
     local -a hosts
     hosts=(${(f)"$(registry hosts $1 2>/dev/null)"})
+    hosts=(${hosts//:/\\:})
     _describe -t hosts "${1:-registry} host" hosts
 }
 
@@ -39,7 +40,7 @@ _registry() {
                         'hosts:host:_registry_hosts'
                     ;;
                 tags)
-                    _arguments '1:host:_registry_hosts docker' '2:repository:'
+                    _arguments '1:host:_registry_hosts' '2:repository:'
                     ;;
                 repo-add)
                     _arguments '1:name:' '2:url:_urls'
