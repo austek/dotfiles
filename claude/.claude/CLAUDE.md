@@ -58,7 +58,7 @@
   - File/Directory discovery: Pipe to `head -n 20` (e.g., `fd ... | head -20`).
   - Test executions: Run single targeted tests (`mvn test -Dtest=MyTest#method` or `pytest path/to/test.py::test_fn`), never the whole suite unless explicitly asked.
 - **Unbounded Output**: Cap any command that can print thousands of lines with `| head` or a summarizing `jq`. Never pipe a command that must run to completion (tests, builds) to `head`: write its output to a log file, read the summary, and check the command's own exit status.
-- **rtk**: Where `rtk` is installed, prefix build, test and CI-watch commands with it (`rtk ./gradlew test`, `rtk cargo test`, `rtk gh pr checks <pr> --watch`). Use no other `rtk` commands, and drop the prefix when you need the full output.
+- **rtk**: Where `rtk` is installed, prefix build, test and CI-watch commands with it (`rtk gradlew test`, `rtk cargo test`, `rtk gh pr checks <pr> --watch`). Write the Gradle wrapper as `gradlew`: `rtk` does not filter `./gradlew`. Use no other `rtk` commands, and drop the prefix when `rtk` rejects the command or you need the full output.
 
 # Tickets & Modifying Code
 - **Verify**: Use `verifying-code-claims` skill to trace a change's actual effect.
