@@ -27,7 +27,6 @@
       "Bash(pytest *)",
       "Bash(python* *)",
       "Bash(rg *)",
-      "Bash(rtk *)",
       "Bash(shellcheck *)",
       "Bash(sleep *)",
       "Bash(sonar *)",
@@ -100,10 +99,6 @@
           {
             "type": "command",
             "command": "python3 \"$HOME/.claude/hooks/allow-compound-bash.py\""
-          },
-          {
-            "type": "command",
-            "command": "rtk hook claude"
           }
         ]
       },
