@@ -36,6 +36,7 @@ description = "Syntax-check the zsh and bash completions"
 run = [
   "zsh -n zsh/.config/zsh/completions/_dfctl",
   "zsh -n zsh/.config/zsh/completions/_dotfiles-backup",
+  "zsh -n omz/.oh-my-zsh/custom/completions/_registry",
   "bash -n bash/.local/share/bash-completion/completions/dfctl",
   "bash -n bash/.local/share/bash-completion/completions/dotfiles-backup",
   "shellcheck -s bash -e SC2207 bash/.local/share/bash-completion/completions/dfctl",

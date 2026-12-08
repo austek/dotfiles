@@ -1,0 +1,58 @@
+#compdef registry
+
+_registry_hosts() {
+    local -a hosts
+    hosts=(${(f)"$(registry hosts $1 2>/dev/null)"})
+    _describe -t hosts "${1:-registry} host" hosts
+}
+
+_registry() {
+    local context state state_descr line
+    typeset -A opt_args
+
+    _arguments -C \
+        '(-h --help)'{-h,--help}'[show help and exit]' \
+        '1: :->command' \
+        '*:: :->args'
+
+    case $state in
+        command)
+            local -a commands
+            commands=(
+                'hosts:list the configured hosts'
+                'login:log in to the hosts'
+                'check:test the credentials against each host'
+                'tags:list the image tags of a repository'
+                'repo-add:add or refresh a Helm repository'
+                'pull-secrets:create image pull secrets for a service account'
+            )
+            _describe -t commands 'registry command' commands
+            ;;
+        args)
+            case $line[1] in
+                hosts)
+                    _values 'kind' docker helm
+                    ;;
+                login | check)
+                    _alternative \
+                        'kinds:kind:(docker helm)' \
+                        'hosts:host:_registry_hosts'
+                    ;;
+                tags)
+                    _arguments '1:host:_registry_hosts docker' '2:repository:'
+                    ;;
+                repo-add)
+                    _arguments '1:name:' '2:url:_urls'
+                    ;;
+                pull-secrets)
+                    _arguments \
+                        '(-n --namespace)'{-n,--namespace}'[namespace of the service account]:namespace:' \
+                        '(-a --account)'{-a,--account}'[service account to patch (default: default)]:service account:' \
+                        '*:docker host:_registry_hosts docker'
+                    ;;
+            esac
+            ;;
+    esac
+}
+
+_registry "$@"

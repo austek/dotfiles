@@ -1,0 +1,263 @@
+#!/bin/sh
+
+set -o nounset -o errexit -o noglob
+
+PROG=$(basename "$0")
+CONF=${REGISTRY_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/registries.conf}
+PROPS=${GRADLE_PROPERTIES:-$HOME/.gradle/gradle.properties}
+
+usage() {
+  cat <<EOF
+Usage: $PROG <command> [args]
+
+Log in to container and Helm registries and manage pull secrets. The hosts come
+from $CONF.
+
+Commands:
+  hosts [docker|helm]                  List the configured hosts.
+  login [docker|helm] [HOST...]        Log in to the hosts (all, one kind, or the ones named).
+  check [docker|helm] [HOST...]        Test the credentials against each host without logging in.
+  tags HOST REPOSITORY                 List the image tags of REPOSITORY on HOST (first page).
+  repo-add NAME URL                    Add or refresh a Helm repository with the credentials.
+  pull-secrets [-n NAMESPACE] [-a ACCOUNT] [HOST...]
+                                       Create an image pull secret per docker host and make
+                                       them the only imagePullSecrets of the service account
+                                       (default account: default).
+
+Options:
+  -h, --help                           Show this help.
+
+Config ($CONF), one entry per line, '#' starts a comment:
+  docker  registry.example.com         a container registry (docker login)
+  helm    charts.example.com           an OCI Helm registry (helm registry login)
+  credentials  userKey passwordKey     optional; the gradle.properties keys, default
+                                       repositoryUsername repositoryPassword
+
+Credentials come from $PROPS. REGISTRY_USERNAME and REGISTRY_PASSWORD override them.
+Passwords never appear in a command line.
+check and tags send HTTP Basic auth, so they suit Artifactory-style hosts, not
+registries that answer with a Bearer token challenge (Docker Hub, ghcr, ECR).
+EOF
+}
+
+die() {
+  printf '%s: %s\n' "$PROG" "$*" >&2
+  exit 1
+}
+
+usage_error() {
+  printf "%s: %s\nTry '%s --help'.\n" "$PROG" "$*" "$PROG" >&2
+  exit 2
+}
+
+have_tool() {
+  command -v "$1" >/dev/null 2>&1 || { printf '%s: %s is not installed\n' "$PROG" "$1" >&2; return 1; }
+}
+
+require_tool() {
+  have_tool "$1" || exit 1
+}
+
+conf_lines() {
+  awk '{ sub(/\r$/, ""); sub(/#.*/, "") } NF' "$CONF"
+}
+
+validate_conf() {
+  [ -r "$CONF" ] || die "no registry list at $CONF; run '$PROG --help' for the format"
+  bad=$(awk '{ sub(/\r$/, ""); sub(/#.*/, "") } NF && !(($1 == "docker" || $1 == "helm") && NF == 2) && !($1 == "credentials" && NF == 3) { print "  line " NR ": " $0 }' "$CONF")
+  [ -z "$bad" ] || die "invalid entries in $CONF:
+$bad"
+}
+
+property() {
+  [ -r "$PROPS" ] || return 0
+  # The last occurrence wins, as in Java properties; the file may carry CRLF.
+  awk -v key="$1" '
+    { line = $0; sub(/^[ \t]+/, "", line); sub(/[ \r]+$/, "", line) }
+    index(line, key) == 1 {
+      rest = substr(line, length(key) + 1)
+      if (match(rest, /^[ \t]*[=:][ \t]*/)) value = substr(rest, RLENGTH + 1)
+    }
+    END { if (value != "") print value }' "$PROPS"
+}
+
+credential_key() {
+  key=$(conf_lines | awk -v field="$1" '$1 == "credentials" { print $field; exit }')
+  printf '%s' "${key:-$2}"
+}
+
+credential() {
+  [ -z "$1" ] || { printf '%s' "$1"; return 0; }
+  key=$(credential_key "$2" "$3")
+  value=$(property "$key")
+  [ -n "$value" ] || die "no $key in $PROPS (or set $4)"
+  printf '%s' "$value"
+}
+
+load_credentials() {
+  validate_conf
+  REG_USER=$(credential "${REGISTRY_USERNAME:-}" 2 repositoryUsername REGISTRY_USERNAME)
+  REG_PASS=$(credential "${REGISTRY_PASSWORD:-}" 3 repositoryPassword REGISTRY_PASSWORD)
+}
+
+pairs_of_kind() {
+  found=$(conf_lines | awk -v kind="$1" '($1 == "docker" || $1 == "helm") && (kind == "" || $1 == kind) { print $1, $2 }')
+  [ -n "$found" ] || die "no ${1:-docker or helm} hosts in $CONF"
+  printf '%s\n' "$found"
+}
+
+kind_of() {
+  kind=$(conf_lines | awk -v host="$1" '($1 == "docker" || $1 == "helm") && $2 == host { print $1; exit }')
+  [ -n "$kind" ] || die "$1 is not in $CONF; add it there or name its kind: $PROG ${2:-login} docker|helm $1"
+  printf '%s' "$kind"
+}
+
+targets() {
+  command=$1
+  shift
+  case ${1:-} in
+    docker | helm) kind=$1; shift ;;
+    *) kind= ;;
+  esac
+  [ $# -gt 0 ] || { pairs_of_kind "$kind"; return 0; }
+  for host in "$@"; do
+    resolved=${kind:-}
+    [ -n "$resolved" ] || resolved=$(kind_of "$host" "$command")
+    printf '%s %s\n' "$resolved" "$host"
+  done
+}
+
+each_target() {
+  failed=0
+  while read -r kind host; do
+    # Left of ||, errexit is off inside "$1": a failing host must not stop the loop.
+    "$1" "$kind" "$host" || failed=1
+  done
+  return "$failed"
+}
+
+login_one() {
+  have_tool "$1" || return 1
+  case $1 in
+    docker) printf '%s' "$REG_PASS" | docker login "$2" --username "$REG_USER" --password-stdin ;;
+    helm) printf '%s' "$REG_PASS" | helm registry login "$2" --username "$REG_USER" --password-stdin ;;
+  esac
+}
+
+curl_credentials() {
+  # curl -K reads backslash escapes inside a quoted value.
+  printf 'user = "%s"\n' "$(printf '%s:%s' "$REG_USER" "$REG_PASS" | sed 's/[\\"]/\\&/g')"
+}
+
+check_one() {
+  code=$(curl_credentials | curl -sS -K - -o /dev/null -w '%{http_code}' --max-time 20 "https://$2/v2/" 2>/dev/null) || code=000
+  case $code in
+    200) printf '%-6s %-55s ok\n' "$1" "$2" ;;
+    401 | 403) printf '%-6s %-55s rejected (%s)\n' "$1" "$2" "$code"; return 1 ;;
+    000) printf '%-6s %-55s unreachable\n' "$1" "$2"; return 1 ;;
+    *) printf '%-6s %-55s unexpected (%s)\n' "$1" "$2" "$code"; return 1 ;;
+  esac
+}
+
+cmd_hosts() {
+  validate_conf
+  case ${1:-} in
+    '' | docker | helm) pairs=$(pairs_of_kind "${1:-}") ;;
+    *) usage_error "hosts takes docker or helm, not '$1'" ;;
+  esac
+  printf '%s\n' "$pairs" | awk '{ print $2 }'
+}
+
+cmd_login() {
+  load_credentials
+  list=$(targets login "$@")
+  printf '%s\n' "$list" | each_target login_one
+}
+
+cmd_check() {
+  require_tool curl
+  load_credentials
+  list=$(targets check "$@")
+  printf '%s\n' "$list" | each_target check_one
+}
+
+cmd_tags() {
+  [ $# -eq 2 ] || usage_error "tags needs HOST and REPOSITORY"
+  require_tool curl
+  load_credentials
+  kind_of "$1" tags >/dev/null
+  body=$(curl_credentials | curl -fsS -K - --max-time 60 "https://$1/v2/$2/tags/list")
+  if command -v jq >/dev/null 2>&1; then printf '%s\n' "$body" | jq -r '(.tags // [])[]'; else printf '%s\n' "$body"; fi
+}
+
+cmd_repo_add() {
+  [ $# -eq 2 ] || usage_error "repo-add needs NAME and URL"
+  require_tool helm
+  load_credentials
+  printf '%s' "$REG_PASS" | helm repo add --force-update "$1" "$2" --username "$REG_USER" --password-stdin
+}
+
+secret_name() {
+  printf '%s' "$1" | tr 'A-Z:' 'a-z-'
+}
+
+secret_manifest() {
+  # GNU base64 wraps its output; tr joins the lines again.
+  auth=$(printf '%s:%s' "$REG_USER" "$REG_PASS" | base64 | tr -d '\n')
+  config=$(printf '{"auths":{"%s":{"auth":"%s"}}}' "$1" "$auth" | base64 | tr -d '\n')
+  printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\ntype: kubernetes.io/dockerconfigjson\ndata:\n  .dockerconfigjson: %s\n' "$(secret_name "$1")" "$config"
+}
+
+kube() {
+  if [ -n "$NAMESPACE" ]; then kubectl --namespace "$NAMESPACE" "$@"; else kubectl "$@"; fi
+}
+
+patch_account() {
+  refs=$(printf '%s\n' "$@" | awk 'NR > 1 { printf "," } { printf "{\"name\":\"%s\"}", $0 }')
+  kube patch serviceaccount "$ACCOUNT" --type=merge -p "{\"imagePullSecrets\":[$refs]}"
+}
+
+parse_pull_secret_options() {
+  NAMESPACE=
+  ACCOUNT=default
+  while [ $# -gt 0 ]; do
+    case $1 in
+      -n | --namespace) [ $# -ge 2 ] || usage_error "$1 needs a value"; NAMESPACE=$2; shift 2 ;;
+      -a | --account) [ $# -ge 2 ] || usage_error "$1 needs a value"; ACCOUNT=$2; shift 2 ;;
+      -*) usage_error "unknown option '$1'" ;;
+      *) break ;;
+    esac
+  done
+  HOSTS=$*
+}
+
+cmd_pull_secrets() {
+  require_tool kubectl
+  parse_pull_secret_options "$@"
+  load_credentials
+  # shellcheck disable=SC2086
+  list=$(targets pull-secrets docker $HOSTS)
+  hosts=$(printf '%s\n' "$list" | awk '!seen[$2]++ { print $2 }')
+  for host in $hosts; do secret_manifest "$host" | kube apply -f -; done
+  # shellcheck disable=SC2046
+  patch_account $(for host in $hosts; do secret_name "$host"; echo; done)
+}
+
+main() {
+  [ $# -gt 0 ] || { usage >&2; exit 2; }
+  case ${1:-}:${2:-} in -h:* | --help:* | *:-h | *:--help) usage; exit 0 ;; esac
+  command=$1
+  shift
+  case $command in
+    help) usage ;;
+    hosts) cmd_hosts "$@" ;;
+    login) cmd_login "$@" ;;
+    check) cmd_check "$@" ;;
+    tags) cmd_tags "$@" ;;
+    repo-add) cmd_repo_add "$@" ;;
+    pull-secrets) cmd_pull_secrets "$@" ;;
+    *) usage_error "unknown command '$command'" ;;
+  esac
+}
+
+main "$@"
