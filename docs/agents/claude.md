@@ -21,7 +21,7 @@
 
 ## Stalled response streams
 
-`claude/.claude/hooks/api_stall.py` is a `StopFailure` hook for "The response stopped arriving". It appends time, session, directory, transcript path, error type and default-route connection to `~/.local/state/dotfiles/api-stalls.jsonl` (mode 0600, no message text). In tmux it then types `retry` after 30, 60 and 120 seconds, at most three times until a turn completes. It types nothing for a subagent, a non-empty input box, a busy session, a newer prompt, or a pane that no longer runs that Claude process. `python3 ~/.claude/hooks/api_stall_report.py` prints failures per UTC day from the transcripts and per connection from the log. Keep `tests/test_hook_api_stall.py` and `tests/test_api_stall_report.py` in step.
+`claude/.claude/hooks/api_stall.py` is a `StopFailure` hook for "The response stopped arriving". It appends time, session, directory, transcript path, error type and default-route connection to `~/.local/state/dotfiles/api-stalls.jsonl` (mode 0600, no message text). In tmux it then types `retry` after 30, 60 and 120 seconds, at most three times until a turn completes, and presses Enter only once the input box holds exactly `retry`; otherwise the typed `retry` stays in the box. It types nothing for a subagent, a non-empty input box, a busy session, a newer prompt, or a pane that no longer runs that Claude process. `python3 ~/.claude/hooks/api_stall_report.py` prints failures per UTC day from the transcripts and per connection from the log. Keep `tests/test_hook_api_stall.py` and `tests/test_api_stall_report.py` in step.
 
 ## Claude Remote Foothold
 

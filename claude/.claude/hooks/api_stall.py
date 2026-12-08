@@ -44,6 +44,8 @@ def append_log(entry):
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
     with os.fdopen(descriptor, "a") as log:
+        # The mode passed to os.open applies only when it creates the file.
+        os.fchmod(descriptor, 0o600)
         log.write(json.dumps(entry) + "\n")
 
 
@@ -99,14 +101,18 @@ def delay_for(count):
     return DELAYS[count - 1] if 0 < count <= len(DELAYS) else None
 
 
-def input_empty(screen):
+def input_box(screen):
     lines = screen.splitlines()
     rules = [index for index, line in enumerate(lines) if line.startswith("───")]
     # These rules, glyph and hint are Claude Code's TUI; if it changes them, nothing is retried.
     if len(rules) < 2 or "esc to interrupt" in "\n".join(lines[rules[-1]:]):
-        return False
+        return None
     box = lines[rules[-2] + 1:rules[-1]]
-    return len(box) == 1 and box[0].strip() == "❯"
+    return box[0].replace("\xa0", " ").rstrip() if len(box) == 1 else None
+
+
+def input_empty(screen):
+    return input_box(screen) == "❯"
 
 
 def descends_from(pid, ancestor, parents):
@@ -152,17 +158,27 @@ def idle_prompt(pane, tmux):
 
 def in_foreground(stat):
     fields = stat.rpartition(")")[2].split()
-    if len(fields) <= 5:
+    if len(fields) <= 5 or fields[0] in ("T", "t"):
         return False
     process_group, terminal_group = fields[2], fields[5]
     return process_group == terminal_group
+
+
+def holds_only_prompt(pane, tmux):
+    # Enter submits the whole box, including anything typed since the idle check.
+    for _ in range(10):
+        time.sleep(0.2)
+        if input_box(output_of(*tmux, "capture-pane", "-p", "-t", pane)) == f"❯ {PROMPT}":
+            return True
+    return False
 
 
 def send_retry(pane, tmux=("tmux",)):
     if not idle_prompt(pane, tmux):
         return False
     output_of(*tmux, "send-keys", "-t", pane, "-l", PROMPT)
-    time.sleep(0.2)
+    if not holds_only_prompt(pane, tmux):
+        return False
     output_of(*tmux, "send-keys", "-t", pane, "Enter")
     return True
 

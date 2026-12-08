@@ -61,7 +61,16 @@ def test_failure_is_logged_privately(tmp_path):
     assert log.stat().st_mode & 0o777 == 0o600
 
 
-@pytest.mark.parametrize(("count", "delay"), [(0, None), (1, 30), (2, 60), (3, 120), (4, None)])
+def test_existing_log_is_made_private(tmp_path):
+    log = tmp_path / ".local/state/dotfiles/api-stalls.jsonl"
+    log.parent.mkdir(parents=True)
+    log.touch()
+    log.chmod(0o644)
+    run(tmp_path, json.dumps({"last_assistant_message": MARKER}))
+    assert log.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize(("count", "delay"),[(0, None), (1, 30), (2, 60), (3, 120), (4, None)])
 def test_delay_for(count, delay):
     assert stall.delay_for(count) == delay
 
@@ -86,6 +95,8 @@ def test_busy_hint_in_the_conversation_is_ignored(text):
 @pytest.mark.parametrize(("stat", "front"), [
     ("7 (claude) S 1 7 7 34816 7 0", True),
     ("7 (claude) T 1 7 7 34816 99 0", False),
+    ("7 (claude) T 1 7 7 34816 7 0", False),
+    ("7 (claude) t 1 7 7 34816 7 0", False),
     ("", False),
 ])
 def test_in_foreground(stat, front):
@@ -148,25 +159,35 @@ open(sys.argv[1], "w").write(sys.stdin.readline())
 """
 
 
+def wait_for(ready, seconds=10):
+    deadline = time.monotonic() + seconds
+    while not ready():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.05)
+
+
 @pytest.mark.skipif(not shutil.which("tmux"), reason="tmux not installed")
-@pytest.mark.parametrize(("typed", "busy", "scrolled", "sent"), [
-    ("", False, False, True),
-    ("half typed", False, False, False),
-    ("", True, False, False),
-    ("", False, True, False),
+@pytest.mark.parametrize(("typed", "column", "busy", "scrolled", "sent"), [
+    ("", 3, False, False, True),
+    ("half typed", 13, False, False, False),
+    ("", 3, True, False, False),
+    ("", 3, False, True, False),
+    ("", 8, False, False, False),
 ])
-def test_send_retry_only_into_an_idle_empty_prompt(tmp_path, typed, busy, scrolled, sent):
+def test_send_retry_only_into_an_idle_empty_prompt(tmp_path, typed, column, busy, scrolled, sent):
     got, script = tmp_path / "got", tmp_path / "prompt.py"
-    script.write_text(FAKE_PROMPT.format(rule=RULE, typed=typed, column=3 + len(typed), busy=busy))
+    script.write_text(FAKE_PROMPT.format(rule=RULE, typed=typed, column=column, busy=busy))
     tmux = ["tmux", "-S", str(tmp_path / "s")]
     subprocess.run([*tmux, "-f", "/dev/null", "new-session", "-d", "-x", "80", "-y", "20",
                     f"{sys.executable} {script} {got}; sleep 5"], check=True)
+    shown = "working" if busy else "❯"
     try:
-        time.sleep(0.5)
+        wait_for(lambda: shown in stall.output_of(*tmux, "capture-pane", "-p", "-t", "%0"))
         if scrolled:
             subprocess.run([*tmux, "copy-mode", "-t", "%0"], check=True)
         assert stall.send_retry("%0", tmux) is sent
-        time.sleep(0.5)
-        assert (got.exists() and got.read_text() == "retry\n") is sent
+        if sent:
+            wait_for(lambda: got.exists() and got.read_text() == "retry\n")
+        assert (got.exists() and got.read_text() != "") is sent
     finally:
         subprocess.run([*tmux, "kill-server"], check=False)
