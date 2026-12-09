@@ -1,6 +1,6 @@
 cdp() {
   local root=${WORKSPACE_ROOT:-$HOME/Workspace}
-  if [[ -z $1 || $1 == */* ]]; then
+  if [[ -z $1 || $1 == */* || $1 == . || $1 == .. ]]; then
     print -u2 "Usage: cdp <project>"
     return 2
   fi

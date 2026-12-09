@@ -49,7 +49,7 @@ def test_cdp_lists_every_match_and_stays_put_when_the_name_is_ambiguous(tmp_path
     assert str(second) in result.stderr
 
 
-@pytest.mark.parametrize("args", ["", "../austek", "oss/tool"])
+@pytest.mark.parametrize("args", ["", "../austek", "oss/tool", ".", ".."])
 def test_cdp_rejects_a_missing_or_nested_name(tmp_path, args):
     _project(tmp_path, "oss", "tool")
     result = _cdp(tmp_path, args)
