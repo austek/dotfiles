@@ -106,6 +106,19 @@ Set the `Agent` tool's `model` explicitly; it overrides an agent's pinned model.
 - **CI & Checks**: Wait on CI runs using `gh pr checks <pr> --watch` or `gh run watch <run-id>`. Never write custom shell polling loops (`for`, `seq`, `sleep`, `jq`), except where a skill prescribes one.
 - **Slack**: Never post with `slack_send_message` — it appends a "Sent using @Claude" footer to the user's message. Create a `slack_send_message_draft` and let the user send it. No mention of Claude/AI authorship in the text.
 
+# Workspace Layout
+Repos live at `$WORKSPACE_ROOT/<group>/<repo>`. Two levels, never deeper.
+
+- **Find before clone**: Locate a repo with `find "$WORKSPACE_ROOT" -mindepth 2 -maxdepth 2 -type d -name '<repo>'`. Clone only when nothing matches. Never clone a second copy.
+- **Clone**: `git clone <url> "$WORKSPACE_ROOT/<group>/<repo>"`. When no group fits, ask; do not invent one.
+- **Forks**: From `$WORKSPACE_ROOT/oss`, run `gh repo fork --clone <url>`. `origin` is the fork and `upstream` is the original. Run `git fetch upstream`, then branch from `upstream/<default-branch>`. This overrides the `origin` base rule for forks. Never clone the original separately.
+- **Groups**:
+  - `austek`: own dotfiles, overlay, homelab, skills, side projects.
+  - `oss`: forks of other people's repos.
+  - `learning`: courses and reference collections.
+  - `scratch`: throwaway clones and loose files.
+- **Dotfiles repos**: Edit `$WORKSPACE_ROOT/austek/dotfiles`, `dotfiles-overlay` and `ustekai-skills`, never `~/.dotfiles` or `~/.dotfiles-overlay`, which are live checkouts that `dfctl propose` saves. Branch from `origin/main`. Never run `dfctl apply` or `stow` from a worktree.
+
 # Worktrees
 Create all worktrees in `<repo>/.claude/worktrees/<slug>`, where `<repo>` is the main checkout. Use the native worktree tool; otherwise `git worktree add <repo>/.claude/worktrees/<slug> -b <branch> origin/<default-branch>`. Never use `.worktrees/`, `<repo>-wt/`, sibling folders or `/tmp`. This overrides skill defaults. Before creating one by hand, run `git -C <repo> check-ignore -q .claude/worktrees/x`; if it fails, add `.claude/worktrees/` to `<repo>/.git/info/exclude`.
 
