@@ -96,6 +96,10 @@ if (( $+commands[direnv] )); then
 fi
 # --- END DIRENV ---
 
+if (( $+commands[mise] )); then
+  eval "$(mise activate zsh)"
+fi
+
 if grep -q "0x1002" /sys/class/drm/card*/device/vendor(N) /dev/null 2>/dev/null; then
   export RUSTICL_ENABLE=radeonsi
 fi

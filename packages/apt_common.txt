@@ -12,6 +12,7 @@ docker-ce-cli
 docker-compose-plugin
 gh
 gitleaks
+glow
 gnupg
 htop
 iotop
