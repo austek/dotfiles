@@ -95,6 +95,44 @@ def test_claude_tmux_runs_command_directly_without_tty(tmp_path):
     assert _log(tmp_path) == []
 
 
+def _run_on_pty(tmp_path: Path, script: str, env: dict[str, str]) -> str:
+    master, slave = pty.openpty()
+    setup = f"fpath=({FUNCTIONS} $fpath); autoload -Uz {FUNCTIONS}/*(:t)\n"
+    proc = subprocess.Popen(
+        ["zsh", "-f", "-c", setup + script], stdin=slave, stdout=slave, stderr=slave, env=env, start_new_session=True
+    )
+    os.close(slave)
+    chunks: list[bytes] = []
+    try:
+        while chunk := os.read(master, 4096):
+            chunks.append(chunk)
+    except OSError:
+        pass
+    finally:
+        os.close(master)
+        proc.wait(timeout=20)
+    return b"".join(chunks).decode(errors="replace")
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_claude_tmux_prints_the_exit_output_after_tmux_restores_the_screen(tmp_path):
+    socket_dir = tmp_path / "tmux"
+    runtime_dir = tmp_path / "run"
+    socket_dir.mkdir()
+    runtime_dir.mkdir(mode=0o700)
+    env = {**os.environ, "HOME": str(tmp_path / "home"), "TMUX_TMPDIR": str(socket_dir), "TERM": "xterm"}
+    env.update(XDG_RUNTIME_DIR=str(runtime_dir))
+    env.pop("TMUX", None)
+    (tmp_path / "home").mkdir(exist_ok=True)
+    try:
+        output = _run_on_pty(tmp_path, "_claude_tmux label sh -c 'echo EXIT-MARKER'", env)
+    finally:
+        subprocess.run(["tmux", "kill-server"], env=env, check=False, timeout=10)
+    after_restore = output.rsplit("\x1b[?1049l", 1)[-1]
+    assert "EXIT-MARKER" in after_restore
+    assert list(runtime_dir.iterdir()) == []
+
+
 def _claude_home(tmp_path: Path) -> Path:
     claude = tmp_path / "home" / ".claude"
     (claude / "projects").mkdir(parents=True)

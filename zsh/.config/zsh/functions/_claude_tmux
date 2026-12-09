@@ -1,6 +1,8 @@
 # Runs a claude command in a tmux session named claude-<label>-<dir>-<path hash> so it survives closing
 # the terminal.
 # Reattaches a detached session for the directory; a session already attached elsewhere gets a -N suffix.
+# Prints the pane's last screen to the terminal after the session ends, since tmux restores the old screen and the
+# text would vanish. It needs XDG_RUNTIME_DIR for the capture file.
 # Runs it directly when already in tmux, without a TTY, for -p/--print, or without tmux.
 # Usage: _claude_tmux <label> <command> [args...]
 _claude_tmux() {
@@ -24,5 +26,10 @@ _claude_tmux() {
   while [[ $(tmux display-message -p -t "=$session:" '#{session_attached}' 2>/dev/null) == [1-9]* ]]; do
     session=$base-$((++n))
   done
-  tmux $setup \; new-session -A -s "$session" -- sh -c 'exec "$@"' sh "$@"
+  local out=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/claude-tmux-$session.out}
+  tmux $setup \; new-session -A -s "$session" -- sh -c \
+    'out=$1; shift; "$@"; rc=$?; [ -z "$out" ] || tmux capture-pane -p -t "$TMUX_PANE" >"$out"; exit $rc' sh "$out" "$@"
+  local rc=$?
+  [[ -n $out && -f $out ]] && { print -r -- "$(<$out)"; rm -f -- $out; }
+  return $rc
 }
