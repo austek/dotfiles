@@ -6,13 +6,15 @@ import pytest
 
 CDP = Path(__file__).resolve().parent.parent / "omz" / ".oh-my-zsh" / "custom" / "cdp.zsh"
 
-pytestmark = pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh not installed")
+ZSH = shutil.which("zsh")
+
+pytestmark = pytest.mark.skipif(ZSH is None, reason="zsh not installed")
 
 
 def _cdp(root: Path, args: str) -> subprocess.CompletedProcess:
-    script = f'source {CDP}; cdp {args}; print -r -- "$? $PWD"'
+    script = f'source "$1"; cdp {args}; print -r -- "$? $PWD"'
     return subprocess.run(
-        ["zsh", "-f", "-c", script],
+        [ZSH, "-f", "-c", script, "cdp-test", str(CDP)],
         env={"WORKSPACE_ROOT": str(root), "HOME": str(root), "PATH": "/usr/bin:/bin"},
         cwd=root,
         capture_output=True,
