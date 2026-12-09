@@ -31,9 +31,9 @@ _claude_tmux() {
   tmux $setup \; new-session -A -s "$session" -- sh -c \
     'out=$1; shift; "$@"; rc=$?; [ -n "$out" ] && [ "$(tmux display-message -p -t "$TMUX_PANE" "#{session_attached}")" != 0 ] && (umask 077; tmux capture-pane -p -t "$TMUX_PANE" >"$out"); exit $rc' sh "$out" "$@"
   local rc=$?
-  if [[ -s $out ]]; then
+  if [[ -s $out ]] && ! tmux has-session -t "=$session" 2>/dev/null; then
     print -r -- "$(<$out)"
-    rm -f -- "$out"
   fi
+  [[ -n $out ]] && rm -f -- "$out"
   return $rc
 }

@@ -108,7 +108,11 @@ def _run_on_pty(cwd: Path, script: str, env: dict[str, str], timeout: float = 20
     chunks: list[bytes] = []
     deadline = time.monotonic() + timeout
     try:
-        while time.monotonic() < deadline and select.select([master], [], [], 0.2)[0]:
+        while time.monotonic() < deadline:
+            if not select.select([master], [], [], 0.2)[0]:
+                if proc.poll() is not None:
+                    break
+                continue
             try:
                 chunk = os.read(master, 4096)
             except OSError:
@@ -184,6 +188,25 @@ def test_claude_tmux_leaves_no_capture_when_the_command_exits_while_detached(tmp
     assert returncode == 0
     assert "detached" in output
     assert "DETACHED-MARKER" not in _after_restore(output)
+    assert list((tmp_path / "run").iterdir()) == []
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_claude_tmux_prints_nothing_when_another_window_keeps_the_session_alive(tmp_path):
+    env = _tmux_env(tmp_path)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    dir_hash = subprocess.run(["cksum"], input=str(work_dir).encode(), capture_output=True, check=True).stdout.split()[0]
+    session = f"claude-label-work-{dir_hash.decode()}"
+    script = (
+        f"( repeat 100 {{ [[ $(tmux display-message -p -t \"={session}:\" '#{{session_attached}}' 2>/dev/null) == 1 ]] && break; sleep 0.1 }}\n"
+        f"  sleep 1.5; tmux detach-client -s \"={session}\" ) &\n"
+        "_claude_tmux label sh -c 'tmux new-window -d \"sleep 30\"; echo WINDOW-MARKER'"
+    )
+    returncode, output = _claude_tmux_on_pty(tmp_path, script, env, cwd=work_dir)
+    assert returncode == 0
+    assert "detached" in output
+    assert "WINDOW-MARKER" not in _after_restore(output)
     assert list((tmp_path / "run").iterdir()) == []
 
 
