@@ -1,5 +1,6 @@
 [[ -r "$HOME/.cargo/env" ]] && . "$HOME/.cargo/env"
 export DENGJEN_ESPEAKNG_DATA_DIRECTORY=${DENGJEN_ESPEAKNG_DATA_DIRECTORY:-/usr/lib/x86_64-linux-gnu}
+export WORKSPACE_ROOT=${WORKSPACE_ROOT:-$HOME/Workspace}
 
 # PATH lives here, not in .zshrc, so non-interactive shells (IDE-launched agents) get it.
 # The list itself is packages/path_dirs.txt plus the overlay's packages/path_dirs_extra.txt; Claude's env.PATH
