@@ -27,9 +27,10 @@ _claude_tmux() {
     session=$base-$((++n))
   done
   local out=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/claude-tmux-$session.out}
+  [[ -n $out ]] && rm -f -- $out
   tmux $setup \; new-session -A -s "$session" -- sh -c \
     'out=$1; shift; "$@"; rc=$?; [ -z "$out" ] || tmux capture-pane -p -t "$TMUX_PANE" >"$out"; exit $rc' sh "$out" "$@"
   local rc=$?
-  [[ -n $out && -f $out ]] && { print -r -- "$(<$out)"; rm -f -- $out; }
+  [[ -n $out && -f $out ]] && ! tmux has-session -t "=$session" 2>/dev/null && { print -r -- "$(<$out)"; rm -f -- $out; }
   return $rc
 }
