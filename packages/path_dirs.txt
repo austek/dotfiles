@@ -10,6 +10,7 @@
 ~/.dotfiles/bin
 ~/bin
 ~/.local/bin
+~/.local/share/mise/shims
 ~/.cargo/bin
 /usr/local/sbin
 /usr/local/bin
