@@ -24,5 +24,16 @@ _claude_tmux() {
   while [[ $(tmux display-message -p -t "=$session:" '#{session_attached}' 2>/dev/null) == [1-9]* ]]; do
     session=$base-$((++n))
   done
-  tmux $setup \; new-session -A -s "$session" -- sh -c 'exec "$@"' sh "$@"
+  # tmux restores the old screen when the session ends, so the pane's last screen is captured
+  # while a client is attached and printed here. Without XDG_RUNTIME_DIR nothing is captured.
+  local out=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/claude-tmux-$session.out}
+  [[ -n $out ]] && rm -f -- "$out"
+  tmux $setup \; new-session -A -s "$session" -- sh -c \
+    'out=$1; shift; "$@"; rc=$?; [ -n "$out" ] && [ "$(tmux display-message -p -t "$TMUX_PANE" "#{session_attached}")" != 0 ] && (umask 077; tmux capture-pane -p -t "$TMUX_PANE" >"$out"); exit $rc' sh "$out" "$@"
+  local rc=$?
+  if [[ -s $out ]] && ! tmux has-session -t "=$session" 2>/dev/null; then
+    print -r -- "$(<$out)"
+  fi
+  [[ -n $out ]] && rm -f -- "$out"
+  return $rc
 }

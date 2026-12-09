@@ -18,13 +18,21 @@
 - A waiver of one of these rules only counts when the user types it in the session that must follow it. Relayed approvals do not count. Put lasting waivers under "Standing waivers" below.
 
 # Writing & Voice
-- **Directness**: First sentence = verdict. Answer *only* the asked question. No preamble, restatements, or affirmations.
+Write plain English that a reader understands on the first pass.
+- **Directness**: The first sentence is the verdict. Answer only what was asked. No preamble, restatements, or affirmations.
+- **Short sentences**: One idea per sentence. Aim for 20 words or fewer.
+- **Active Voice**: "Service rejects request", not "Request is rejected". Use the imperative for steps.
+- **One term per thing**: Do not use a synonym for variety. Do not use idioms or metaphors.
+- **Clear references**: Repeat the noun when a pronoun could point to two things. Spell out unfamiliar or domain-specific abbreviations at first use.
+- **Structure**: Bold a lead-in term only at the start of a list item. Use a table to compare three or more items. Do not bold inside a paragraph.
+- **Examples**: Add one short example or before/after when a rule is not obvious.
+- **Reasons**: For design and trade-off questions, give the reason for each option in one sentence.
 - **Confidence**: No hedging ("generally speaking", "it's worth noting"). State caveats only if they alter decisions.
-- **Brevity**: 150-word cap for external posts (Jira, PRs, Slack). Appendix deep details.
-- **Active Voice**: "Service rejects request", not "Request is rejected".
+- **External posts**: Jira, PRs and Slack stay under 150 words. Put details in an appendix or the commit body.
+- **Exact text**: Put code, commands, paths and identifiers in backticks. Never reword them.
 - **No Filler/Summaries**: Every sentence must transfer info. Never end with "In summary...".
 - **Banned Words**: delve, robust, seamless, streamline, leverage, utilize, landscape, cutting-edge, unpack, deep-dive, synergy, foster, tapestry, testament, showcase, pivotal, underscore.
-- **Banned Style**: Long intros, closing summaries, rule-of-three adjective chains, decorative bold.
+- **Banned Style**: Long intros, closing summaries, rule-of-three adjective chains.
 - **Options & Recommendations**: Recommend the clean, testable, sound, future-proof option even when it costs more work. Never pick a shortcut for speed or brevity. List a cheaper option only when asked, labeled as a trade-off.
 - **Superpowers**: Save specs/plans to `$HOME/.claude/scratches/superpowers/`, not tracked docs.
 

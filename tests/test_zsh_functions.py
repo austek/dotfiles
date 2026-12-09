@@ -1,10 +1,12 @@
 import json
 import os
 import pty
+import select
 import shlex
 import shutil
 import stat
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -93,6 +95,119 @@ def test_claude_tmux_runs_command_directly_without_tty(tmp_path):
     result = _run(tmp_path, "_claude_tmux label print -r -- hello")
     assert result.stdout.strip() == "hello"
     assert _log(tmp_path) == []
+
+
+def _run_on_pty(cwd: Path, script: str, env: dict[str, str], timeout: float = 20) -> tuple[int, str]:
+    master, slave = pty.openpty()
+    setup = f"fpath=({FUNCTIONS} $fpath); autoload -Uz {FUNCTIONS}/*(:t)\n"
+    proc = subprocess.Popen(
+        ["zsh", "-f", "-c", setup + script],
+        stdin=slave, stdout=slave, stderr=slave, env=env, cwd=cwd, start_new_session=True,
+    )
+    os.close(slave)
+    chunks: list[bytes] = []
+    deadline = time.monotonic() + timeout
+    try:
+        while time.monotonic() < deadline:
+            if not select.select([master], [], [], 0.2)[0]:
+                if proc.poll() is not None:
+                    break
+                continue
+            try:
+                chunk = os.read(master, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            chunks.append(chunk)
+        returncode = proc.wait(timeout=max(deadline - time.monotonic(), 1))
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        raise
+    finally:
+        os.close(master)
+    return returncode, b"".join(chunks).decode(errors="replace")
+
+
+def _tmux_env(tmp_path: Path, runtime: bool = True) -> dict[str, str]:
+    for name in ("tmux", "run", "home"):
+        (tmp_path / name).mkdir(mode=0o700, exist_ok=True)
+    env = {**os.environ, "HOME": str(tmp_path / "home"), "TMUX_TMPDIR": str(tmp_path / "tmux"), "TERM": "xterm"}
+    env.pop("TMUX", None)
+    env.pop("XDG_RUNTIME_DIR", None)
+    if runtime:
+        env["XDG_RUNTIME_DIR"] = str(tmp_path / "run")
+    return env
+
+
+def _claude_tmux_on_pty(tmp_path: Path, script: str, env: dict[str, str], cwd: Path | None = None) -> tuple[int, str]:
+    try:
+        return _run_on_pty(cwd or tmp_path, script, env)
+    finally:
+        subprocess.run(["tmux", "kill-server"], env=env, check=False, timeout=10)
+
+
+def _after_restore(output: str) -> str:
+    assert "\x1b[?1049l" in output
+    return output.rsplit("\x1b[?1049l", 1)[-1]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_claude_tmux_prints_the_exit_output_after_tmux_restores_the_screen(tmp_path):
+    env = _tmux_env(tmp_path)
+    returncode, output = _claude_tmux_on_pty(tmp_path, "_claude_tmux label sh -c 'echo EXIT-MARKER'", env)
+    assert returncode == 0
+    assert "EXIT-MARKER" in _after_restore(output)
+    assert list((tmp_path / "run").iterdir()) == []
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_claude_tmux_prints_nothing_extra_without_a_runtime_dir(tmp_path):
+    env = _tmux_env(tmp_path, runtime=False)
+    returncode, output = _claude_tmux_on_pty(tmp_path, "_claude_tmux label sh -c 'echo EXIT-MARKER'", env)
+    assert returncode == 0
+    assert "EXIT-MARKER" not in _after_restore(output)
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_claude_tmux_leaves_no_capture_when_the_command_exits_while_detached(tmp_path):
+    env = _tmux_env(tmp_path)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    dir_hash = subprocess.run(["cksum"], input=str(work_dir).encode(), capture_output=True, check=True).stdout.split()[0]
+    session = f"claude-label-work-{dir_hash.decode()}"
+    script = (
+        f"( repeat 100 {{ [[ $(tmux display-message -p -t \"={session}:\" '#{{session_attached}}' 2>/dev/null) == 1 ]] && break; sleep 0.1 }}\n"
+        f"  tmux detach-client -s \"={session}\" ) &\n"
+        "_claude_tmux label sh -c 'echo DETACHED-MARKER; sleep 2'\n"
+        f"repeat 100 {{ tmux has-session -t \"={session}\" 2>/dev/null || break; sleep 0.1 }}\n"
+        f"if tmux has-session -t \"={session}\" 2>/dev/null; then exit 9; fi"
+    )
+    returncode, output = _claude_tmux_on_pty(tmp_path, script, env, cwd=work_dir)
+    assert returncode == 0
+    assert "detached" in output
+    assert "DETACHED-MARKER" not in _after_restore(output)
+    assert list((tmp_path / "run").iterdir()) == []
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_claude_tmux_prints_nothing_when_another_window_keeps_the_session_alive(tmp_path):
+    env = _tmux_env(tmp_path)
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    dir_hash = subprocess.run(["cksum"], input=str(work_dir).encode(), capture_output=True, check=True).stdout.split()[0]
+    session = f"claude-label-work-{dir_hash.decode()}"
+    script = (
+        f"( repeat 100 {{ [[ $(tmux display-message -p -t \"={session}:\" '#{{session_attached}}' 2>/dev/null) == 1 ]] && break; sleep 0.1 }}\n"
+        f"  sleep 1.5; tmux detach-client -s \"={session}\" ) &\n"
+        "_claude_tmux label sh -c 'tmux new-window -d \"sleep 30\"; echo WINDOW-MARKER'"
+    )
+    returncode, output = _claude_tmux_on_pty(tmp_path, script, env, cwd=work_dir)
+    assert returncode == 0
+    assert "detached" in output
+    assert "WINDOW-MARKER" not in _after_restore(output)
+    assert list((tmp_path / "run").iterdir()) == []
 
 
 def _claude_home(tmp_path: Path) -> Path:
