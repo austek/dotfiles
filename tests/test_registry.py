@@ -16,6 +16,7 @@ docker  docker.one.example   # first
 docker  docker.two.example
 helm    charts.example
 """
+HASH = "[0-9a-f]{10}"
 PROPS = "repositoryUsername = me@example.com\nrepositoryPassword: s3cret=:value\n"
 
 
@@ -232,36 +233,44 @@ def test_pull_secrets_applies_one_secret_per_docker_host_and_patches_the_account
     assert result.returncode == 0
     calls = _calls(box[3])
     assert calls[:2] == ["kubectl --namespace dev apply -f -"] * 2
-    assert calls[2] == (
-        "kubectl --namespace dev patch serviceaccount robot --type=merge -p "
-        '{"imagePullSecrets":[{"name":"docker.one.example"},{"name":"docker.two.example"}]}'
+    patch = (
+        r"kubectl --namespace dev patch serviceaccount robot --type=merge -p "
+        rf'\{{"imagePullSecrets":\[\{{"name":"docker-one-example-{HASH}"\}},\{{"name":"docker-two-example-{HASH}"\}}\]\}}'
     )
-    assert "name: docker.one.example" in _stdin(box[3])
+    assert re.fullmatch(patch, calls[2])
+    assert re.search(rf"^  name: docker-one-example-{HASH}$", _stdin(box[3]), re.MULTILINE)
     assert "s3cret" not in _stdin(box[3])
 
 
 def test_pull_secrets_defaults_to_the_default_account_without_a_namespace(box):
     _run(["pull-secrets", "docker.two.example"], box[3])
-    assert _calls(box[3])[-1] == 'kubectl patch serviceaccount default --type=merge -p {"imagePullSecrets":[{"name":"docker.two.example"}]}'
+    patch = rf'kubectl patch serviceaccount default --type=merge -p \{{"imagePullSecrets":\[\{{"name":"docker-two-example-{HASH}"\}}\]\}}'
+    assert re.fullmatch(patch, _calls(box[3])[-1])
 
 
-def test_pull_secrets_names_secrets_in_dns_form_and_skips_duplicate_hosts(box):
+def test_pull_secrets_skips_duplicate_hosts(box):
     (box[2] / ".config" / "dotfiles" / "registries.conf").write_text("docker Reg.Example:5000\nhelm Reg.Example:5000\n")
     _run(["pull-secrets"], box[3])
     calls = _calls(box[3])
     assert calls.count("kubectl apply -f -") == 1
-    assert re.search(r'\{"imagePullSecrets":\[\{"name":"reg\.example-5000-\d+"\}\]\}$', calls[-1])
-    assert re.search(r"name: reg\.example-5000-\d+\n", _stdin(box[3]))
+    assert re.search(rf'"name":"reg-example-5000-{HASH}"\}}\]\}}$', calls[-1])
 
 
-@pytest.mark.parametrize("hosts", [["reg.example:5000", "reg.example-5000"], ["a_b.example", "a-b.example"]])
-def test_pull_secrets_gives_distinct_hosts_distinct_secret_names(box, hosts):
+@pytest.mark.parametrize(
+    "hosts",
+    [
+        ["reg.example:5000", "reg.example-5000"],
+        ["a_b.example", "a-b.example"],
+        ["_reg.example", "reg.example"],
+        ["reg.example:5000", "reg-example-5000-2112360503"],
+    ],
+)
+def test_pull_secrets_gives_distinct_hosts_distinct_dns_safe_secret_names(box, hosts):
     (box[2] / ".config" / "dotfiles" / "registries.conf").write_text("".join(f"docker {h}\n" for h in hosts))
     _run(["pull-secrets"], box[3])
     names = re.findall(r"^  name: (\S+)$", _stdin(box[3]), re.MULTILINE)
-    assert len(names) == 2
-    assert len(set(names)) == 2
-    assert all(re.fullmatch(r"[a-z0-9][a-z0-9.-]*", n) for n in names)
+    assert len(set(names)) == len(hosts)
+    assert all(re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?", n) for n in names)
 
 
 def test_properties_follow_java_escapes_and_blank_separators(box):

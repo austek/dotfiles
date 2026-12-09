@@ -207,9 +207,8 @@ cmd_repo_add() {
 }
 
 secret_name() {
-  name=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9.-' '-')
-  [ "$name" = "$1" ] && { printf '%s' "$name"; return 0; }
-  printf '%s-%s' "$name" "$(printf '%s' "$1" | cksum | cut -d ' ' -f 1)"
+  label=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | cut -c 1-200 | sed 's/--*/-/g; s/^-//; s/-$//')
+  printf '%s-%s' "${label:-registry}" "$(printf '%s' "$1" | sha256sum | cut -c 1-10)"
 }
 
 docker_hosts() {
