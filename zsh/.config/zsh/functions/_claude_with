@@ -6,6 +6,10 @@ _claude_with() {
   local -a revert_argv_sonarqube=(claude mcp remove sonarqube -s local)
   local -a restore_argv_coralogix=(claude mcp add --transport http coralogix https://api.us3.coralogix.com/mgmt/api/v1/mcp -s local -H 'Authorization: Bearer ${CORALOGIX_API_KEY}' -H 'mcp-version: v2')
   local -a revert_argv_coralogix=(claude mcp remove coralogix -s local)
+  local gdrive_add_reading_client_secret_from_env='MCP_CLIENT_SECRET="$GOOGLE_MCP_CLIENT_SECRET" exec claude mcp add --transport http gdrive https://drivemcp.googleapis.com/mcp/v1 -s local --client-id "$GOOGLE_MCP_CLIENT_ID" --client-secret --callback-port 8765'
+  local -a restore_argv_gdrive=(sh -c "$gdrive_add_reading_client_secret_from_env")
+  local -a revert_argv_gdrive=(claude mcp remove gdrive -s local)
+  local -a claude_with_secrets_gdrive=(GOOGLE_MCP_CLIENT_ID GOOGLE_MCP_CLIENT_SECRET)
 
   local extension
   for extension in "$HOME"/.config/zsh/claude-with.d/*.zsh(N); do
