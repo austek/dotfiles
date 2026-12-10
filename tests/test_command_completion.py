@@ -26,6 +26,21 @@ def test_a_workspace_project_completes_from_a_prefix(tmp_path):
     assert "cdp zsh-thing" in tab(tmp_path, "cdp zs")
 
 
+def test_a_project_name_with_a_colon_completes_in_full(tmp_path):
+    (tmp_path / "ws" / "oss" / "api:v2").mkdir(parents=True)
+    assert "cdp api:v2" in tab(tmp_path, "cdp ap")
+
+
+def test_an_account_name_with_a_colon_completes_in_full(tmp_path):
+    (tmp_path / "home" / ".claude-team:a").mkdir(parents=True)
+    assert "claude-account-link team:a" in tab(tmp_path, "claude-account-link te")
+
+
+def test_a_spike_name_with_a_colon_completes_in_full(tmp_path):
+    (tmp_path / "home" / ".claude" / "scratches" / "spikes" / "spike-db:pool").mkdir(parents=True)
+    assert "cspike-clean db:pool" in tab(tmp_path, "cspike-clean db")
+
+
 def test_a_second_project_is_not_offered(tmp_path):
     assert "zsh-thing" not in tab(tmp_path, "cdp dotfiles ")
 

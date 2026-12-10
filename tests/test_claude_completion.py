@@ -97,6 +97,8 @@ def _disabled_plugins(tmp_path, *names):
         "claude --plugins alpha,",
         "claude --plugins alpha --plugins ",
         "claude --plugins=alpha --plugins=",
+        "claude --plugins= alpha,",
+        "claude --plugins alpha@m,",
     ],
 )
 def test_a_plugin_already_given_is_not_offered_again(tmp_path, line):
@@ -110,6 +112,7 @@ def test_a_plugin_already_given_is_not_offered_again(tmp_path, line):
         "claude --mcps=sonarqube,coralogix,",
         "claude --mcps sonarqube --mcps=coralogix,",
         "claude --with=sonarqube,coralogix,",
+        "claude --mcps= sonarqube,coralogix,",
     ],
 )
 def test_an_mcp_entry_already_given_is_not_offered_again(tmp_path, line):

@@ -24,8 +24,8 @@ function _claude {
         (( i == CURRENT )) && word=${${(M)word:#*,*}%,*}
         [[ $word == -- ]] && break
         case $prev in
-            --plugins) [[ $word != -* ]] && given_plugins+=(${(s:,:)word}) ;;
-            --mcps|--with) [[ $word != -* ]] && given_names+=(${(s:,:)word}) ;;
+            --plugins|--plugins=) [[ $word != -* ]] && given_plugins+=(${(s:,:)word}) ;;
+            --mcps|--mcps=|--with|--with=) [[ $word != -* ]] && given_names+=(${(s:,:)word}) ;;
         esac
         case $word in
             --plugins=*) given_plugins+=(${(s:,:)word#--plugins=}) ;;
@@ -33,6 +33,8 @@ function _claude {
         esac
         prev=$word
     done
+    # A bare candidate is unique, so <plugin>@<marketplace> given names it too.
+    given_plugins+=(${given_plugins%%@*})
     plugins=(${plugins:|given_plugins})
     names=(${names:|given_names})
 

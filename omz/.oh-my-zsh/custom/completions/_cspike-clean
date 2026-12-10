@@ -2,6 +2,7 @@
 
 # Completes the names of the spikes cspike made.
 (( CURRENT == 2 )) || return 1
+local expl
 local -a dirs=(~/.claude/scratches/spikes/spike-*(N/:t))
 local -a spikes=(${dirs#spike-})
-_describe -t spikes 'spike' spikes
+_wanted spikes expl 'spike' compadd -a spikes
