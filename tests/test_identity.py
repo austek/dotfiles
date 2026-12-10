@@ -147,6 +147,19 @@ def test_falls_back_to_prompt_when_overlay_lacks_identity_file(tmp_path):
     assert "Ada Lovelace" in result.read_text()
 
 
+def test_a_dangling_identity_symlink_is_replaced_by_a_prompted_file(tmp_path):
+    target = tmp_path / ".gitconfig.local"
+    target.symlink_to(tmp_path / "gone-overlay" / "gitconfig.local")
+    prompt = _fake_prompt({
+        "Git user.name: ": "Ada Lovelace",
+        "Git user.email: ": "ada@example.com",
+        "SSH signing key path (blank to skip commit signing): ": "",
+    })
+    result = ensure_git_identity(gitconfig_local=target, prompt=prompt)
+    assert not result.is_symlink()
+    assert "Ada Lovelace" in result.read_text()
+
+
 def test_overlay_identity_symlink_target_is_absolute_for_relative_overlay_root(tmp_path, monkeypatch):
     overlay = tmp_path / "overlay"
     (overlay / "git").mkdir(parents=True)

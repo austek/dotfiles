@@ -105,8 +105,9 @@ def test_overlay_forget_takes_dry_run_and_verbose():
 
 
 def test_the_deprecated_private_command_has_no_forget():
+    parser = build_arg_parser()
     with pytest.raises(SystemExit):
-        build_arg_parser().parse_args(["private", "forget"])
+        parser.parse_args(["private", "forget"])
 
 
 def test_the_private_command_is_hidden_from_help():

@@ -36,6 +36,7 @@ function _claude {
     # A bare candidate is unique, so <plugin>@<marketplace> given names it too.
     given_plugins+=(${given_plugins%%@*})
     plugins=(${plugins:|given_plugins})
+    given_names=(${given_names//_/-})
     names=(${names:|given_names})
 
     case $words[CURRENT-1] in

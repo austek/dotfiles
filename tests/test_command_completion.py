@@ -33,7 +33,18 @@ def test_a_project_name_with_a_colon_completes_in_full(tmp_path):
 
 def test_an_account_name_with_a_colon_completes_in_full(tmp_path):
     (tmp_path / "home" / ".claude-team:a").mkdir(parents=True)
-    assert "claude-account-link team:a" in tab(tmp_path, "claude-account-link te")
+    assert "claude-otel-env team:a" in tab(tmp_path, "claude-otel-env te")
+
+
+@pytest.mark.parametrize("command", ["claude-account-link", "claude-account-seed"])
+def test_link_and_seed_skip_names_they_refuse(tmp_path, command):
+    for name in ("team:a", "Upper", "main"):
+        (tmp_path / "home" / f".claude-{name}").mkdir(parents=True)
+    out = tab(tmp_path, f"{command} ")
+    assert "work" in out, out
+    assert "team:a" not in out, out
+    assert "Upper" not in out, out
+    assert "main" not in out, out
 
 
 def test_a_spike_name_with_a_colon_completes_in_full(tmp_path):
@@ -59,11 +70,14 @@ def test_claude_otel_env_offers_every_account(tmp_path):
 @pytest.mark.parametrize("command", ["claude-account-link", "claude-account-seed"])
 def test_link_and_seed_offer_every_account_but_main(tmp_path, command):
     out = tab(tmp_path, f"{command} ")
-    assert "work" in out and "burst" in out, out
+    assert "work" in out, out
+    assert "burst" in out, out
     assert "main" not in out, out
 
 
 def test_cspike_clean_offers_the_spike_names(tmp_path):
     out = tab(tmp_path, "cspike-clean ")
-    assert "retry-loop" in out and "parser" in out, out
-    assert "spike-parser" not in out and "spike-retry-loop" not in out, out
+    assert "retry-loop" in out, out
+    assert "parser" in out, out
+    assert "spike-parser" not in out, out
+    assert "spike-retry-loop" not in out, out

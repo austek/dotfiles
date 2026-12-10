@@ -115,6 +115,15 @@ def test_iload_does_not_open_a_group(sandbox):
     assert _calls(env) == []
 
 
+@pytest.mark.parametrize("name", [".", ".."])
+def test_iload_refuses_a_dot_name(sandbox, name):
+    _, stubs, home, env = sandbox
+    (home / "Workspace" / "grp" / "proj").mkdir(parents=True)
+    _logging_stub(stubs, "idea")
+    assert _run("iload", [name], env).returncode == 1
+    assert _calls(env) == []
+
+
 def test_iload_reports_missing_project(sandbox):
     _, _, home, env = sandbox
     (home / "Workspace").mkdir()

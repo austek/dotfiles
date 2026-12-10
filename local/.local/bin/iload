@@ -5,7 +5,7 @@ iload () {
   local root=${WORKSPACE_ROOT:-$HOME/Workspace}
   local -a dirs=($root/*/$1(N/))
 
-  if [[ -z $1 || $1 == */* || $#dirs == 0 ]]; then
+  if [[ -z $1 || $1 == */* || $1 == . || $1 == .. || $#dirs == 0 ]]; then
     echo "Project '$1' not found in $root."
     return 1
   fi
