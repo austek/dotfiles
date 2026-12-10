@@ -79,8 +79,9 @@ def test_a_failed_save_keeps_the_previous_state(tmp_path, monkeypatch):
         raise OSError("disk full")
 
     monkeypatch.setattr("dotfiles_setup.state.os.replace", fail)
+    new_state = _sample_state(preset_name="home")
     with pytest.raises(OSError):
-        save_state(_sample_state(preset_name="home"), state_file)
+        save_state(new_state, state_file)
     assert load_state(state_file) == _sample_state()
     assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
 
