@@ -83,6 +83,39 @@ def test_only_disabled_plugins_are_offered(tmp_path, line):
     assert "alpha" in out and "beta" in out and "gamma" not in out
 
 
+def _disabled_plugins(tmp_path, *names):
+    claude_dir = tmp_path / "home" / ".claude"
+    claude_dir.mkdir(parents=True)
+    declared = {f"{name}@m": False for name in names}
+    (claude_dir / "settings.json").write_text(json.dumps({"enabledPlugins": declared}))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "claude --plugins=alpha,",
+        "claude --plugins alpha,",
+        "claude --plugins alpha --plugins ",
+        "claude --plugins=alpha --plugins=",
+    ],
+)
+def test_a_plugin_already_given_is_not_offered_again(tmp_path, line):
+    _disabled_plugins(tmp_path, "alpha", "beta")
+    assert tab(tmp_path, line).rstrip().endswith(f"{line}beta")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "claude --mcps=sonarqube,coralogix,",
+        "claude --mcps sonarqube --mcps=coralogix,",
+        "claude --with=sonarqube,coralogix,",
+    ],
+)
+def test_an_mcp_entry_already_given_is_not_offered_again(tmp_path, line):
+    assert tab(tmp_path, line).rstrip().endswith(f"{line}gdrive")
+
+
 def test_a_name_shared_by_two_marketplaces_is_offered_in_full(tmp_path):
     claude_dir = tmp_path / "home" / ".claude"
     claude_dir.mkdir(parents=True)

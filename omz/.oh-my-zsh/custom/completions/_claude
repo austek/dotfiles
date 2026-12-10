@@ -1,6 +1,7 @@
 #compdef claude
 
-# Completes the claude function's own flags (accounts from ~/.claude-*, --mcps names from _claude_with_names, --plugins from the disabled plugins);
+# Completes the claude function's own flags (accounts from ~/.claude-*, --mcps names from _claude_with_names, --plugins from the disabled plugins,
+# each list without the names already given);
 # Claude Code's options come from its --help; -i skips the wrapped help text
 # that reads `--system-prompt[-file]` and is not a valid option definition.
 function _claude {
@@ -13,6 +14,27 @@ function _claude {
     # A name two marketplaces share is offered in full, since --plugins rejects the bare one.
     local -a plugins=(${(f)"$(jq -r '.enabledPlugins // {} | to_entries | group_by(.key | split("@")[0])[]
         | length as $shared | .[] | select(.value | not) | if $shared > 1 then .key else .key | split("@")[0] end' ~/.claude/settings.json 2>/dev/null)"})
+
+    # Drops names already given, in earlier words and before the last comma of this one; a literal -- ends claude's own flags.
+    local -a given_plugins=() given_names=()
+    local -i i
+    local word prev=
+    for (( i = 2; i <= CURRENT; i++ )); do
+        word=$words[i]
+        (( i == CURRENT )) && word=${${(M)word:#*,*}%,*}
+        [[ $word == -- ]] && break
+        case $prev in
+            --plugins) [[ $word != -* ]] && given_plugins+=(${(s:,:)word}) ;;
+            --mcps|--with) [[ $word != -* ]] && given_names+=(${(s:,:)word}) ;;
+        esac
+        case $word in
+            --plugins=*) given_plugins+=(${(s:,:)word#--plugins=}) ;;
+            --mcps=*|--with=*) given_names+=(${(s:,:)word#*=}) ;;
+        esac
+        prev=$word
+    done
+    plugins=(${plugins:|given_plugins})
+    names=(${names:|given_names})
 
     case $words[CURRENT-1] in
         --account|--account=) compadd -a accounts; return ;;
