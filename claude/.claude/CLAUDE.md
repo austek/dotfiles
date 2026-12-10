@@ -1,5 +1,6 @@
 ## Precedence
 - These are personal defaults. A repo's `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING` guide or linter config beats the matching rule here: code style, comments, function size, error types, branch and commit format, PR splitting. Follow the repo without noting the override.
+- The one exception is PR Batching (under "Git & Workflow"): it beats a repo's PR-size and PR-splitting guidance while it is in force.
 - Rules here that protect the user (Git safety, attribution, merge safety, guards, Slack) hold in every repo.
 
 ## Working style
@@ -103,7 +104,7 @@ Set the `Agent` tool's `model` explicitly; it overrides an agent's pinned model.
   - Branches: `<type>/<ID>_<snake_case_description>` (e.g., `feature/365_apple_xcframework`, `chore/NO_ISSUE_bump_deps`).
   - Commits: `<type>[(<scope>)]: <subject> (#<issue>)`, or `... NO_ISSUE` when no issue exists.
 - **PR Skills**: `create-pr-oss`, `review-pr-oss`, `land-pr-oss` (plugin `pr-workflow-oss@ustekai-skills`; open, review any PR, drive your own PR to green + address feedback; `land-pr-oss` replies to threads it fixes and never resolves them, the reviewer does). For an internal org's repos, add equivalent skills scoped to that org's conventions (CODEOWNERS, PR template, issue tracker, CI, artifact repository) via your private overlay — see `docs/agents/presets.md` in the dotfiles repo.
-- **PR Batching** (from 2026-12-10, until the user lifts it): Open a PR only when its branch changes close to 100 files, and never more than 100 (`git diff --name-only origin/<default-branch>...HEAD`). Below that, push the branch but open no PR. This beats a repo's PR-size guidance.
+- **PR Batching** (from 2026-12-10, until the user lifts it): Open a PR only when its branch changes close to 100 files, and never more than 100 (`git diff --name-only origin/<default-branch>...HEAD`). Below that, push the branch but open no PR. Check the count again before each push to an open PR, so the PR never goes over 100 files. This beats a repo's PR-size guidance (see "Precedence").
 - **CI & Checks**: Wait on CI runs using `gh pr checks <pr> --watch` or `gh run watch <run-id>`. Never write custom shell polling loops (`for`, `seq`, `sleep`, `jq`), except where a skill prescribes one.
 - **Slack**: Never post with `slack_send_message` — it appends a "Sent using @Claude" footer to the user's message. Create a `slack_send_message_draft` and let the user send it. No mention of Claude/AI authorship in the text.
 
