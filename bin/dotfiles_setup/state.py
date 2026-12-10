@@ -3,7 +3,9 @@ so it survives across re-clones/forks and never enters git history."""
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -48,4 +50,11 @@ def load_state(path: Path | None = None) -> MachineState | None:
 def save_state(state: MachineState, path: Path | None = None) -> None:
     path = path if path is not None else state_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(asdict(state), indent=2) + "\n")
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w") as handle:
+            handle.write(json.dumps(asdict(state), indent=2) + "\n")
+        os.replace(temp, path)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise

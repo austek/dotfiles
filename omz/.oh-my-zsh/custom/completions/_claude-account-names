@@ -1,0 +1,14 @@
+#compdef claude-otel-env claude-account-link claude-account-seed
+
+# Completes one account name from the ~/.claude-<name> dirs. claude-otel-env adds main; link and seed offer only the names they accept.
+(( CURRENT == 2 )) || return 1
+local expl
+local -a dirs=(~/.claude-*(N/:t))
+local -a accounts=(${dirs#.claude-})
+if [[ $service == claude-otel-env ]]; then
+  accounts=(main $accounts)
+else
+  accounts=(${(M)accounts:#[a-z0-9][a-z0-9_-]#})
+  accounts=(${accounts:#main})
+fi
+_wanted accounts expl 'account' compadd -a accounts

@@ -99,6 +99,31 @@ def test_iload_opens_first_matching_project(sandbox):
     assert _calls(env) == [f"idea {home}/Workspace/grp/proj"]
 
 
+def test_iload_searches_the_workspace_root(sandbox):
+    tmp_path, stubs, _, env = sandbox
+    (tmp_path / "ws" / "grp" / "proj").mkdir(parents=True)
+    _logging_stub(stubs, "idea")
+    assert _run("iload", ["proj"], {**env, "WORKSPACE_ROOT": str(tmp_path / "ws")}).returncode == 0
+    assert _calls(env) == [f"idea {tmp_path}/ws/grp/proj"]
+
+
+def test_iload_does_not_open_a_group(sandbox):
+    _, stubs, home, env = sandbox
+    (home / "Workspace" / "grp" / "proj").mkdir(parents=True)
+    _logging_stub(stubs, "idea")
+    assert _run("iload", ["grp"], env).returncode == 1
+    assert _calls(env) == []
+
+
+@pytest.mark.parametrize("name", [".", ".."])
+def test_iload_refuses_a_dot_name(sandbox, name):
+    _, stubs, home, env = sandbox
+    (home / "Workspace" / "grp" / "proj").mkdir(parents=True)
+    _logging_stub(stubs, "idea")
+    assert _run("iload", [name], env).returncode == 1
+    assert _calls(env) == []
+
+
 def test_iload_reports_missing_project(sandbox):
     _, _, home, env = sandbox
     (home / "Workspace").mkdir()

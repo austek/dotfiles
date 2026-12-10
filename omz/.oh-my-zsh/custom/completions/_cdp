@@ -1,0 +1,7 @@
+#compdef cdp iload
+
+# Completes project names: the directories two levels under the workspace root.
+(( CURRENT == 2 )) || return 1
+local expl
+local -a projects=(${WORKSPACE_ROOT:-$HOME/Workspace}/*/*(N/:t))
+_wanted projects expl 'project' compadd -a projects

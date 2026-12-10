@@ -1,0 +1,10 @@
+#compdef git-tidy
+
+# Also completes `git tidy`: _git calls _git-<name> for a user command.
+local -a refs=(${(f)"$(git for-each-ref --format='%(refname:short)' refs/heads refs/remotes 2>/dev/null)"})
+_arguments -s \
+    '(-n --dry-run)'{-n,--dry-run}'[show the plan without deleting anything]' \
+    '(-y --yes)'{-y,--yes}'[delete without asking]' \
+    '--no-fetch[skip the fetch and the merged-PR lookup]' \
+    '(-b --base)'{-b,--base}'[base branch (default: origin default branch)]:ref:compadd -a refs' \
+    '(-h --help)'{-h,--help}'[show help and exit]'

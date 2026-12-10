@@ -29,7 +29,7 @@ Write plain English that a reader understands on the first pass.
 - **Examples**: Add one short example or before/after when a rule is not obvious.
 - **Reasons**: For design and trade-off questions, give the reason for each option in one sentence.
 - **Confidence**: No hedging ("generally speaking", "it's worth noting"). State caveats only if they alter decisions.
-- **External posts**: Jira, PRs and Slack stay under 150 words. Put details in an appendix or the commit body.
+- **External posts**: Prose in Jira, PRs and Slack stays under 150 words. Lists, tables, code blocks and test-plan checklists do not count, and a repo's PR template still applies. Put details in an appendix or the commit body.
 - **Exact text**: Put code, commands, paths and identifiers in backticks. Never reword them.
 - **No Filler/Summaries**: Every sentence must transfer info. Never end with "In summary...".
 - **Banned Words**: delve, robust, seamless, streamline, leverage, utilize, landscape, cutting-edge, unpack, deep-dive, synergy, foster, tapestry, testament, showcase, pivotal, underscore.

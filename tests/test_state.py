@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from dotfiles_setup.state import (
     MachineState,
     load_state,
@@ -68,6 +69,21 @@ def test_save_state_creates_parent_directories(tmp_path):
     state_file = tmp_path / "a" / "b" / "state.json"
     save_state(_sample_state(), state_file)
     assert state_file.is_file()
+
+
+def test_a_failed_save_keeps_the_previous_state(tmp_path, monkeypatch):
+    state_file = tmp_path / "state.json"
+    save_state(_sample_state(), state_file)
+
+    def fail(*_args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("dotfiles_setup.state.os.replace", fail)
+    new_state = _sample_state(preset_name="home")
+    with pytest.raises(OSError):
+        save_state(new_state, state_file)
+    assert load_state(state_file) == _sample_state()
+    assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
 
 
 def test_round_trips_optional_overlay_root_as_none(tmp_path):

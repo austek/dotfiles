@@ -57,7 +57,17 @@ case $state in
         ;;
       overlay)
         if (( CURRENT == 2 )); then
-          _values 'overlay-command' 'clone[clone your overlay repo]'
+          _values 'overlay-command' 'clone[clone your overlay repo]' \
+            'forget[drop a deleted overlay from the saved state]'
+          return
+        fi
+        shift words
+        (( CURRENT-- ))
+        if [[ $words[1] == forget ]]; then
+          _arguments \
+            '--dry-run[show what would be done without executing commands]' \
+            '(-v --verbose)'{-v,--verbose}'[confirm which overlay was forgotten]' \
+            '(-h --help)'{-h,--help}'[show help message]'
         else
           _arguments \
             '--repo[git URL of your overlay repo]:url:' \
@@ -69,12 +79,18 @@ case $state in
         ;;
       foothold)
         if (( CURRENT == 2 )); then
-          _values 'foothold-command' 'restart[kill the tmux sessions and restart the foothold units]'
+          _values 'foothold-command' \
+            'start[start the foothold units that are not running]' \
+            'stop[stop the foothold units until the next start or boot]' \
+            'restart[kill the tmux sessions and restart the foothold units]'
         else
+          shift words
+          (( CURRENT-- ))
           _arguments \
             '--dry-run[show what would be done without executing commands]' \
-            '(-v --verbose)'{-v,--verbose}'[confirm what was restarted]' \
-            '(-h --help)'{-h,--help}'[show help message]'
+            '(-v --verbose)'{-v,--verbose}'[confirm what was done]' \
+            '(-h --help)'{-h,--help}'[show help message]' \
+            '1:account:(all main burst)'
         fi
         ;;
     esac

@@ -665,6 +665,93 @@ def test_restart_footholds_fails_when_none_is_installed(tmp_path, capsys):
     assert "No foothold is installed" in capsys.readouterr().out
 
 
+def _act(action, tmp_path, account="all", dry_run=False, run=None, **kwargs):
+    run = run or _recording_run()[0]
+    return action(Logger(dry_run=dry_run), unit_dir=tmp_path, run=run, account=account, **kwargs)
+
+
+STOP = ("systemd-run", "--user", "--wait", "--collect", "--quiet", "--", "systemctl", "--user", "stop")
+START = ("systemctl", "--user", "start")
+
+
+def test_restart_footholds_restarts_only_the_named_account(tmp_path):
+    _installed_unit(tmp_path, "main")
+    _installed_unit(tmp_path, "burst")
+    run, calls = _recording_run()
+    assert _act(foothold.restart_footholds, tmp_path, "burst", run=run, path_entries=PATH_ENTRIES) is True
+    assert calls == [PROBE, RELOAD, (*RESTART[:-1], "claude-foothold-burst.service")]
+
+
+def test_start_footholds_rewrites_a_stale_unit_then_starts_every_installed_one(tmp_path):
+    stale = _installed_unit(tmp_path, "main", content="[Service]\nExecStart=old\n")
+    _installed_unit(tmp_path, "burst")
+    run, calls = _recording_run()
+    assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is True
+    assert stale.read_text() == foothold.render_unit("main", PATH_ENTRIES)
+    assert calls == [RELOAD, (*START, "claude-foothold.service", "claude-foothold-burst.service")]
+
+
+def test_start_footholds_skips_an_account_that_is_not_installed(tmp_path):
+    _installed_unit(tmp_path, "main")
+    run, calls = _recording_run()
+    assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is True
+    assert calls == [RELOAD, (*START, "claude-foothold.service")]
+
+
+def test_start_footholds_fails_when_systemctl_fails(tmp_path):
+    _installed_unit(tmp_path, "main")
+    calls = []
+
+    def run(argv, **_):
+        calls.append(tuple(argv))
+        return subprocess.CompletedProcess(argv, 1 if "start" in argv else 0, stdout="", stderr="")
+
+    assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is False
+    assert calls[-1] == (*START, "claude-foothold.service")
+
+
+def test_stop_footholds_stops_through_a_transient_unit_and_keeps_the_unit_files(tmp_path):
+    _installed_unit(tmp_path, "main")
+    _installed_unit(tmp_path, "burst")
+    run, calls = _recording_run()
+    assert _act(foothold.stop_footholds, tmp_path, run=run) is True
+    assert calls == [(*STOP, "claude-foothold.service", "claude-foothold-burst.service")]
+    assert _units(tmp_path) == ["claude-foothold-burst.service", "claude-foothold.service"]
+
+
+def test_stop_footholds_stops_only_the_named_account(tmp_path):
+    _installed_unit(tmp_path, "main")
+    _installed_unit(tmp_path, "burst")
+    run, calls = _recording_run()
+    assert _act(foothold.stop_footholds, tmp_path, "main", run=run) is True
+    assert calls == [(*STOP, "claude-foothold.service")]
+
+
+def test_stop_footholds_fails_when_systemd_run_fails(tmp_path):
+    _installed_unit(tmp_path, "main")
+    assert _act(foothold.stop_footholds, tmp_path, run=_recording_run(returncode=1)[0]) is False
+
+
+@pytest.mark.parametrize("action", [foothold.start_footholds, foothold.stop_footholds, foothold.restart_footholds])
+def test_a_named_account_that_is_not_installed_fails_without_running_anything(tmp_path, capsys, action):
+    _installed_unit(tmp_path, "main")
+    run, calls = _recording_run()
+    extra = {} if action is foothold.stop_footholds else {"path_entries": PATH_ENTRIES}
+    assert _act(action, tmp_path, "burst", run=run, **extra) is False
+    assert calls == []
+    assert "claude-foothold-burst.service is not installed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("action", [foothold.start_footholds, foothold.stop_footholds])
+def test_start_and_stop_dry_run_change_nothing(tmp_path, action):
+    stale = _installed_unit(tmp_path, "main", content="old")
+    run, calls = _recording_run()
+    extra = {} if action is foothold.stop_footholds else {"path_entries": PATH_ENTRIES}
+    assert _act(action, tmp_path, dry_run=True, run=run, **extra) is True
+    assert calls == []
+    assert stale.read_text() == "old"
+
+
 def test_dry_run_changes_nothing(tmp_path, capsys):
     run, calls = _recording_run()
     _install(tmp_path, dry_run=True, run=run)

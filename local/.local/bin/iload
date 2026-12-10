@@ -1,17 +1,16 @@
 #!/bin/zsh
 
+# Opens the workspace project <name> (a directory two levels under the workspace root) in IntelliJ IDEA.
 iload () {
-  local PREFIX=~/Workspace/
-  local PROJECT
+  local root=${WORKSPACE_ROOT:-$HOME/Workspace}
+  local -a dirs=($root/*/$1(N/))
 
-  PROJECT=$(find "$PREFIX" -maxdepth 2 -type d -name "$1" | head -n 1)
-
-  if [[ -z "$PROJECT" ]]; then
-    echo "Project '$1' not found in $PREFIX."
+  if [[ -z $1 || $1 == */* || $1 == . || $1 == .. || $#dirs == 0 ]]; then
+    echo "Project '$1' not found in $root."
     return 1
   fi
 
-  idea "$PROJECT"
+  idea "$dirs[1]"
 }
 
 iload "$@"

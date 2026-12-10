@@ -50,6 +50,8 @@ def ensure_git_identity(
     except EOFError:
         return gitconfig_local
     gitconfig_local.parent.mkdir(parents=True, exist_ok=True)
+    if gitconfig_local.is_symlink():
+        gitconfig_local.unlink()
     lines = [f"[user]\n\tname = {name}\n\temail = {email}\n"]
     if signing_key:
         lines.append(f"\tsigningkey = {signing_key}\n")

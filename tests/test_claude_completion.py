@@ -48,7 +48,7 @@ def _shell(tmp_path: Path) -> tuple[subprocess.Popen, int]:
     os.close(slave)
     fpath = f"{shlex.quote(str(COMPLETIONS))} {shlex.quote(str(FUNCTIONS))}"
     setup = (
-        f"fpath=({fpath} $fpath); autoload -Uz compinit _claude_with_names; "
+        f"fpath=({fpath} $fpath); autoload -Uz compinit _claude_with_names _claude_with_extension_ids; "
         f"compinit -u -d {shlex.quote(str(tmp_path / 'zcompdump'))}; PS1='> '\n"
     )
     os.write(master, setup.encode())
@@ -81,6 +81,50 @@ def test_only_disabled_plugins_are_offered(tmp_path, line):
     (claude_dir / "settings.json").write_text(json.dumps({"enabledPlugins": declared}))
     out = tab(tmp_path, line)
     assert "alpha" in out and "beta" in out and "gamma" not in out
+
+
+def _disabled_plugins(tmp_path, *names):
+    claude_dir = tmp_path / "home" / ".claude"
+    claude_dir.mkdir(parents=True)
+    declared = {f"{name}@m": False for name in names}
+    (claude_dir / "settings.json").write_text(json.dumps({"enabledPlugins": declared}))
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "claude --plugins=alpha,",
+        "claude --plugins alpha,",
+        "claude --plugins alpha --plugins ",
+        "claude --plugins=alpha --plugins=",
+        "claude --plugins= alpha,",
+        "claude --plugins alpha@m,",
+    ],
+)
+def test_a_plugin_already_given_is_not_offered_again(tmp_path, line):
+    _disabled_plugins(tmp_path, "alpha", "beta")
+    assert tab(tmp_path, line).rstrip().endswith(f"{line}beta")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "claude --mcps=sonarqube,coralogix,",
+        "claude --mcps sonarqube --mcps=coralogix,",
+        "claude --with=sonarqube,coralogix,",
+        "claude --mcps= sonarqube,coralogix,",
+    ],
+)
+def test_an_mcp_entry_already_given_is_not_offered_again(tmp_path, line):
+    assert tab(tmp_path, line).rstrip().endswith(f"{line}gdrive")
+
+
+def test_an_mcp_entry_given_with_underscores_is_not_offered_again(tmp_path):
+    extensions = tmp_path / "home" / ".config" / "zsh" / "claude-with.d"
+    extensions.mkdir(parents=True)
+    (extensions / "ext.zsh").write_text("restore_argv_my_tool=(true)\n")
+    out = tab(tmp_path, "claude --mcps=my_tool,sonarqube,coralogix,")
+    assert out.rstrip().endswith("claude --mcps=my_tool,sonarqube,coralogix,gdrive"), out
 
 
 def test_a_name_shared_by_two_marketplaces_is_offered_in_full(tmp_path):
