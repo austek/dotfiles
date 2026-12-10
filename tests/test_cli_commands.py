@@ -87,3 +87,67 @@ def test_main_overlay_clone_returns_nonzero_on_git_failure(tmp_path, monkeypatch
     dest = tmp_path / "dotfiles-overlay"
     assert main(["overlay", "clone", "--repo", "git@example.com/x.git", "--dest", str(dest)]) == 128
     assert "not found" in capsys.readouterr().err
+
+
+def _save_overlay(tmp_path, overlay_root):
+    state.save_state(state.MachineState(
+        preset_name="personal", backend="apt", package_file="x", applied_package_names=("jq",),
+        overlay_root=overlay_root, created_at="t", updated_at="t",
+    ), state.state_file(tmp_path))
+
+
+def _no_overlay(monkeypatch, tmp_path):
+    monkeypatch.setenv("DOTFILES_OVERLAY_ROOT", str(tmp_path / "gone"))
+
+
+def test_main_overlay_forget_clears_a_missing_overlay_from_the_saved_state(tmp_path, monkeypatch):
+    _no_overlay(monkeypatch, tmp_path)
+    _save_overlay(tmp_path, str(tmp_path / "gone"))
+    assert main(["overlay", "forget"], Env(state_dir=tmp_path)) == 0
+    saved = state.load_state(state.state_file(tmp_path))
+    assert (saved.overlay_root, saved.applied_package_names) == (None, ("jq",))
+
+
+def test_main_overlay_forget_refuses_while_the_overlay_exists(tmp_path, monkeypatch, capsys):
+    present = tmp_path / "overlay"
+    present.mkdir()
+    monkeypatch.setenv("DOTFILES_OVERLAY_ROOT", str(present))
+    _save_overlay(tmp_path, str(present))
+    assert main(["overlay", "forget"], Env(state_dir=tmp_path)) == 1
+    assert state.load_state(state.state_file(tmp_path)).overlay_root == str(present)
+    err = capsys.readouterr().err
+    assert str(present) in err
+    assert "Unstow its packages" in err
+
+
+def test_main_overlay_forget_refuses_when_apply_now_uses_a_different_overlay(tmp_path, monkeypatch, capsys):
+    present = tmp_path / "local-overlay"
+    present.mkdir()
+    monkeypatch.setenv("DOTFILES_OVERLAY_ROOT", str(present))
+    _save_overlay(tmp_path, str(tmp_path / "gone"))
+    assert main(["overlay", "forget"], Env(state_dir=tmp_path)) == 1
+    assert state.load_state(state.state_file(tmp_path)).overlay_root == str(tmp_path / "gone")
+    err = capsys.readouterr().err
+    assert f"already uses the overlay at {present}" in err
+    assert "Unstow" not in err
+
+
+def test_main_overlay_forget_without_a_saved_preset_exits_2(tmp_path, monkeypatch):
+    _no_overlay(monkeypatch, tmp_path)
+    assert main(["overlay", "forget"], Env(state_dir=tmp_path)) == 2
+
+
+def test_main_overlay_forget_with_no_saved_overlay_changes_nothing(tmp_path, monkeypatch):
+    _no_overlay(monkeypatch, tmp_path)
+    _save_overlay(tmp_path, None)
+    before = state.state_file(tmp_path).read_text()
+    assert main(["overlay", "forget"], Env(state_dir=tmp_path)) == 0
+    assert state.state_file(tmp_path).read_text() == before
+
+
+def test_main_overlay_forget_dry_run_leaves_the_state_alone(tmp_path, monkeypatch):
+    _no_overlay(monkeypatch, tmp_path)
+    _save_overlay(tmp_path, str(tmp_path / "gone"))
+    before = state.state_file(tmp_path).read_text()
+    assert main(["overlay", "forget", "--dry-run"], Env(state_dir=tmp_path)) == 0
+    assert state.state_file(tmp_path).read_text() == before

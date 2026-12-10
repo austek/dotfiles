@@ -57,7 +57,13 @@ case $state in
         ;;
       overlay)
         if (( CURRENT == 2 )); then
-          _values 'overlay-command' 'clone[clone your overlay repo]'
+          _values 'overlay-command' 'clone[clone your overlay repo]' \
+            'forget[drop a deleted overlay from the saved state]'
+        elif [[ $words[2] == forget ]]; then
+          _arguments \
+            '--dry-run[show what would be done without executing commands]' \
+            '(-v --verbose)'{-v,--verbose}'[confirm which overlay was forgotten]' \
+            '(-h --help)'{-h,--help}'[show help message]'
         else
           _arguments \
             '--repo[git URL of your overlay repo]:url:' \

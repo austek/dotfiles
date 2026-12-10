@@ -99,6 +99,16 @@ def test_overlay_clone_dest_defaults_to_none():
     assert args.dest is None
 
 
+def test_overlay_forget_takes_dry_run_and_verbose():
+    args = build_arg_parser().parse_args(["overlay", "forget", "--dry-run", "-v"])
+    assert (args.overlay_command, args.dry_run, args.verbosity) == ("forget", True, 1)
+
+
+def test_the_deprecated_private_command_has_no_forget():
+    with pytest.raises(SystemExit):
+        build_arg_parser().parse_args(["private", "forget"])
+
+
 def test_the_private_command_is_hidden_from_help():
     help_text = build_arg_parser().format_help()
     assert "overlay" in help_text

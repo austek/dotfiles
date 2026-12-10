@@ -129,12 +129,24 @@ def _build_clone_parser(overlay_sub: Any) -> None:
     clone_p.set_defaults(verbosity=0)
 
 
+def _build_forget_parser(overlay_sub: Any) -> None:
+    forget_p = overlay_sub.add_parser(
+        "forget", help="drop a deleted overlay from the saved state so apply offers removals again"
+    )
+    forget_p.add_argument("--dry-run", action="store_true", help=_DRY_RUN_HELP)
+    forget_p.add_argument(
+        "-v", "--verbose", nargs=0, action=_AddVerbosity, amount=1, help="Confirm which overlay was forgotten."
+    )
+    forget_p.set_defaults(verbosity=0)
+
+
 def _build_overlay_parser(sub: Any) -> None:
     overlay_p = sub.add_parser(
         "overlay", help="manage the optional overlay repo (see docs/agents/presets.md)"
     )
     overlay_sub = overlay_p.add_subparsers(dest="overlay_command", metavar="overlay-command", required=True)
     _build_clone_parser(overlay_sub)
+    _build_forget_parser(overlay_sub)
 
 
 def _build_private_parser(sub: Any) -> None:

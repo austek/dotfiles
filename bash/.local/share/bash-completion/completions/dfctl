@@ -53,8 +53,10 @@ _dfctl_completions() {
                 else
                     COMPREPLY=($(compgen -W "--repo --dest --dry-run -v --verbose -h --help" -- "$cur"))
                 fi
+            elif [[ "${COMP_WORDS[2]}" == "forget" ]]; then
+                COMPREPLY=($(compgen -W "--dry-run -v --verbose -h --help" -- "$cur"))
             else
-                COMPREPLY=($(compgen -W "clone -h --help" -- "$cur"))
+                COMPREPLY=($(compgen -W "clone forget -h --help" -- "$cur"))
             fi
             ;;
         foothold)
