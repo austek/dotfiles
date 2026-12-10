@@ -100,6 +100,38 @@ def test_builtin_coralogix_placeholder_is_passed_unexpanded(tmp_path):
     assert "Authorization: Bearer ${CORALOGIX_API_KEY}" in _calls(tmp_path)[0]
 
 
+def test_builtin_gdrive_keeps_the_client_secret_off_the_command_line(tmp_path):
+    env = _setup(tmp_path) | {
+        "GOOGLE_MCP_CLIENT_ID": "client-1",
+        "GOOGLE_MCP_CLIENT_SECRET": "s3cret",
+    }
+    stub = tmp_path / "bin" / "claude"
+    stub.write_text(
+        RECORDER + 'printf "%s\\n" "${MCP_CLIENT_SECRET-}" >> "$LOG.env"\n'
+    )
+    result = _run(tmp_path, "_claude_with gdrive", env)
+    assert result.returncode == 0, result.stderr
+    add_env, session_env = (tmp_path / "log.env").read_text().splitlines()[:2]
+    assert add_env == "s3cret"
+    assert session_env == ""
+    add = _calls(tmp_path)[0]
+    assert add[1:5] == ["mcp", "add", "--transport", "http"]
+    assert add[add.index("--client-id") + 1] == "client-1"
+    assert add[add.index("--client-secret") + 1] == "--callback-port"
+    assert not any("s3cret" in arg for arg in add)
+    assert _calls(tmp_path)[-1] == ["claude", "mcp", "remove", "gdrive", "-s", "local"]
+
+
+@pytest.mark.parametrize("missing", ["GOOGLE_MCP_CLIENT_ID", "GOOGLE_MCP_CLIENT_SECRET"])
+def test_builtin_gdrive_needs_the_client_id_and_secret(tmp_path, missing):
+    present = {"GOOGLE_MCP_CLIENT_ID": "client-1", "GOOGLE_MCP_CLIENT_SECRET": "s3cret"}
+    present.pop(missing)
+    result = _run(tmp_path, "_claude_with gdrive", _setup(tmp_path) | present)
+    assert result.returncode == 1
+    assert f"${missing} is not set" in result.stderr
+    assert _calls(tmp_path) == []
+
+
 def test_missing_placeholder_secret_skips_the_entry(tmp_path):
     env = _setup(tmp_path, EXTENSION)
     result = _run(tmp_path, "_claude_with tricky", env)
