@@ -1,0 +1,8 @@
+#compdef claude-otel-env claude-account-link claude-account-seed
+
+# Completes one account name: main plus every ~/.claude-<name> dir; link and seed refuse main.
+(( CURRENT == 2 )) || return 1
+local -a dirs=(~/.claude-*(N/:t))
+local -a accounts=(${dirs#.claude-})
+[[ $service == claude-otel-env ]] && accounts=(main $accounts)
+_describe -t accounts 'account' accounts

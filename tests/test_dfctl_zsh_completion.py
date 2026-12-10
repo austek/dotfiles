@@ -1,55 +1,12 @@
-import os
-import pty
-import re
-import select
-import shlex
-import shutil
-import subprocess
-from pathlib import Path
-
 import pytest
-
-ROOT = Path(__file__).resolve().parent.parent
-COMPLETIONS = ROOT / "zsh" / ".config" / "zsh" / "completions"
-ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x07")
-
-ZSH = shutil.which("zsh")
+from _zsh_pty import ZSH, ZSH_COMPLETIONS
+from _zsh_pty import tab as _tab
 
 pytestmark = pytest.mark.skipif(ZSH is None, reason="zsh not installed")
 
 
-def _drain(fd: int, quiet: float) -> str:
-    chunks: list[bytes] = []
-    while select.select([fd], [], [], quiet)[0]:
-        data = os.read(fd, 65536)
-        if not data:
-            break
-        chunks.append(data)
-    return ANSI.sub("", b"".join(chunks).decode(errors="replace"))
-
-
-def tab(tmp_path: Path, line: str) -> str:
-    home = tmp_path / "home"
-    home.mkdir()
-    env = {"HOME": str(home), "TERM": "dumb", "PATH": "/usr/bin:/bin"}
-    master, slave = pty.openpty()
-    proc = subprocess.Popen(
-        [ZSH or "zsh", "-f"], stdin=slave, stdout=slave, stderr=slave, env=env, cwd=home, close_fds=True
-    )
-    os.close(slave)
-    setup = (
-        f"fpath=({shlex.quote(str(COMPLETIONS))} $fpath); autoload -Uz compinit; "
-        f"compinit -u -d {shlex.quote(str(tmp_path / 'zcompdump'))}; PS1='> '\n"
-    )
-    try:
-        os.write(master, setup.encode())
-        _drain(master, 2.0)
-        os.write(master, f"{line}\t".encode())
-        return _drain(master, 3.0)
-    finally:
-        proc.kill()
-        proc.wait()
-        os.close(master)
+def tab(tmp_path, line):
+    return _tab(tmp_path / "home", line, ZSH_COMPLETIONS)
 
 
 @pytest.mark.parametrize(
