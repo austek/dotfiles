@@ -30,6 +30,13 @@ def test_completes_overlay_clone_subcommand_and_options():
     assert "--repo" in _complete(["dfctl", "overlay", "clone", "--"], 3)
 
 
+def test_offers_a_foothold_account_until_one_is_given():
+    assert {"all", "main", "burst"} <= set(_complete(["dfctl", "foothold", "stop", ""], 3))
+    after_one = _complete(["dfctl", "foothold", "stop", "main", ""], 4)
+    assert "--dry-run" in after_one
+    assert not {"all", "main", "burst"} & set(after_one)
+
+
 def test_the_deprecated_private_command_is_not_offered():
     assert _complete(["dfctl", "pri"], 1) == []
 

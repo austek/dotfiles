@@ -1,8 +1,10 @@
 from types import SimpleNamespace
 
+import pytest
 from cli_support import stub_subprocess
 from dotfiles_setup import path_dirs, state
 from dotfiles_setup.cli import Env, main
+from dotfiles_setup.result import Err
 
 
 def test_main_overlay_clone_clones_to_default_dest(tmp_path, monkeypatch):
@@ -54,16 +56,56 @@ def test_main_foothold_restart_restarts_the_installed_footholds(tmp_path, monkey
     restarted = []
     monkeypatch.setattr(
         "dotfiles_setup.foothold.restart_footholds",
-        lambda logger, run, path_entries: restarted.append(path_entries) or True,
+        lambda logger, run, path_entries, account: restarted.append((path_entries, account)) or True,
     )
     assert main(["foothold", "restart"], Env(state_dir=tmp_path)) == 0
-    assert restarted == [path_dirs.load(Env().dotfiles_dir, None).value]
+    assert restarted == [(path_dirs.load(Env().dotfiles_dir, None).value, "all")]
 
 
 def test_main_foothold_restart_fails_when_the_restart_fails(tmp_path, monkeypatch):
     _save_preset(tmp_path, "homelab")
-    monkeypatch.setattr("dotfiles_setup.foothold.restart_footholds", lambda logger, run, path_entries: False)
+    monkeypatch.setattr("dotfiles_setup.foothold.restart_footholds", lambda logger, run, path_entries, account: False)
     assert main(["foothold", "restart"], Env(state_dir=tmp_path)) == 1
+
+
+def test_main_foothold_start_starts_the_named_account(tmp_path, monkeypatch):
+    _save_preset(tmp_path, "homelab")
+    started = []
+    monkeypatch.setattr(
+        "dotfiles_setup.foothold.start_footholds",
+        lambda logger, run, path_entries, account: started.append((path_entries, account)) or True,
+    )
+    assert main(["foothold", "start", "burst"], Env(state_dir=tmp_path)) == 0
+    assert started == [(path_dirs.load(Env().dotfiles_dir, None).value, "burst")]
+
+
+def test_main_foothold_stop_stops_every_account_by_default(tmp_path, monkeypatch):
+    _save_preset(tmp_path, "homelab")
+    stopped = []
+    monkeypatch.setattr(
+        "dotfiles_setup.foothold.stop_footholds", lambda logger, run, account: stopped.append(account) or True,
+    )
+    assert main(["foothold", "stop"], Env(state_dir=tmp_path)) == 0
+    assert stopped == ["all"]
+
+
+def test_main_foothold_stop_does_not_need_the_path_list(tmp_path, monkeypatch):
+    _save_preset(tmp_path, "homelab")
+    monkeypatch.setattr("dotfiles_setup.path_dirs.load", lambda *_: Err("path_dirs.txt is malformed"))
+    monkeypatch.setattr("dotfiles_setup.foothold.stop_footholds", lambda logger, run, account: True)
+    assert main(["foothold", "stop"], Env(state_dir=tmp_path)) == 0
+    assert main(["foothold", "start"], Env(state_dir=tmp_path)) == 2
+
+
+def test_main_foothold_stop_fails_when_the_stop_fails(tmp_path, monkeypatch):
+    _save_preset(tmp_path, "homelab")
+    monkeypatch.setattr("dotfiles_setup.foothold.stop_footholds", lambda logger, run, account: False)
+    assert main(["foothold", "stop", "main"], Env(state_dir=tmp_path)) == 1
+
+
+@pytest.mark.parametrize("command", ["start", "stop"])
+def test_main_foothold_start_and_stop_without_a_saved_preset_exit_2(tmp_path, command):
+    assert main(["foothold", command], Env(state_dir=tmp_path)) == 2
 
 
 def test_main_foothold_restart_without_a_saved_preset_exits_2(tmp_path):

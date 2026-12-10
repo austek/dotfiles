@@ -5,7 +5,7 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from dotfiles_setup import overlay
+from dotfiles_setup import foothold, overlay
 
 
 class _AddVerbosity(argparse.Action):
@@ -156,15 +156,24 @@ def _build_private_parser(sub: Any) -> None:
     _build_clone_parser(private_sub)
 
 
-def _build_restart_parser(foothold_sub: Any) -> None:
-    restart_p = foothold_sub.add_parser(
-        "restart", help="kill each foothold's tmux session and restart its systemd unit"
+_FOOTHOLD_COMMANDS = (
+    ("start", "start the foothold units that are not running", "started"),
+    ("stop", "stop the foothold units and end their tmux sessions until the next start or boot", "stopped"),
+    ("restart", "kill each foothold's tmux session and restart its systemd unit", "restarted"),
+)
+
+
+def _build_foothold_command_parser(foothold_sub: Any, name: str, summary: str, done: str) -> None:
+    command_p = foothold_sub.add_parser(name, help=summary)
+    command_p.add_argument(
+        "account", nargs="?", default=foothold.ALL, choices=(foothold.ALL, *foothold.ACCOUNTS),
+        help="the foothold to act on (default: all)",
     )
-    restart_p.add_argument("--dry-run", action="store_true", help=_DRY_RUN_HELP)
-    restart_p.add_argument(
-        "-v", "--verbose", nargs=0, action=_AddVerbosity, amount=1, help="Confirm what was restarted."
+    command_p.add_argument("--dry-run", action="store_true", help=_DRY_RUN_HELP)
+    command_p.add_argument(
+        "-v", "--verbose", nargs=0, action=_AddVerbosity, amount=1, help=f"Confirm what was {done}."
     )
-    restart_p.set_defaults(verbosity=0)
+    command_p.set_defaults(verbosity=0)
 
 
 def _build_foothold_parser(sub: Any) -> None:
@@ -172,7 +181,8 @@ def _build_foothold_parser(sub: Any) -> None:
         "foothold", help="manage the Claude remote footholds of this machine's saved preset"
     )
     foothold_sub = foothold_p.add_subparsers(dest="foothold_command", metavar="foothold-command", required=True)
-    _build_restart_parser(foothold_sub)
+    for name, summary, done in _FOOTHOLD_COMMANDS:
+        _build_foothold_command_parser(foothold_sub, name, summary, done)
 
 
 def _build_propose_parser(sub: Any) -> None:

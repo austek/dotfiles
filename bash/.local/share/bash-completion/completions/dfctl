@@ -60,10 +60,14 @@ _dfctl_completions() {
             fi
             ;;
         foothold)
-            if [[ "${COMP_WORDS[2]}" == "restart" ]]; then
-                COMPREPLY=($(compgen -W "--dry-run -v --verbose -h --help" -- "$cur"))
+            if [[ "${COMP_WORDS[2]}" =~ ^(start|stop|restart)$ ]]; then
+                local accounts="all main burst" i
+                for ((i = 3; i < COMP_CWORD; i++)); do
+                    [[ "${COMP_WORDS[i]}" =~ ^(all|main|burst)$ ]] && accounts=""
+                done
+                COMPREPLY=($(compgen -W "$accounts --dry-run -v --verbose -h --help" -- "$cur"))
             else
-                COMPREPLY=($(compgen -W "restart -h --help" -- "$cur"))
+                COMPREPLY=($(compgen -W "start stop restart -h --help" -- "$cur"))
             fi
             ;;
         *)

@@ -15,6 +15,8 @@ from dotfiles_setup.log import Logger
 UNIT_DIR = Path.home() / ".config" / "systemd" / "user"
 BURST_DIR = Path.home() / ".claude-burst"
 ACCOUNTS = ("main", "burst")
+ALL = "all"
+_OUTSIDE_SESSIONS = ("systemd-run", "--user", "--wait", "--collect", "--quiet", "--")
 REQUIRED_TOOLS = ("systemctl", "tmux", "curl")
 NETWORK_PROBE_URL = "https://api.anthropic.com"
 LAUNCHER = "%h/.dotfiles/bin/claude-foothold-launch"
@@ -142,10 +144,7 @@ def _reload_and_restart(units: list[tuple[Path, str]], logger: Logger, run, path
         _rewrite_if_stale(unit, account, logger, path_entries)
     # systemctl asks for each unit's restart in turn, and ending a foothold session kills a caller running in it
     # before it asks for the next. A transient unit outside every session issues them all; --wait keeps the result.
-    restart = (
-        "systemd-run", "--user", "--wait", "--collect", "--quiet", "--",
-        "systemctl", "--user", "restart", *(unit.name for unit, _ in units),
-    )
+    restart = (*_OUTSIDE_SESSIONS, "systemctl", "--user", "restart", *(unit.name for unit, _ in units))
     commands = (("systemctl", "--user", "daemon-reload"), restart)
     return all(_run_command(argv, logger, run) for argv in commands)
 
@@ -180,15 +179,79 @@ def restart_foothold(
     return _restart_units(logger, [account], unit_dir, run, path_entries)
 
 
-def restart_footholds(
-    logger: Logger, unit_dir: Path = UNIT_DIR, run=subprocess.run, *, path_entries: tuple[str, ...],
-) -> bool:
-    """Restarts every installed account unit together. Returns False when none is installed or the restart fails."""
-    installed = [account for account in ACCOUNTS if (unit_dir / unit_name(account)).is_file()]
-    if not installed:
+def _installed(logger: Logger, account: str, unit_dir: Path) -> list[str]:
+    wanted = ACCOUNTS if account == ALL else (account,)
+    installed = [name for name in wanted if (unit_dir / unit_name(name)).is_file()]
+    if not installed and account == ALL:
         logger.warn("No foothold is installed; run `dfctl apply` on a preset that enables one.")
+    elif not installed:
+        logger.warn(f"{unit_name(account)} is not installed; run `dfctl apply` first.")
+    return installed
+
+
+def restart_footholds(
+    logger: Logger, unit_dir: Path = UNIT_DIR, run=subprocess.run, *, path_entries: tuple[str, ...], account: str = ALL,
+) -> bool:
+    """Restarts the installed units `account` names (every one for `all`) together.
+
+    Returns False when none of them is installed or the restart fails.
+    """
+    installed = _installed(logger, account, unit_dir)
+    return bool(installed) and _restart_units(logger, installed, unit_dir, run, path_entries)
+
+
+def _start_units(logger: Logger, accounts: list[str], unit_dir: Path, run, path_entries: tuple[str, ...]) -> bool:
+    units = [(unit_dir / unit_name(account), account) for account in accounts]
+    names = [unit.name for unit, _ in units]
+    if logger.dry_run_notice(f"Would rewrite {', '.join(names)} if stale, then start them."):
+        return True
+    try:
+        for unit, account in units:
+            _rewrite_if_stale(unit, account, logger, path_entries)
+        commands = (("systemctl", "--user", "daemon-reload"), ("systemctl", "--user", "start", *names))
+        started = all(_run_command(argv, logger, run) for argv in commands)
+    except OSError as exc:
+        logger.warn(f"Could not start {', '.join(names)}: {exc}")
         return False
-    return _restart_units(logger, installed, unit_dir, run, path_entries)
+    if started:
+        logger.info(f"Started {', '.join(names)}.")
+    return started
+
+
+def start_footholds(
+    logger: Logger, unit_dir: Path = UNIT_DIR, run=subprocess.run, *, path_entries: tuple[str, ...], account: str = ALL,
+) -> bool:
+    """Starts the installed units `account` names (every one for `all`); a running unit keeps its session.
+
+    Returns False when none of them is installed or the start fails.
+    """
+    installed = _installed(logger, account, unit_dir)
+    return bool(installed) and _start_units(logger, installed, unit_dir, run, path_entries)
+
+
+def _stop_units(logger: Logger, accounts: list[str], run) -> bool:
+    names = ", ".join(unit_name(account) for account in accounts)
+    if logger.dry_run_notice(f"Would stop {names}; they stay enabled for the next boot."):
+        return True
+    # Stopping a unit ends its session, and with it a caller running inside; a transient unit outlives that.
+    stop = (*_OUTSIDE_SESSIONS, "systemctl", "--user", "stop", *(unit_name(account) for account in accounts))
+    try:
+        stopped = _run_command(stop, logger, run)
+    except OSError as exc:
+        logger.warn(f"Could not stop {names}: {exc}")
+        return False
+    if stopped:
+        logger.info(f"Stopped {names}; `dfctl foothold start` or the next boot starts them again.")
+    return stopped
+
+
+def stop_footholds(logger: Logger, unit_dir: Path = UNIT_DIR, run=subprocess.run, *, account: str = ALL) -> bool:
+    """Stops the installed units `account` names (every one for `all`), ending their sessions; they stay enabled.
+
+    Returns False when none of them is installed or the stop fails.
+    """
+    installed = _installed(logger, account, unit_dir)
+    return bool(installed) and _stop_units(logger, installed, run)
 
 
 def install_foothold(
