@@ -8,17 +8,26 @@ secrets="$HOME/.config/dotfiles/secrets.env"
 case $0 in */*) bin_dir=${0%/*} ;; *) bin_dir=. ;; esac
 
 # Unit entry point: claude-foothold-launch --start <tmux-session> <start-dir> <remote-control-name> [burst]
-# Starts the detached session running this script in the pane; a session that already exists is left alone.
+# Starts the detached session running this script in the pane, unless it already exists, tells systemd the unit
+# is ready, then waits for the session to end, so the unit is active exactly while its session is.
 # Runs under systemd, so the secrets warnings reach the journal; they never block the start.
 if [ "${1:-}" = --start ]; then
     [ $# -ge 4 ] && [ $# -le 5 ] || { echo "usage: $0 --start <session> <dir> <name> [burst]" >&2; exit 2; }
     command -v tmux >/dev/null || { echo "claude-foothold-launch: tmux not found" >&2; exit 127; }
     session=$2 dir=$3
     shift 3
-    tmux has-session -t "=$session" 2>/dev/null && exit 0
-    [ -r "$secrets" ] || echo "claude-foothold-launch: secrets.env not found or unreadable" >&2
-    "$bin_dir/claude-env-load" --check
-    exec tmux new-session -d -s "$session" -c "$dir" "$0" "$@"
+    if ! tmux has-session -t "=$session" 2>/dev/null; then
+        [ -r "$secrets" ] || echo "claude-foothold-launch: secrets.env not found or unreadable" >&2
+        "$bin_dir/claude-env-load" --check
+        tmux new-session -d -s "$session" -c "$dir" "$0" "$@"
+    fi
+    systemd-notify --ready
+    # A has-session that fails for another reason, such as a busy server, also ends the wait, and the unit's
+    # ExecStop then ends the session.
+    while tmux has-session -t "=$session" 2>/dev/null; do
+        sleep 10
+    done
+    exit 0
 fi
 
 if [ "${2:-}" = burst ]; then

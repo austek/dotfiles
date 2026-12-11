@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from dotfiles_setup import path_dirs
@@ -49,8 +50,9 @@ def _launch_command(account: str) -> str:
 def _service_section(account: str, path_entries: tuple[str, ...]) -> tuple[str, ...]:
     return (
         "[Service]",
-        "Type=oneshot",
-        "RemainAfterExit=yes",
+        "Type=notify",
+        # systemd-notify runs as a child of the launcher, not as the main process.
+        "NotifyAccess=all",
         "KillMode=process",
         "TimeoutStartSec=300",
         "Restart=on-failure",
@@ -59,8 +61,8 @@ def _service_section(account: str, path_entries: tuple[str, ...]) -> tuple[str, 
         # The link gains carrier before DNS and routes work; Remote Control fails session creation if it starts earlier.
         f"ExecStartPre=/usr/bin/env curl -s --retry 30 --retry-delay 2 --retry-all-errors --max-time 5 -o /dev/null {NETWORK_PROBE_URL}",
         f"ExecStart={_launch_command(account)}",
-        # Runs only on stop or restart, never on a plain start. Under systemd, not in the pane, so a restart issued
-        # from inside the session still completes.
+        # Runs on stop, on restart and when the launcher exits, never on a plain start. Under systemd, not in the
+        # pane, so a restart issued from inside the session still completes.
         f"ExecStop=-/usr/bin/env tmux kill-session -t ={session_name(account)}",
     )
 
@@ -77,12 +79,9 @@ def render_unit(account: str, path_entries: tuple[str, ...]) -> str:
     return "\n\n".join("\n".join(section) for section in sections) + "\n"
 
 
-def _commands(unit: str) -> tuple[tuple[str, ...], ...]:
-    return (
-        ("loginctl", "enable-linger"),
-        ("systemctl", "--user", "daemon-reload"),
-        ("systemctl", "--user", "enable", "--now", unit),
-    )
+def _has_session(account: str, run) -> bool:
+    argv = ("tmux", "has-session", "-t", f"={session_name(account)}")
+    return run(argv, capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
 
 
 def _write_unit(unit: Path, rendered: str) -> None:
@@ -96,6 +95,15 @@ def _run_command(argv: tuple[str, ...], logger: Logger, run) -> bool:
     if result.returncode != 0:
         logger.warn(f"`{' '.join(argv)}` failed: {result.stderr.strip() or result.stdout.strip()}")
     return result.returncode == 0
+
+
+def _stop_sessionless(accounts: list[str], logger: Logger, run) -> bool:
+    """Stops the units whose tmux session is gone, so a following start runs them instead of doing nothing.
+
+    A unit written before it was Type=notify stays active after its session ends.
+    """
+    sessionless = tuple(unit_name(account) for account in accounts if not _has_session(account, run))
+    return not sessionless or _run_command(("systemctl", "--user", "stop", *sessionless), logger, run)
 
 
 def _missing_tools() -> tuple[str, ...]:
@@ -139,30 +147,49 @@ def _network_up(logger: Logger, run) -> bool:
     return _run_command(probe, logger, run)
 
 
-def _reload_and_restart(units: list[tuple[Path, str]], logger: Logger, run, path_entries: tuple[str, ...]) -> bool:
-    for unit, account in units:
-        _rewrite_if_stale(unit, account, logger, path_entries)
-    # systemctl asks for each unit's restart in turn, and ending a foothold session kills a caller running in it
-    # before it asks for the next. A transient unit outside every session issues them all; --wait keeps the result.
-    restart = (*_OUTSIDE_SESSIONS, "systemctl", "--user", "restart", *(unit.name for unit, _ in units))
-    commands = (("systemctl", "--user", "daemon-reload"), restart)
-    return all(_run_command(argv, logger, run) for argv in commands)
+def _names(accounts: list[str]) -> str:
+    return ", ".join(unit_name(account) for account in accounts)
+
+
+def _attach_hint(accounts: list[str]) -> str:
+    return " or ".join(f"`tmux attach -t {session_name(account)}`" for account in accounts)
+
+
+def _reload(accounts: list[str], unit_dir: Path, logger: Logger, run, path_entries: tuple[str, ...]) -> bool:
+    for account in accounts:
+        _rewrite_if_stale(unit_dir / unit_name(account), account, logger, path_entries)
+    return _run_command(("systemctl", "--user", "daemon-reload"), logger, run)
+
+
+def _systemctl_outside_sessions(verb: str, accounts: list[str], logger: Logger, run) -> bool:
+    # systemctl acts on each unit in turn, and ending a foothold session kills a caller running in it before it
+    # reaches the next. A transient unit outside every session issues them all; --wait keeps the result.
+    argv = (*_OUTSIDE_SESSIONS, "systemctl", "--user", verb, *(unit_name(account) for account in accounts))
+    return _run_command(argv, logger, run)
+
+
+def _perform(logger: Logger, verb: str, accounts: list[str], steps: tuple[Callable[[], bool], ...], done: str) -> bool:
+    """Runs `steps` in order until one fails, then prints `done` when every one succeeded."""
+    try:
+        succeeded = all(step() for step in steps)
+    except OSError as exc:
+        logger.warn(f"Could not {verb} {_names(accounts)}: {exc}")
+        return False
+    if succeeded:
+        logger.say(done)
+    return succeeded
 
 
 def _restart_units(logger: Logger, accounts: list[str], unit_dir: Path, run, path_entries: tuple[str, ...]) -> bool:
-    units = [(unit_dir / unit_name(account), account) for account in accounts]
-    names = ", ".join(unit.name for unit, _ in units)
+    names = _names(accounts)
     if logger.dry_run_notice(f"Would rewrite {names} if stale, then restart them."):
         return True
-    try:
-        restarted = _network_up(logger, run) and _reload_and_restart(units, logger, run, path_entries)
-    except OSError as exc:
-        logger.warn(f"Could not restart {names}: {exc}")
-        return False
-    if restarted:
-        sessions = " or ".join(f"`tmux attach -t {session_name(account)}`" for account in accounts)
-        logger.info(f"Restarted {names}; attach with {sessions}.")
-    return restarted
+    steps = (
+        lambda: _network_up(logger, run),
+        lambda: _reload(accounts, unit_dir, logger, run, path_entries),
+        lambda: _systemctl_outside_sessions("restart", accounts, logger, run),
+    )
+    return _perform(logger, "restart", accounts, steps, f"Restarted {names}; attach with {_attach_hint(accounts)}.")
 
 
 def restart_foothold(
@@ -201,21 +228,15 @@ def restart_footholds(
 
 
 def _start_units(logger: Logger, accounts: list[str], unit_dir: Path, run, path_entries: tuple[str, ...]) -> bool:
-    units = [(unit_dir / unit_name(account), account) for account in accounts]
-    names = [unit.name for unit, _ in units]
-    if logger.dry_run_notice(f"Would rewrite {', '.join(names)} if stale, then start them."):
+    names = _names(accounts)
+    if logger.dry_run_notice(f"Would rewrite {names} if stale, then start them."):
         return True
-    try:
-        for unit, account in units:
-            _rewrite_if_stale(unit, account, logger, path_entries)
-        commands = (("systemctl", "--user", "daemon-reload"), ("systemctl", "--user", "start", *names))
-        started = all(_run_command(argv, logger, run) for argv in commands)
-    except OSError as exc:
-        logger.warn(f"Could not start {', '.join(names)}: {exc}")
-        return False
-    if started:
-        logger.info(f"Started {', '.join(names)}.")
-    return started
+    steps = (
+        lambda: _reload(accounts, unit_dir, logger, run, path_entries),
+        lambda: _stop_sessionless(accounts, logger, run),
+        lambda: _systemctl_outside_sessions("start", accounts, logger, run),
+    )
+    return _perform(logger, "start", accounts, steps, f"Started {names}; attach with {_attach_hint(accounts)}.")
 
 
 def start_footholds(
@@ -230,19 +251,12 @@ def start_footholds(
 
 
 def _stop_units(logger: Logger, accounts: list[str], run) -> bool:
-    names = ", ".join(unit_name(account) for account in accounts)
+    names = _names(accounts)
     if logger.dry_run_notice(f"Would stop {names}; they stay enabled for the next boot."):
         return True
-    # Stopping a unit ends its session, and with it a caller running inside; a transient unit outlives that.
-    stop = (*_OUTSIDE_SESSIONS, "systemctl", "--user", "stop", *(unit_name(account) for account in accounts))
-    try:
-        stopped = _run_command(stop, logger, run)
-    except OSError as exc:
-        logger.warn(f"Could not stop {names}: {exc}")
-        return False
-    if stopped:
-        logger.info(f"Stopped {names}; `dfctl foothold start` or the next boot starts them again.")
-    return stopped
+    steps = (lambda: _systemctl_outside_sessions("stop", accounts, logger, run),)
+    done = f"Stopped {names}; `dfctl foothold start` or the next boot starts them again."
+    return _perform(logger, "stop", accounts, steps, done)
 
 
 def stop_footholds(logger: Logger, unit_dir: Path = UNIT_DIR, run=subprocess.run, *, account: str = ALL) -> bool:
@@ -273,7 +287,12 @@ def install_foothold(
         return False
     try:
         _write_unit(unit, render_unit(account, path_entries))
-        results = [_run_command(argv, logger, run) for argv in _commands(unit.name)]
+        results = [
+            _run_command(("loginctl", "enable-linger"), logger, run),
+            _run_command(("systemctl", "--user", "daemon-reload"), logger, run),
+            _stop_sessionless([account], logger, run),
+            _run_command(("systemctl", "--user", "enable", "--now", unit.name), logger, run),
+        ]
     except OSError as exc:
         logger.warn(f"Could not set up {unit.name}: {exc}")
         return False

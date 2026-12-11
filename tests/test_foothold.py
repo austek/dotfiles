@@ -110,6 +110,14 @@ def test_rendered_unit_resolves_curl_through_path():
     assert "ExecStartPre=/usr/bin/env curl " in foothold.render_unit("main", PATH_ENTRIES)
 
 
+@pytest.mark.parametrize("account", foothold.ACCOUNTS)
+def test_rendered_unit_is_started_once_the_launcher_reports_its_session_and_active_while_it_runs(account):
+    service = foothold.render_unit(account, PATH_ENTRIES).splitlines()
+    assert "Type=notify" in service
+    assert "NotifyAccess=all" in service
+    assert not any(line.startswith(("RemainAfterExit=", "Type=oneshot")) for line in service)
+
+
 def test_rendered_unit_retries_after_a_failed_connectivity_probe():
     unit = foothold.render_unit("main", PATH_ENTRIES)
     assert "Restart=on-failure" in unit
@@ -149,6 +157,7 @@ def _restart(tmp_path, account="main", dry_run=False, run=None):
 
 
 PROBE = ("curl", "-s", "--max-time", "5", "-o", "/dev/null", foothold.NETWORK_PROBE_URL)
+HAS_SESSION = {account: ("tmux", "has-session", "-t", f"={foothold.session_name(account)}") for account in foothold.ACCOUNTS}
 RELOAD = ("systemctl", "--user", "daemon-reload")
 RESTART = ("systemd-run", "--user", "--wait", "--collect", "--quiet", "--", "systemctl", "--user", "restart", "claude-foothold.service")
 
@@ -368,17 +377,29 @@ def test_launcher_runs_the_burst_account_with_its_config_dir(tmp_path):
     assert burst.is_dir()
 
 
-def _run_start(tmp_path, args, session_exists, new_session_rc=0, with_tmux=True, secrets=None, secrets_mode=0o600):
+def _fake_tool(fake_bin, name, body):
+    tool = fake_bin / name
+    tool.write_text(f"#!/bin/sh\n{body}")
+    tool.chmod(0o755)
+
+
+def _run_start(tmp_path, args, session_checks, new_session_rc=0, with_tmux=True, secrets=None, secrets_mode=0o600):
+    """`session_checks` lists has-session's answers in call order (True: the session exists); later calls answer no."""
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
+    answers = tmp_path / "has-session-answers"
+    answers.write_text("".join("0\n" if exists else "1\n" for exists in session_checks))
     if with_tmux:
-        tmux = fake_bin / "tmux"
-        tmux.write_text(
-            '#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done >> "$TMUX_LOG"; printf -- "--\\n" >> "$TMUX_LOG"\n'
-            f'[ "$1" != has-session ] || exit {0 if session_exists else 1}\n'
-            f'[ "$1" != new-session ] || exit {new_session_rc}\n'
+        _fake_tool(
+            fake_bin, "tmux",
+            'for a in "$@"; do printf "%s\\n" "$a"; done >> "$TMUX_LOG"; printf -- "--\\n" >> "$TMUX_LOG"\n'
+            'if [ "$1" = has-session ]; then\n'
+            f'    code=$(head -n 1 "{answers}"); sed -i 1d "{answers}"; exit "${{code:-1}}"\n'
+            'fi\n'
+            f'[ "$1" != new-session ] || exit {new_session_rc}\n',
         )
-        tmux.chmod(0o755)
+        _fake_tool(fake_bin, "sleep", 'printf "%s\\n" "$1" >> "$SLEEP_LOG"\n')
+        _fake_tool(fake_bin, "systemd-notify", 'printf "systemd-notify\\n%s\\n--\\n" "$*" >> "$TMUX_LOG"\n')
     if secrets is not None:
         (tmp_path / ".config/dotfiles").mkdir(parents=True)
         secrets_file = tmp_path / ".config/dotfiles/secrets.env"
@@ -389,72 +410,91 @@ def _run_start(tmp_path, args, session_exists, new_session_rc=0, with_tmux=True,
     result = subprocess.run(
         [str(launcher), "--start", *args],
         env={"HOME": str(tmp_path), "PATH": str(fake_bin) if not with_tmux else f"{fake_bin}:/usr/bin:/bin",
-             "TMUX_LOG": str(log)},
-        capture_output=True, text=True, check=False,
+             "TMUX_LOG": str(log), "SLEEP_LOG": str(tmp_path / "sleep.log")},
+        capture_output=True, text=True, check=False, timeout=10,
     )
     calls = [c.split("\n") for c in log.read_text().split("--\n") if c] if log.exists() else []
     return result, calls
 
 
+def _commands_run(calls):
+    return [c[0] for c in calls]
+
+
 def test_start_creates_a_detached_session_in_the_directory_running_the_launcher(tmp_path):
-    result, calls = _run_start(tmp_path, ["sess", "/work dir", "host", "burst"], session_exists=False)
+    result, calls = _run_start(tmp_path, ["sess", "/work dir", "host", "burst"], session_checks=[False])
     launcher = str(Path(__file__).parent.parent / "bin" / "claude-foothold-launch")
     assert result.returncode == 0
     assert calls[1][:-1] == ["new-session", "-d", "-s", "sess", "-c", "/work dir", launcher, "host", "burst"]
 
 
-def test_start_is_a_no_op_success_while_the_session_exists(tmp_path):
-    result, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_exists=True)
+def test_start_keeps_running_until_its_session_ends(tmp_path):
+    result, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[False, True, True])
     assert result.returncode == 0
-    assert [c[0] for c in calls] == ["has-session"]
-    assert calls[0][:3] == ["has-session", "-t", "=sess"]
+    assert _commands_run(calls) == [
+        "has-session", "new-session", "systemd-notify", "has-session", "has-session", "has-session",
+    ]
+    assert all(c[:3] == ["has-session", "-t", "=sess"] for c in calls if c[0] == "has-session")
+    assert len((tmp_path / "sleep.log").read_text().split()) == 2
+
+
+def test_start_reports_ready_to_systemd_once_its_session_exists(tmp_path):
+    _, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[False])
+    assert ["systemd-notify", "--ready", ""] in calls
+
+
+def test_start_waits_on_an_existing_session_without_creating_another(tmp_path):
+    result, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[True, True])
+    assert result.returncode == 0
+    assert _commands_run(calls) == ["has-session", "systemd-notify", "has-session", "has-session"]
 
 
 def test_start_rejects_a_wrong_argument_count(tmp_path):
-    result, calls = _run_start(tmp_path, ["sess"], session_exists=False)
+    result, calls = _run_start(tmp_path, ["sess"], session_checks=[])
     assert result.returncode == 2
     assert calls == []
 
 
 def test_start_fails_clearly_when_tmux_is_absent(tmp_path):
-    result, _ = _run_start(tmp_path, ["sess", "/w", "host"], session_exists=False, with_tmux=False)
+    result, _ = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[], with_tmux=False)
     assert result.returncode == 127
     assert "tmux not found" in result.stderr
 
 
 def test_start_propagates_a_failing_new_session(tmp_path):
-    result, _ = _run_start(tmp_path, ["sess", "/w", "host"], session_exists=False, new_session_rc=1)
+    result, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[], new_session_rc=1)
     assert result.returncode == 1
+    assert _commands_run(calls) == ["has-session", "new-session"]
 
 
 def test_start_treats_a_failing_has_session_as_no_session(tmp_path):
-    result, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_exists=False)
+    result, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[])
     assert result.returncode == 0
-    assert [c[0] for c in calls] == ["has-session", "new-session"]
+    assert _commands_run(calls) == ["has-session", "new-session", "systemd-notify", "has-session"]
 
 
 def test_start_warns_to_stderr_about_a_missing_secrets_file_and_still_starts(tmp_path):
-    result, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_exists=False)
+    result, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[])
     assert "secrets.env not found or unreadable" in result.stderr
-    assert calls[-1][0] == "new-session"
+    assert "new-session" in _commands_run(calls)
 
 
 def test_start_warns_to_stderr_about_unsafe_secrets_and_still_starts(tmp_path):
-    result, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_exists=False, secrets="A=b\n", secrets_mode=0o644)
+    result, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[], secrets="A=b\n", secrets_mode=0o644)
     assert "claude-env-load: secrets.env skipped: group/other can access it (mode 644)" in result.stderr
     assert result.returncode == 0
-    assert calls[-1][0] == "new-session"
+    assert "new-session" in _commands_run(calls)
 
 
 def test_start_is_silent_about_a_safe_secrets_file(tmp_path):
-    result, _ = _run_start(tmp_path, ["sess", "/w", "host"], session_exists=False, secrets="A=b\n")
+    result, _ = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[], secrets="A=b\n")
     assert result.stderr == ""
 
 
-def test_start_is_a_no_op_while_an_old_style_session_exists(tmp_path):
-    result, calls = _run_start(tmp_path, ["claude-foothold", "/w", "host"], session_exists=True)
+def test_start_waits_on_an_old_style_session_without_creating_another(tmp_path):
+    result, calls = _run_start(tmp_path, ["claude-foothold", "/w", "host"], session_checks=[True])
     assert result.returncode == 0
-    assert [c[0] for c in calls] == ["has-session"]
+    assert _commands_run(calls) == ["has-session", "systemd-notify", "has-session"]
 
 
 OLD_UNIT = (
@@ -504,6 +544,17 @@ def test_install_writes_the_unit_enables_linger_and_starts_it(tmp_path):
     assert calls == [
         ("loginctl", "enable-linger"),
         ("systemctl", "--user", "daemon-reload"),
+        HAS_SESSION["main"],
+        ("systemctl", "--user", "enable", "--now", "claude-foothold.service"),
+    ]
+
+
+def test_install_stops_a_unit_left_active_without_its_session_before_starting_it(tmp_path):
+    run, calls = _recording_run(returncode=1, fail_on="tmux")
+    assert _install(tmp_path, run=run) is True
+    assert calls[-3:] == [
+        HAS_SESSION["main"],
+        ("systemctl", "--user", "stop", "claude-foothold.service"),
         ("systemctl", "--user", "enable", "--now", "claude-foothold.service"),
     ]
 
@@ -671,7 +722,7 @@ def _act(action, tmp_path, account="all", dry_run=False, run=None, **kwargs):
 
 
 STOP = ("systemd-run", "--user", "--wait", "--collect", "--quiet", "--", "systemctl", "--user", "stop")
-START = ("systemctl", "--user", "start")
+START = ("systemd-run", "--user", "--wait", "--collect", "--quiet", "--", "systemctl", "--user", "start")
 
 
 def test_restart_footholds_restarts_only_the_named_account(tmp_path):
@@ -688,14 +739,35 @@ def test_start_footholds_rewrites_a_stale_unit_then_starts_every_installed_one(t
     run, calls = _recording_run()
     assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is True
     assert stale.read_text() == foothold.render_unit("main", PATH_ENTRIES)
-    assert calls == [RELOAD, (*START, "claude-foothold.service", "claude-foothold-burst.service")]
+    assert calls == [
+        RELOAD, HAS_SESSION["main"], HAS_SESSION["burst"],
+        (*START, "claude-foothold.service", "claude-foothold-burst.service"),
+    ]
 
 
 def test_start_footholds_skips_an_account_that_is_not_installed(tmp_path):
     _installed_unit(tmp_path, "main")
     run, calls = _recording_run()
     assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is True
-    assert calls == [RELOAD, (*START, "claude-foothold.service")]
+    assert calls == [RELOAD, HAS_SESSION["main"], (*START, "claude-foothold.service")]
+
+
+def test_start_footholds_stops_a_unit_left_active_without_its_session_so_the_start_runs_it(tmp_path):
+    _installed_unit(tmp_path, "main")
+    _installed_unit(tmp_path, "burst")
+
+    def run(argv, **_):
+        calls.append(tuple(argv))
+        sessionless = tuple(argv) == HAS_SESSION["main"]
+        return subprocess.CompletedProcess(argv, 1 if sessionless else 0, stdout="", stderr="")
+
+    calls = []
+    assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is True
+    assert calls == [
+        RELOAD, HAS_SESSION["main"], HAS_SESSION["burst"],
+        ("systemctl", "--user", "stop", "claude-foothold.service"),
+        (*START, "claude-foothold.service", "claude-foothold-burst.service"),
+    ]
 
 
 def test_start_footholds_fails_when_systemctl_fails(tmp_path):
@@ -740,6 +812,34 @@ def test_a_named_account_that_is_not_installed_fails_without_running_anything(tm
     assert _act(action, tmp_path, "burst", run=run, **extra) is False
     assert calls == []
     assert "claude-foothold-burst.service is not installed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("action", "result"), [
+    (foothold.start_footholds, "Started claude-foothold.service; attach with `tmux attach -t claude-foothold`."),
+    (foothold.stop_footholds, "Stopped claude-foothold.service;"),
+    (foothold.restart_footholds, "Restarted claude-foothold.service; attach with `tmux attach -t claude-foothold`."),
+])
+def test_each_action_prints_its_result_without_verbose(tmp_path, capsys, action, result):
+    _installed_unit(tmp_path, "main")
+    extra = {} if action is foothold.stop_footholds else {"path_entries": PATH_ENTRIES}
+    assert _act(action, tmp_path, "main", **extra) is True
+    assert result in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("action", "verb"), [
+    (foothold.start_footholds, "start"), (foothold.stop_footholds, "stop"), (foothold.restart_footholds, "restart"),
+])
+def test_each_action_warns_and_prints_no_result_when_a_command_cannot_launch(tmp_path, capsys, action, verb):
+    _installed_unit(tmp_path, "main")
+
+    def run(argv, **_):
+        raise PermissionError("denied")
+
+    extra = {} if action is foothold.stop_footholds else {"path_entries": PATH_ENTRIES}
+    assert _act(action, tmp_path, "main", run=run, **extra) is False
+    out = capsys.readouterr().out
+    assert f"Could not {verb} claude-foothold.service: denied" in out
+    assert "claude-foothold.service;" not in out
 
 
 @pytest.mark.parametrize("action", [foothold.start_footholds, foothold.stop_footholds])
