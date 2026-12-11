@@ -92,14 +92,45 @@ def render_unit(account: str, path_entries: tuple[str, ...]) -> str:
 
 
 def _has_session(account: str, run) -> bool:
-    argv = (*_own_tmux(account), "has-session", "-t", f"={session_name(account)}")
+    """Reports whether the account's session exists on the tmux server its unit uses."""
+    argv = (*_OUTSIDE_SESSIONS, *_own_tmux(account), "has-session", "-t", f"={session_name(account)}")
     return run(argv, capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
 
 
 def _end_session_on_default_server(session: str, run) -> None:
-    """Ends the named session on the default tmux server. Drops `TMUX` so a caller inside tmux still reaches that server."""
-    env = {name: value for name, value in os.environ.items() if name != "TMUX"}
-    run(("tmux", "kill-session", "-t", f"={session}"), capture_output=True, stdin=subprocess.DEVNULL, env=env)
+    """Ends the named session on the default tmux server that the service manager's environment names."""
+    run((*_OUTSIDE_SESSIONS, "tmux", "kill-session", "-t", f"={session}"), capture_output=True, stdin=subprocess.DEVNULL)
+
+
+def _session_gone(account: str, run) -> bool:
+    """Reports the account's session missing only when three checks in a row miss it, as the launcher does."""
+    return not any(_has_session(account, run) for _ in range(3))
+
+
+def _callers_default_server_session(run) -> str:
+    """Names the default-server tmux session this process runs in, or returns an empty string outside one."""
+    socket, pane = os.environ.get("TMUX", "").split(",")[0], os.environ.get("TMUX_PANE", "")
+    if Path(socket).name != "default" or not pane:
+        return ""
+    argv = ("tmux", "display-message", "-p", "-t", pane, "#{session_name}")
+    result = run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def _end_old_sessions(accounts: list[str], logger: Logger, run) -> bool:
+    """Ends each account's session left on the default tmux server by a unit written before footholds had their own.
+
+    Leaves the session this process runs in, which ending would kill mid-run, and says how to end it afterwards.
+    Always returns True: a missing old session is the usual case, so a failed kill is not an error.
+    """
+    current = _callers_default_server_session(run)
+    for session in (session_name(account) for account in accounts):
+        if session == current:
+            logger.say(f"Leaving the old {session} session, which runs this command; end it afterwards with "
+                       f"`tmux kill-session -t {session}`.")
+        else:
+            _end_session_on_default_server(session, run)
+    return True
 
 
 def _write_unit(unit: Path, rendered: str) -> None:
@@ -120,11 +151,10 @@ def _stop_sessionless(accounts: list[str], logger: Logger, run) -> bool:
 
     A unit written before it was Type=notify stays active after its session ends.
     """
-    sessionless = tuple(account for account in accounts if not _has_session(account, run))
+    sessionless = [account for account in accounts if _session_gone(account, run)]
     for account in sessionless:
         logger.say(f"Stopping {unit_name(account)}: its tmux session {session_name(account)} is gone.")
-    units = tuple(unit_name(account) for account in sessionless)
-    return not units or _run_command(("systemctl", "--user", "stop", *units), logger, run)
+    return not sessionless or _systemctl_outside_sessions("stop", sessionless, logger, run)
 
 
 def _missing_tools() -> tuple[str, ...]:
@@ -222,6 +252,7 @@ def _restart_units(logger: Logger, accounts: list[str], unit_dir: Path, run, pat
         lambda: _network_up(logger, run),
         lambda: _reload(accounts, unit_dir, logger, run, path_entries),
         lambda: _systemctl_outside_sessions("restart", accounts, logger, run),
+        lambda: _end_old_sessions(accounts, logger, run),
     )
     return _perform(logger, "restart", accounts, steps, f"Restarted {names}; attach with {_attach_hint(accounts)}.")
 
@@ -325,7 +356,7 @@ def install_foothold(
             _run_command(("loginctl", "enable-linger"), logger, run),
             _run_command(("systemctl", "--user", "daemon-reload"), logger, run),
             _stop_sessionless([account], logger, run),
-            _enable_then_start(account, logger, run),
+            _enable_then_start(account, logger, run) and _end_old_sessions([account], logger, run),
         ]
     except OSError as exc:
         logger.warn(f"Could not set up {unit.name}: {exc}")

@@ -7,10 +7,6 @@ set -eu
 secrets="$HOME/.config/dotfiles/secrets.env"
 case $0 in */*) bin_dir=${0%/*} ;; *) bin_dir=. ;; esac
 
-end_session_left_on_default_server() {
-    tmux kill-session -t "=$1" 2>/dev/null || true
-}
-
 start_pane_session_unless_running() {
     session=$1 dir=$2
     shift 2
@@ -21,8 +17,10 @@ start_pane_session_unless_running() {
     fi
 }
 
-stay_active_until_has_session_fails() {
-    while tmux -L "$1" has-session -t "=$1" 2>/dev/null; do
+stay_active_until_three_session_checks_in_a_row_fail() {
+    misses=0
+    while [ "$misses" -lt 3 ]; do
+        if tmux -L "$1" has-session -t "=$1" 2>/dev/null; then misses=0; else misses=$((misses + 1)); fi
         sleep 10
     done
 }
@@ -33,10 +31,9 @@ if [ "${1:-}" = --start ]; then
     [ $# -ge 4 ] && [ $# -le 5 ] || { echo "usage: $0 --start <session> <dir> <name> [burst]" >&2; exit 2; }
     command -v tmux >/dev/null || { echo "claude-foothold-launch: tmux not found" >&2; exit 127; }
     shift
-    end_session_left_on_default_server "$1"
     start_pane_session_unless_running "$@"
     systemd-notify --ready
-    stay_active_until_has_session_fails "$1"
+    stay_active_until_three_session_checks_in_a_row_fail "$1"
     echo "claude-foothold-launch: session $1 ended" >&2
     exit 0
 fi
