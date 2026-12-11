@@ -21,6 +21,7 @@ _OUTSIDE_SESSIONS = ("systemd-run", "--user", "--wait", "--collect", "--quiet", 
 REQUIRED_TOOLS = ("systemctl", "tmux", "curl")
 NETWORK_PROBE_URL = "https://api.anthropic.com"
 LAUNCHER = "%h/.dotfiles/bin/claude-foothold-launch"
+_ACCEPT_READY_FROM_LAUNCHER_CHILD = "NotifyAccess=all"
 
 
 def session_name(account: str) -> str:
@@ -51,8 +52,7 @@ def _service_section(account: str, path_entries: tuple[str, ...]) -> tuple[str, 
     return (
         "[Service]",
         "Type=notify",
-        # systemd-notify runs as a child of the launcher, not as the main process.
-        "NotifyAccess=all",
+        _ACCEPT_READY_FROM_LAUNCHER_CHILD,
         "KillMode=process",
         "TimeoutStartSec=300",
         "Restart=on-failure",
@@ -61,10 +61,16 @@ def _service_section(account: str, path_entries: tuple[str, ...]) -> tuple[str, 
         # The link gains carrier before DNS and routes work; Remote Control fails session creation if it starts earlier.
         f"ExecStartPre=/usr/bin/env curl -s --retry 30 --retry-delay 2 --retry-all-errors --max-time 5 -o /dev/null {NETWORK_PROBE_URL}",
         f"ExecStart={_launch_command(account)}",
-        # Runs on stop, on restart and when the launcher exits, never on a plain start. Under systemd, not in the
-        # pane, so a restart issued from inside the session still completes.
-        f"ExecStop=-/usr/bin/env tmux kill-session -t ={session_name(account)}",
+        _end_session_from_systemd_on_stop(account),
     )
+
+
+def _end_session_from_systemd_on_stop(account: str) -> str:
+    """Ends the tmux session on stop, on restart and when the launcher exits, never on a plain start.
+
+    systemd runs it outside the pane, so a restart issued from inside the session still completes.
+    """
+    return f"ExecStop=-/usr/bin/env tmux kill-session -t ={session_name(account)}"
 
 
 def render_unit(account: str, path_entries: tuple[str, ...]) -> str:
@@ -162,8 +168,11 @@ def _reload(accounts: list[str], unit_dir: Path, logger: Logger, run, path_entri
 
 
 def _systemctl_outside_sessions(verb: str, accounts: list[str], logger: Logger, run) -> bool:
-    # systemctl acts on each unit in turn, and ending a foothold session kills a caller running in it before it
-    # reaches the next. A transient unit outside every session issues them all; --wait keeps the result.
+    """Runs `systemctl --user <verb>` on the accounts' units from a transient unit outside every foothold session.
+
+    systemctl acts on each unit in turn, and ending a foothold session kills a caller inside it before it reaches the
+    next unit. Returns the systemctl result, which `--wait` carries back.
+    """
     argv = (*_OUTSIDE_SESSIONS, "systemctl", "--user", verb, *(unit_name(account) for account in accounts))
     return _run_command(argv, logger, run)
 
