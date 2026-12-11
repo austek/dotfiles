@@ -250,16 +250,18 @@ def _sessionless_invocations(accounts: list[str], run) -> dict[str, str]:
     """
     seen = {}
     for account in accounts:
-        if _is_active(account, run):
-            invocation = _invocation(account, run)
-            if _session_gone(account, run):
-                seen[account] = invocation
+        invocation = _invocation(account, run) if _is_active(account, run) else ""
+        if invocation and _session_gone(account, run):
+            seen[account] = invocation
     return seen
 
 
 def _invocation(account: str, run) -> str:
-    argv = ("systemctl", "--user", "show", "-p", "InvocationID", "--value", unit_name(account))
-    return run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout.strip()
+    """Returns the invocation ID of an active unit; an unreadable ID or a unit still starting gives an empty string."""
+    argv = ("systemctl", "--user", "show", "-p", "ActiveState", "-p", "InvocationID", unit_name(account))
+    result = run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    props = dict(line.partition("=")[::2] for line in result.stdout.splitlines())
+    return props.get("InvocationID", "") if result.returncode == 0 and props.get("ActiveState") == "active" else ""
 
 
 def _is_active(account: str, run) -> bool:
@@ -323,7 +325,7 @@ def _end_own_session(account: str, run) -> bool:
 
 
 def retire_foothold(logger: Logger, account: str, unit_dir: Path = UNIT_DIR, run=subprocess.run) -> None:
-    """Disables an account's unit, ends its tmux session on its own server and on the default server, and removes its unit file.
+    """Disables an account's unit, ends its tmux session on its own server and on the default server, and removes its unit file once both sessions are confirmed gone.
 
     No-op without that unit.
     """
@@ -407,16 +409,35 @@ def _restart_then_end_old_sessions(accounts: list[str], logger: Logger, run) -> 
     """Ends each old session only once its restart succeeds, unless that restart ends this process's own session.
 
     The account whose session runs this process restarts last, since nothing after its restart runs. Its old session
-    ends just before, and the restart runs whatever that returns. A failed restart stops the rest; a failed old-session
-    end makes the result False without stopping it.
+    ends just before, and the restart runs whatever that returns. A failed restart stops the rest after ending the old
+    sessions of the units that came up; a failed old-session end makes the result False without stopping it.
     """
     host = _restarted_host(accounts, run)
     others = [account for account in accounts if session_name(account) != host]
     hosted = [account for account in accounts if session_name(account) == host]
     if others and not _systemctl_outside_sessions("restart", others, logger, run):
+        _end_old_sessions_of_live(others, logger, run)
         return False
     ended = _end_old_sessions(others, logger, run) if others else True
     return _end_old_then_restart(hosted, host, logger, run) and ended if hosted else ended
+
+
+def _has_session_unless_timed_out(account: str, run) -> bool:
+    """Reports whether the session exists; a probe that times out counts as not live, so other accounts still end theirs."""
+    try:
+        return _has_session(account, run)
+    except subprocess.TimeoutExpired:
+        return False
+
+
+def _end_old_sessions_of_live(accounts: list[str], logger: Logger, run) -> None:
+    """After a failed multi-unit systemctl call, ends the old session of each unit that is up with its own session.
+
+    A unit that did not come up keeps its old session, which may be the only one running.
+    """
+    live = [account for account in accounts if _is_active(account, run) and _has_session_unless_timed_out(account, run)]
+    if live:
+        _end_old_sessions(live, logger, run)
 
 
 def _end_old_then_restart(accounts: list[str], host: str, logger: Logger, run) -> bool:
@@ -474,11 +495,20 @@ def _start_units(logger: Logger, accounts: list[str], unit_dir: Path, run, path_
     steps = (
         lambda: _reload(accounts, unit_dir, logger, run, path_entries),
         lambda: _stop_sessionless(accounts, logger, run),
-        lambda: _systemctl_outside_sessions("start", accounts, logger, run),
-        lambda: _sessions_exist(accounts, logger, run),
-        lambda: _end_old_sessions(accounts, logger, run),
+        lambda: _start_then_end_old_sessions(accounts, logger, run),
     )
     return _perform(logger, "start", accounts, steps, f"Started {names}; attach with {_attach_hint(accounts)}.")
+
+
+def _start_then_end_old_sessions(accounts: list[str], logger: Logger, run) -> bool:
+    """Starts the units; once they started and their sessions exist, ends each old session.
+
+    After a failed start, only the units that came up with their own session lose theirs.
+    """
+    if _systemctl_outside_sessions("start", accounts, logger, run):
+        return _sessions_exist(accounts, logger, run) and _end_old_sessions(accounts, logger, run)
+    _end_old_sessions_of_live(accounts, logger, run)
+    return False
 
 
 def start_footholds(
