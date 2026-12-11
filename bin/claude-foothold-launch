@@ -32,6 +32,7 @@ if [ "${1:-}" = --start ]; then
     command -v tmux >/dev/null || { echo "claude-foothold-launch: tmux not found" >&2; exit 127; }
     shift
     start_pane_session_unless_running "$@"
+    tmux -L "$1" has-session -t "=$1" 2>/dev/null || { echo "claude-foothold-launch: session $1 ended before it was ready" >&2; exit 1; }
     systemd-notify --ready
     stay_active_until_three_session_checks_in_a_row_fail "$1"
     echo "claude-foothold-launch: session $1 ended" >&2

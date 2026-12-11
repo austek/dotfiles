@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from dotfiles_setup import path_dirs
@@ -98,8 +99,9 @@ def _has_session(account: str, run) -> bool:
 
 
 def _end_session_on_default_server(session: str, run) -> None:
-    """Ends the named session on the default tmux server that the service manager's environment names."""
-    run((*_OUTSIDE_SESSIONS, "tmux", "kill-session", "-t", f"={session}"), capture_output=True, stdin=subprocess.DEVNULL)
+    """Ends the named session on the tmux server whose socket is named `default`, whatever server TMUX names."""
+    argv = (*_OUTSIDE_SESSIONS, "tmux", "-L", "default", "kill-session", "-t", f"={session}")
+    run(argv, capture_output=True, stdin=subprocess.DEVNULL)
 
 
 def _session_gone(account: str, run) -> bool:
@@ -107,14 +109,24 @@ def _session_gone(account: str, run) -> bool:
     return not any(_has_session(account, run) for _ in range(3))
 
 
+def _callers_tmux_server() -> str:
+    """Names the tmux server this process runs on, or returns an empty string outside tmux."""
+    return Path(os.environ.get("TMUX", "").split(",")[0]).name
+
+
 def _callers_default_server_session(run) -> str:
     """Names the default-server tmux session this process runs in, or returns an empty string outside one."""
-    socket, pane = os.environ.get("TMUX", "").split(",")[0], os.environ.get("TMUX_PANE", "")
-    if Path(socket).name != "default" or not pane:
+    pane = os.environ.get("TMUX_PANE", "")
+    if _callers_tmux_server() != "default" or not pane:
         return ""
     argv = ("tmux", "display-message", "-p", "-t", pane, "#{session_name}")
     result = run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def _runs_this_command(session: str, run) -> bool:
+    """Reports whether this process runs in the named session, on that session's own tmux server or the default one."""
+    return _callers_tmux_server() == session or _callers_default_server_session(run) == session
 
 
 def _end_old_sessions(accounts: list[str], logger: Logger, run) -> bool:
@@ -161,8 +173,20 @@ def _missing_tools() -> tuple[str, ...]:
     return tuple(tool for tool in REQUIRED_TOOLS if shutil.which(tool) is None)
 
 
-def _retire_unit(logger: Logger, unit: Path, end_session: Callable[[], None], run) -> None:
-    if not unit.is_file() or logger.dry_run_notice(f"Would retire {unit.name} and its tmux session."):
+def _hosts_this_command(logger: Logger, unit: Path, session: str, run) -> bool:
+    """Reports whether `session` runs this process, and then warns how to retire `unit` later."""
+    if not _runs_this_command(session, run):
+        return False
+    logger.warn(f"Leaving {unit.name}: this command runs inside its session {session}. End that session, "
+                "then run `dfctl apply` again from outside it to retire the unit.")
+    return True
+
+
+def _retire_unit(logger: Logger, unit: Path, session: str, end_session: Callable[[], None], run) -> None:
+    """Leaves the unit whose session runs this process, since stopping it would kill this run before it finishes."""
+    if not unit.is_file() or _hosts_this_command(logger, unit, session, run):
+        return
+    if logger.dry_run_notice(f"Would retire {unit.name} and its tmux session."):
         return
     try:
         _run_command(("systemctl", "--user", "disable", "--now", unit.name), logger, run)
@@ -186,14 +210,14 @@ def retire_foothold(logger: Logger, account: str, unit_dir: Path = UNIT_DIR, run
         run((*_own_tmux(account), "kill-session", "-t", f"={session}"), capture_output=True, stdin=subprocess.DEVNULL)
         _end_session_on_default_server(session, run)
 
-    _retire_unit(logger, unit_dir / unit_name(account), end_session, run)
+    _retire_unit(logger, unit_dir / unit_name(account), session_name(account), end_session, run)
 
 
 def retire_legacy_footholds(logger: Logger, unit_dir: Path = UNIT_DIR, run=subprocess.run) -> None:
     """Retires every preset-named unit an older install wrote, whichever preset it was for."""
     for unit in _legacy_units(unit_dir):
         session = unit.name.removesuffix(".service")
-        _retire_unit(logger, unit, lambda session=session: _end_session_on_default_server(session, run), run)
+        _retire_unit(logger, unit, session, lambda session=session: _end_session_on_default_server(session, run), run)
 
 
 def _rewrite_if_stale(unit: Path, account: str, logger: Logger, path_entries: tuple[str, ...]) -> None:
@@ -251,10 +275,27 @@ def _restart_units(logger: Logger, accounts: list[str], unit_dir: Path, run, pat
     steps = (
         lambda: _network_up(logger, run),
         lambda: _reload(accounts, unit_dir, logger, run, path_entries),
-        lambda: _systemctl_outside_sessions("restart", accounts, logger, run),
-        lambda: _end_old_sessions(accounts, logger, run),
+        *_restart_then_end_old_sessions(accounts, logger, run),
     )
     return _perform(logger, "restart", accounts, steps, f"Restarted {names}; attach with {_attach_hint(accounts)}.")
+
+
+def _restart_then_end_old_sessions(accounts: list[str], logger: Logger, run) -> tuple[Callable[[], bool], ...]:
+    """Ends the old sessions only once the restart succeeds, unless the restart ends the session this process runs in.
+
+    Nothing after that restart runs, so the old sessions end first.
+    """
+    restart = partial(_systemctl_outside_sessions, "restart", accounts, logger, run)
+    end_old = partial(_end_old_sessions, accounts, logger, run)
+    host = next((session_name(a) for a in accounts if session_name(a) == _callers_tmux_server()), "")
+    if not host:
+        return restart, end_old
+
+    def say_then_end_old() -> bool:
+        logger.say(f"Restarting {_names(accounts)}: this command runs inside {host}, so the restart ends this session.")
+        return end_old()
+
+    return say_then_end_old, restart
 
 
 def restart_foothold(
@@ -352,25 +393,30 @@ def install_foothold(
         return False
     try:
         _write_unit(unit, render_unit(account, path_entries))
-        results = [
-            _run_command(("loginctl", "enable-linger"), logger, run),
-            _run_command(("systemctl", "--user", "daemon-reload"), logger, run),
-            _stop_sessionless([account], logger, run),
-            _enable_then_start(account, logger, run) and _end_old_sessions([account], logger, run),
-        ]
+        succeeded = _enable_linger_then_start(account, logger, run)
     except OSError as exc:
         logger.warn(f"Could not set up {unit.name}: {exc}")
         return False
-    if all(results):
+    if succeeded:
         logger.info(f"Installed {unit.name}; attach with {_attach_hint([account])}.")
-    return all(results)
+    return succeeded
 
 
-def _enable_then_start(account: str, logger: Logger, run) -> bool:
-    """Enables the unit, then starts it outside every foothold session. Skips the start when enabling fails."""
-    return _run_command(("systemctl", "--user", "enable", unit_name(account)), logger, run) and _systemctl_outside_sessions(
-        "start", [account], logger, run
+def _enable_linger_then_start(account: str, logger: Logger, run) -> bool:
+    """Enables lingering and starts the account's unit. Returns False when any step fails, lingering included.
+
+    Every step after lingering stops at the first failure. A failed linger does not stop them, so the unit still
+    starts, but it stops at logout.
+    """
+    linger = _run_command(("loginctl", "enable-linger"), logger, run)
+    steps = (
+        partial(_run_command, ("systemctl", "--user", "daemon-reload"), logger, run),
+        partial(_stop_sessionless, [account], logger, run),
+        partial(_run_command, ("systemctl", "--user", "enable", unit_name(account)), logger, run),
+        partial(_systemctl_outside_sessions, "start", [account], logger, run),
+        partial(_end_old_sessions, [account], logger, run),
     )
+    return all(step() for step in steps) and linger
 
 
 def sync_footholds(
