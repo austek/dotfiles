@@ -17,6 +17,8 @@ CORE_PACKAGES = (
     "curl", "gpg", "stow", "zsh", "wget", "sed", "build-essential", "unzip", "zip", "software-properties-common",
     "openssl",
 )
+SYSCTL_SOURCE = "system/etc/sysctl.d"
+SYSCTL_TARGET = Path("/etc/sysctl.d")
 GPASTE_ID = "GPaste@gnome-shell-extensions.gnome.org"
 SUDO_REFRESH_SECONDS = 60
 
@@ -137,7 +139,7 @@ def disable_snapd(ctx: SystemContext) -> bool:
         dry_run_all(ctx.t, removal)
         return True
     stowed = ctx.quiet(
-        "sudo", "stow", f"--dir={ctx.dotfiles_dir}", "--restow", "--target=/", "--verbose=1", "system",
+        "sudo", "stow", f"--dir={ctx.dotfiles_dir}", "--restow", "--target=/", "--verbose=1", "--ignore=sysctl\\.d", "system",
         cwd=ctx.dotfiles_dir,
     )
     if stowed:
@@ -146,6 +148,37 @@ def disable_snapd(ctx: SystemContext) -> bool:
         logger.info("Snapd is not installed. Skipping removal.")
         return True
     return _remove_snaps(ctx)
+
+
+def _sysctl_sources(ctx: SystemContext) -> list[Path]:
+    return sorted((ctx.dotfiles_dir / SYSCTL_SOURCE).glob("*.conf"))
+
+
+def sysctl_pending(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> list[str]:
+    """Names of the sysctl files that are not yet regular copies of the checkout's file in `target`."""
+    def current(source: Path) -> bool:
+        installed = target / source.name
+        return installed.is_file() and not installed.is_symlink() and installed.read_bytes() == source.read_bytes()
+
+    return [source.name for source in _sysctl_sources(ctx) if not current(source)]
+
+
+def install_sysctl(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> bool:
+    """Copies the sysctl files into `target`: `systemd-sysctl` did not apply a symlink into `/home` at boot."""
+    logger = ctx.t.logger
+    logger.step("Step 2c: Installing sysctl settings as regular files...")
+    pending = sysctl_pending(ctx, target)
+    if not pending:
+        logger.info("Sysctl settings are already installed.")
+        return True
+    if dry_run_all(ctx.t, f"Would install {', '.join(pending)} into {target} and reload the sysctl settings"):
+        return True
+    for name in pending:
+        destination = target / name
+        if not ctx.quiet("sudo", "install", "-m", "0644", str(ctx.dotfiles_dir / SYSCTL_SOURCE / name), str(destination)):
+            return False
+        ctx.track(f"FILE_CREATED:{destination}")
+    return ctx.quiet("sudo", "sysctl", "--system")
 
 
 def strip_snap_from_system_path(ctx: SystemContext, env_file: Path = Path("/etc/environment")) -> bool:

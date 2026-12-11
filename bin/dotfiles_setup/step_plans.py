@@ -40,7 +40,7 @@ UNKNOWN_ROWS = {
 }
 # Every step in install_flow.build_steps needs an entry here, or a plan-guided dry run drops it.
 STEP_ROWS = {
-    "install_core_deps": "apt", "disable_snapd": "snapd", "strip_snap_from_system_path": "snapd",
+    "install_core_deps": "apt", "disable_snapd": "snapd", "install_sysctl": "sysctl", "strip_snap_from_system_path": "snapd",
     "configure_apt_sources": APT_SOURCES, "enable_apt_components": "apt components", "install_tools": "user tools", "install_user_binaries": "user tools",
     "link_user_tools": "user links", "install_ghostty_terminfo": "terminfo", "install_system_tools": "system releases",
     "install_packages": "apt", "upgrade_packages": "apt", "report_upgradable": "apt", "install_flatpaks": "flatpak",

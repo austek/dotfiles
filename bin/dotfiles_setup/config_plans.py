@@ -56,8 +56,10 @@ def components_row(ctx: SystemContext, system: str) -> StepPlan:
 def system_rows(ctx: SystemContext, installed: set[str], system: str) -> tuple[StepPlan, ...]:
     docker = system_steps.docker_group_pending(ctx)
     shell = desktop_defaults.shell_change_pending()
+    sysctl = system_steps.sysctl_pending(ctx)
     return (
         _snapd_row(installed, system),
+        _sudo_row("sysctl", system, tuple(sysctl), system_check.SYSCTL_REASON if sysctl else None),
         _releases_row(ctx, system),
         _sudo_row("docker group", system, (system_check.DOCKER_REASON,) if docker else (), system_check.DOCKER_REASON if docker else None),
         _sudo_row("login shell", system, (system_check.SHELL_REASON,) if shell else (), system_check.SHELL_REASON if shell else None),
