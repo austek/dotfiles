@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from functools import partial
 from pathlib import Path
 
@@ -25,6 +25,7 @@ NETWORK_PROBE_URL = "https://api.anthropic.com"
 LAUNCHER = "%h/.dotfiles/bin/claude-foothold-launch"
 _NOTIFY_FROM_ANY_UNIT_PROCESS = "NotifyAccess=all"
 _CHECK_TIMEOUT_SECONDS = 5
+_KILL_OLD_SESSION = "tmux -L default kill-session -t"
 
 
 def session_name(account: str) -> str:
@@ -32,11 +33,12 @@ def session_name(account: str) -> str:
 
 
 def _own_tmux(account: str, runtime_dir: str | None = None) -> tuple[str, ...]:
-    """Each foothold runs its own tmux server, on a socket named after its session under `/run/user/<uid>`.
+    """Each foothold runs its own tmux server, on a socket named after its session in the user runtime directory.
 
-    The path is absolute, so `TMUX_TMPDIR` in a caller's environment cannot point the command at another server.
+    The directory is `XDG_RUNTIME_DIR`, else `/run/user/<uid>`, as in the launcher. The path is absolute, so
+    `TMUX_TMPDIR` in a caller's environment cannot point the command at another server.
     """
-    base = runtime_dir or f"/run/user/{os.getuid()}"
+    base = runtime_dir or os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
     return ("tmux", "-S", f"{base}/claude-foothold/{session_name(account)}")
 
 
@@ -78,11 +80,12 @@ def _service_section(account: str, path_entries: tuple[str, ...]) -> tuple[str, 
 
 
 def _end_session_from_systemd_on_stop(account: str) -> str:
-    """Ends the tmux session on stop, on restart and when the launcher exits, never on a plain start.
+    """Ends the tmux session after a stop, a restart, a launcher exit or a start that fails before readiness.
 
-    systemd runs it outside the pane, so a restart issued from inside the session still completes.
+    It never runs on a plain start. systemd runs it outside the pane, so a restart issued from inside the session
+    still completes.
     """
-    return f"ExecStop=-/usr/bin/env {' '.join(_own_tmux(account, '%t'))} kill-session -t ={session_name(account)}"
+    return f"ExecStopPost=-/usr/bin/env {' '.join(_own_tmux(account, '%t'))} kill-session -t ={session_name(account)}"
 
 
 def render_unit(account: str, path_entries: tuple[str, ...]) -> str:
@@ -106,19 +109,25 @@ def _has_session(account: str, run) -> bool:
 def _end_session_on_default_server(session: str, logger: Logger, run) -> bool:
     """Ends the named session on the tmux server whose socket is named `default`, whatever server TMUX names.
 
-    A failed kill is fine when the session is gone anyway. Returns False, with a warning, when it is still there.
+    A failed kill is fine when the session is gone anyway. Returns False, with a warning, when it may still be there.
     """
-    tmux = (*_OUTSIDE_SESSIONS, "tmux", "-L", "default")
     target = ("-t", f"={session}")
-    ended = run((*tmux, "kill-session", *target), capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
-    if ended or run((*tmux, "has-session", *target), capture_output=True, stdin=subprocess.DEVNULL).returncode != 0:
+    kill = (*_OUTSIDE_SESSIONS, "tmux", "-L", "default", "kill-session", *target)
+    if run(kill, capture_output=True, stdin=subprocess.DEVNULL).returncode == 0 or _old_session_gone(target, run):
         return True
-    logger.warn(f"The old {session} session is still running; end it with `tmux kill-session -t {session}`.")
+    logger.warn(f"The old {session} session may still be running; end it with `{_KILL_OLD_SESSION} {session}`.")
     return False
 
 
+def _old_session_gone(target: tuple[str, ...], run) -> bool:
+    """Returns True only on tmux exit status 1; a probe that cannot run or times out raises instead."""
+    probe = ("env", "-u", "TMUX_TMPDIR", "tmux", "-L", "default", "has-session", *target)
+    result = run(probe, capture_output=True, stdin=subprocess.DEVNULL, timeout=_CHECK_TIMEOUT_SECONDS)
+    return result.returncode == 1
+
+
 def _session_gone(account: str, run) -> bool:
-    """Reports the account's session missing only when three checks in a row miss it, as the launcher does."""
+    """Reports the session missing only when three back-to-back checks all miss it; a hung server raises."""
     return not any(_has_session(account, run) for _ in range(3))
 
 
@@ -134,7 +143,10 @@ def _callers_session(run) -> str:
     if not _callers_tmux_server() or not pane:
         return ""
     argv = ("tmux", "display-message", "-p", "-t", pane, "#{session_name}")
-    result = run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    try:
+        result = run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=_CHECK_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        return ""
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
@@ -150,7 +162,7 @@ def _end_old_session(session: str, hosts: bool, logger: Logger, run) -> bool:
     if not hosts:
         return _end_session_on_default_server(session, logger, run)
     logger.warn(f"Deferred ending the old {session} session, which may run this command; end it afterwards with "
-                f"`tmux kill-session -t {session}`.")
+                f"`{_KILL_OLD_SESSION} {session}`.")
     return False
 
 
@@ -184,10 +196,11 @@ def _run_command(argv: tuple[str, ...], logger: Logger, run) -> bool:
 def _stop_sessionless(accounts: list[str], logger: Logger, run) -> bool:
     """Stops the units whose tmux session is gone, so a following start runs them instead of doing nothing.
 
-    A unit written before it was Type=notify stays active after its session ends. A unit whose session may run this
-    process is deferred instead: nothing stops, the command returns False and the start never runs.
+    A unit written before it was Type=notify stays active after its session ends. A unit that is not active is
+    left alone, such as one still activating, since its session may not exist yet. A unit whose session may run this process is deferred instead:
+    nothing stops, the command returns False and the start never runs.
     """
-    sessionless = [account for account in accounts if _session_gone(account, run)]
+    sessionless = [account for account in accounts if _session_gone(account, run) and _is_active(account, run)]
     hosts = [account for account in sessionless if _may_run_this_command(session_name(account), run)]
     if hosts:
         session = session_name(hosts[0])
@@ -197,6 +210,11 @@ def _stop_sessionless(accounts: list[str], logger: Logger, run) -> bool:
     for account in sessionless:
         logger.say(f"Stopping {unit_name(account)}: its tmux session {session_name(account)} is gone.")
     return not sessionless or _systemctl_outside_sessions("stop", sessionless, logger, run)
+
+
+def _is_active(account: str, run) -> bool:
+    argv = ("systemctl", "--user", "is-active", "--quiet", unit_name(account))
+    return run(argv, capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
 
 
 def _sessions_exist(accounts: list[str], logger: Logger, run) -> bool:
@@ -296,7 +314,7 @@ def _systemctl_outside_sessions(verb: str, accounts: list[str], logger: Logger, 
     return _run_command(argv, logger, run)
 
 
-def _perform(logger: Logger, verb: str, accounts: list[str], steps: tuple[Callable[[], bool], ...], done: str) -> bool:
+def _perform(logger: Logger, verb: str, accounts: list[str], steps: Iterable[Callable[[], bool]], done: str) -> bool:
     """Runs `steps` in order until one fails, then prints `done` when every one succeeded."""
     try:
         succeeded = all(step() for step in steps)
@@ -312,12 +330,12 @@ def _restart_units(logger: Logger, accounts: list[str], unit_dir: Path, run, pat
     names = _names(accounts)
     if logger.dry_run_notice(f"Would rewrite {names} if stale, then restart them."):
         return True
-    steps = (
-        lambda: _network_up(logger, run),
-        lambda: _reload(accounts, unit_dir, logger, run, path_entries),
-        *_restart_then_end_old_sessions(accounts, logger, run),
-    )
-    return _perform(logger, "restart", accounts, steps, f"Restarted {names}; attach with {_attach_hint(accounts)}.")
+    def steps() -> Iterator[Callable[[], bool]]:
+        yield lambda: _network_up(logger, run)
+        yield lambda: _reload(accounts, unit_dir, logger, run, path_entries)
+        yield from _restart_then_end_old_sessions(accounts, logger, run)
+
+    return _perform(logger, "restart", accounts, steps(), f"Restarted {names}; attach with {_attach_hint(accounts)}.")
 
 
 def _restart_then_end_old_sessions(accounts: list[str], logger: Logger, run) -> tuple[Callable[[], bool], ...]:
@@ -390,6 +408,7 @@ def _start_units(logger: Logger, accounts: list[str], unit_dir: Path, run, path_
         lambda: _stop_sessionless(accounts, logger, run),
         lambda: _systemctl_outside_sessions("start", accounts, logger, run),
         lambda: _sessions_exist(accounts, logger, run),
+        lambda: _end_old_sessions(accounts, logger, run),
     )
     return _perform(logger, "start", accounts, steps, f"Started {names}; attach with {_attach_hint(accounts)}.")
 

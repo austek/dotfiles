@@ -20,7 +20,9 @@ start_pane_session_unless_running() {
 stay_active_until_three_session_checks_in_a_row_fail() {
     misses=0
     while [ "$misses" -lt 3 ]; do
-        if timeout 5 tmux -S "$socket" has-session -t "=$1" 2>/dev/null; then misses=0; else misses=$((misses + 1)); fi
+        status=0
+        timeout 5 tmux -S "$socket" has-session -t "=$1" 2>/dev/null || status=$?
+        case $status in 0) misses=0 ;; 124) ;; *) misses=$((misses + 1)) ;; esac
         sleep 10
     done
 }
