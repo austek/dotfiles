@@ -205,8 +205,8 @@ def _end_old_sessions(accounts: list[str], logger: Logger, run) -> bool:
     on_default = _callers_tmux_server() == "default"
     current = _callers_session(run) if on_default else None
     sessions = [session_name(account) for account in accounts]
-    results = [_end_old_session(s, on_default and current in (s, ""), logger, run) for s in sessions]
-    return all(results)
+    failed = [s for s in sessions if not _end_old_session(s, on_default and current in (s, ""), logger, run)]
+    return not failed
 
 
 def _write_unit(unit: Path, rendered: str) -> None:
