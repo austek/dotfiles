@@ -383,7 +383,19 @@ def _fake_tool(fake_bin, name, body):
     tool.chmod(0o755)
 
 
-def _run_start(tmp_path, args, session_checks, new_session_rc=0, with_tmux=True, secrets=None, secrets_mode=0o600):
+def _launcher_beside_a_failing_secrets_check(tmp_path):
+    launcher_dir = tmp_path / "launcher"
+    launcher_dir.mkdir()
+    launcher = launcher_dir / "claude-foothold-launch"
+    shutil.copy2(Path(__file__).parent.parent / "bin" / "claude-foothold-launch", launcher)
+    _fake_tool(launcher_dir, "claude-env-load", "exit 1\n")
+    return launcher
+
+
+def _run_start(
+    tmp_path, args, session_checks, new_session_rc=0, with_tmux=True, secrets=None, secrets_mode=0o600,
+    launcher=None,
+):
     """`session_checks` lists has-session's answers in call order (True: the session exists); later calls answer no."""
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
@@ -406,7 +418,7 @@ def _run_start(tmp_path, args, session_checks, new_session_rc=0, with_tmux=True,
         secrets_file.write_text(secrets)
         secrets_file.chmod(secrets_mode)
     log = tmp_path / "tmux.log"
-    launcher = Path(__file__).parent.parent / "bin" / "claude-foothold-launch"
+    launcher = launcher or Path(__file__).parent.parent / "bin" / "claude-foothold-launch"
     result = subprocess.run(
         [str(launcher), "--start", *args],
         env={"HOME": str(tmp_path), "PATH": str(fake_bin) if not with_tmux else f"{fake_bin}:/usr/bin:/bin",
@@ -436,6 +448,20 @@ def test_start_keeps_running_until_its_session_ends(tmp_path):
     ]
     assert all(c[:3] == ["has-session", "-t", "=sess"] for c in calls if c[0] == "has-session")
     assert len((tmp_path / "sleep.log").read_text().split()) == 2
+
+
+def test_start_records_in_the_journal_that_its_session_ended(tmp_path):
+    result, _ = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[False, True])
+    assert result.returncode == 0
+    assert "claude-foothold-launch: session sess ended" in result.stderr
+
+
+def test_start_still_starts_the_session_when_the_secrets_check_fails(tmp_path):
+    launcher = _launcher_beside_a_failing_secrets_check(tmp_path)
+    result, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[], launcher=launcher)
+    assert result.returncode == 0
+    assert "secrets check failed; starting anyway" in result.stderr
+    assert _commands_run(calls) == ["has-session", "new-session", "systemd-notify", "has-session"]
 
 
 def test_start_reports_ready_to_systemd_once_its_session_exists(tmp_path):
@@ -488,7 +514,7 @@ def test_start_warns_to_stderr_about_unsafe_secrets_and_still_starts(tmp_path):
 
 def test_start_is_silent_about_a_safe_secrets_file(tmp_path):
     result, _ = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[], secrets="A=b\n")
-    assert result.stderr == ""
+    assert result.stderr == "claude-foothold-launch: session sess ended\n"
 
 
 def test_start_waits_on_an_old_style_session_without_creating_another(tmp_path):
@@ -557,6 +583,13 @@ def test_install_stops_a_unit_left_active_without_its_session_before_starting_it
         ("systemctl", "--user", "stop", "claude-foothold.service"),
         ("systemctl", "--user", "enable", "--now", "claude-foothold.service"),
     ]
+
+
+def test_install_fails_and_names_the_unit_when_stopping_a_sessionless_unit_fails(tmp_path, capsys):
+    run, calls = _failing_run(HAS_SESSION["main"], SESSIONLESS_STOP)
+    assert _install(tmp_path, run=run) is False
+    assert SESSIONLESS_STOP in calls
+    assert "claude-foothold.service" in capsys.readouterr().out
 
 
 def test_install_skips_the_burst_unit_until_the_burst_account_has_logged_in(tmp_path, capsys):
@@ -768,6 +801,59 @@ def test_start_footholds_stops_a_unit_left_active_without_its_session_so_the_sta
         ("systemctl", "--user", "stop", "claude-foothold.service"),
         (*START, "claude-foothold.service", "claude-foothold-burst.service"),
     ]
+
+
+def _failing_run(*failing):
+    calls = []
+
+    def run(argv, **_):
+        calls.append(tuple(argv))
+        return subprocess.CompletedProcess(argv, 1 if tuple(argv) in failing else 0, stdout="", stderr="")
+
+    return run, calls
+
+
+SESSIONLESS_STOP = ("systemctl", "--user", "stop", "claude-foothold.service")
+
+
+def test_start_footholds_does_not_start_when_stopping_a_sessionless_unit_fails(tmp_path, capsys):
+    _installed_unit(tmp_path, "main")
+    run, calls = _failing_run(HAS_SESSION["main"], SESSIONLESS_STOP)
+    assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is False
+    assert calls == [RELOAD, HAS_SESSION["main"], SESSIONLESS_STOP]
+    assert "Started" not in capsys.readouterr().out
+
+
+def test_start_footholds_says_which_unit_it_stops_and_why(tmp_path, capsys):
+    _installed_unit(tmp_path, "main")
+    run, _ = _failing_run(HAS_SESSION["main"])
+    assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is True
+    assert "Stopping claude-foothold.service: its tmux session claude-foothold is gone." in capsys.readouterr().out
+
+
+def test_session_check_asks_the_default_tmux_server_the_unit_uses_not_the_callers(tmp_path, monkeypatch):
+    monkeypatch.setenv("TMUX", "/tmp/tmux-1000/other,1,0")
+    _installed_unit(tmp_path, "main")
+    envs = []
+
+    def run(argv, **kwargs):
+        if tuple(argv) == HAS_SESSION["main"]:
+            envs.append(kwargs.get("env"))
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES)
+    assert len(envs) == 1
+    assert envs[0] is not None
+    assert "TMUX" not in envs[0]
+    assert envs[0]["PATH"] == os.environ["PATH"]
+
+
+@pytest.mark.parametrize("content", ["stale", None])
+def test_start_footholds_does_not_start_when_the_reload_fails(tmp_path, content):
+    _installed_unit(tmp_path, content=content)
+    run, calls = _recording_run(returncode=1, fail_on="systemctl")
+    assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is False
+    assert calls == [RELOAD]
 
 
 def test_start_footholds_fails_when_systemctl_fails(tmp_path):

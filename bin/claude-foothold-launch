@@ -12,7 +12,7 @@ start_pane_session_unless_running() {
     shift 2
     if ! tmux has-session -t "=$session" 2>/dev/null; then
         [ -r "$secrets" ] || echo "claude-foothold-launch: secrets.env not found or unreadable" >&2
-        "$bin_dir/claude-env-load" --check
+        "$bin_dir/claude-env-load" --check || echo "claude-foothold-launch: secrets check failed; starting anyway" >&2
         tmux new-session -d -s "$session" -c "$dir" "$0" "$@"
     fi
 }
@@ -32,6 +32,7 @@ if [ "${1:-}" = --start ]; then
     start_pane_session_unless_running "$@"
     systemd-notify --ready
     stay_active_until_has_session_fails "$1"
+    echo "claude-foothold-launch: session $1 ended" >&2
     exit 0
 fi
 

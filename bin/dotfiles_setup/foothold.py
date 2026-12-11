@@ -5,6 +5,7 @@ after the hostname plus `-burst`. Which accounts get one is the preset's `footho
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -86,8 +87,10 @@ def render_unit(account: str, path_entries: tuple[str, ...]) -> str:
 
 
 def _has_session(account: str, run) -> bool:
+    """Asks the default tmux server, the one the unit starts its session on, even when the caller runs in another."""
     argv = ("tmux", "has-session", "-t", f"={session_name(account)}")
-    return run(argv, capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
+    env = {name: value for name, value in os.environ.items() if name != "TMUX"}
+    return run(argv, capture_output=True, stdin=subprocess.DEVNULL, env=env).returncode == 0
 
 
 def _write_unit(unit: Path, rendered: str) -> None:
@@ -108,8 +111,11 @@ def _stop_sessionless(accounts: list[str], logger: Logger, run) -> bool:
 
     A unit written before it was Type=notify stays active after its session ends.
     """
-    sessionless = tuple(unit_name(account) for account in accounts if not _has_session(account, run))
-    return not sessionless or _run_command(("systemctl", "--user", "stop", *sessionless), logger, run)
+    sessionless = tuple(account for account in accounts if not _has_session(account, run))
+    for account in sessionless:
+        logger.say(f"Stopping {unit_name(account)}: its tmux session {session_name(account)} is gone.")
+    units = tuple(unit_name(account) for account in sessionless)
+    return not units or _run_command(("systemctl", "--user", "stop", *units), logger, run)
 
 
 def _missing_tools() -> tuple[str, ...]:
