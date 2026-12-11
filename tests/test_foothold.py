@@ -1525,7 +1525,8 @@ def test_start_footholds_never_stops_a_unit_when_a_session_check_fails_for_anoth
     denied = "error connecting to /run/user/1000/claude-foothold/claude-foothold (Permission denied)"
     run, calls = _answering({HAS_SESSION["main"]: (1, denied)})
     _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES)
-    assert HAS_SESSION["main"] in calls
+    started = next(i for i, call in enumerate(calls) if call[: len(START)] == START)
+    assert calls.index(HAS_SESSION["main"]) < started
     assert INVOCATION["main"] in calls
     assert SESSIONLESS_STOP not in calls
 
