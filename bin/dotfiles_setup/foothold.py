@@ -29,6 +29,11 @@ def session_name(account: str) -> str:
     return "claude-foothold" if account == "main" else f"claude-foothold-{account}"
 
 
+def _own_tmux(account: str) -> tuple[str, ...]:
+    """Each foothold runs its own tmux server, on a socket named after its session."""
+    return ("tmux", "-L", session_name(account))
+
+
 def unit_name(account: str) -> str:
     return f"{session_name(account)}.service"
 
@@ -71,7 +76,7 @@ def _end_session_from_systemd_on_stop(account: str) -> str:
 
     systemd runs it outside the pane, so a restart issued from inside the session still completes.
     """
-    return f"ExecStop=-/usr/bin/env tmux kill-session -t ={session_name(account)}"
+    return f"ExecStop=-/usr/bin/env {' '.join(_own_tmux(account))} kill-session -t ={session_name(account)}"
 
 
 def render_unit(account: str, path_entries: tuple[str, ...]) -> str:
@@ -87,10 +92,14 @@ def render_unit(account: str, path_entries: tuple[str, ...]) -> str:
 
 
 def _has_session(account: str, run) -> bool:
-    """Asks the default tmux server, the one the unit starts its session on, even when the caller runs in another."""
-    argv = ("tmux", "has-session", "-t", f"={session_name(account)}")
+    argv = (*_own_tmux(account), "has-session", "-t", f"={session_name(account)}")
+    return run(argv, capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
+
+
+def _end_session_on_default_server(session: str, run) -> None:
+    """Ends a session started before footholds had their own servers, on the default server even when the caller runs in another."""
     env = {name: value for name, value in os.environ.items() if name != "TMUX"}
-    return run(argv, capture_output=True, stdin=subprocess.DEVNULL, env=env).returncode == 0
+    run(("tmux", "kill-session", "-t", f"={session}"), capture_output=True, stdin=subprocess.DEVNULL, env=env)
 
 
 def _write_unit(unit: Path, rendered: str) -> None:
@@ -122,12 +131,12 @@ def _missing_tools() -> tuple[str, ...]:
     return tuple(tool for tool in REQUIRED_TOOLS if shutil.which(tool) is None)
 
 
-def _retire_unit(logger: Logger, unit: Path, session: str, run) -> None:
+def _retire_unit(logger: Logger, unit: Path, end_session: Callable[[], None], run) -> None:
     if not unit.is_file() or logger.dry_run_notice(f"Would retire {unit.name} and its tmux session."):
         return
     try:
         _run_command(("systemctl", "--user", "disable", "--now", unit.name), logger, run)
-        run(("tmux", "kill-session", "-t", f"={session}"), capture_output=True, stdin=subprocess.DEVNULL)
+        end_session()
         unit.unlink()
         _run_command(("systemctl", "--user", "daemon-reload"), logger, run)
     except OSError as exc:
@@ -138,13 +147,20 @@ def _retire_unit(logger: Logger, unit: Path, session: str, run) -> None:
 
 def retire_foothold(logger: Logger, account: str, unit_dir: Path = UNIT_DIR, run=subprocess.run) -> None:
     """Disables an account's unit, ends its tmux session and removes its unit file. No-op without that unit."""
-    _retire_unit(logger, unit_dir / unit_name(account), session_name(account), run)
+
+    def end_session() -> None:
+        session = session_name(account)
+        run((*_own_tmux(account), "kill-session", "-t", f"={session}"), capture_output=True, stdin=subprocess.DEVNULL)
+        _end_session_on_default_server(session, run)
+
+    _retire_unit(logger, unit_dir / unit_name(account), end_session, run)
 
 
 def retire_legacy_footholds(logger: Logger, unit_dir: Path = UNIT_DIR, run=subprocess.run) -> None:
     """Retires every preset-named unit an older install wrote, whichever preset it was for."""
     for unit in _legacy_units(unit_dir):
-        _retire_unit(logger, unit, unit.name.removesuffix(".service"), run)
+        session = unit.name.removesuffix(".service")
+        _retire_unit(logger, unit, lambda session=session: _end_session_on_default_server(session, run), run)
 
 
 def _rewrite_if_stale(unit: Path, account: str, logger: Logger, path_entries: tuple[str, ...]) -> None:
@@ -164,7 +180,7 @@ def _names(accounts: list[str]) -> str:
 
 
 def _attach_hint(accounts: list[str]) -> str:
-    return " or ".join(f"`tmux attach -t {session_name(account)}`" for account in accounts)
+    return " or ".join(f"`{' '.join(_own_tmux(account))} attach`" for account in accounts)
 
 
 def _reload(accounts: list[str], unit_dir: Path, logger: Logger, run, path_entries: tuple[str, ...]) -> bool:

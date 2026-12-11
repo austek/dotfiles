@@ -7,18 +7,22 @@ set -eu
 secrets="$HOME/.config/dotfiles/secrets.env"
 case $0 in */*) bin_dir=${0%/*} ;; *) bin_dir=. ;; esac
 
+end_session_left_on_default_server() {
+    tmux kill-session -t "=$1" 2>/dev/null || true
+}
+
 start_pane_session_unless_running() {
     session=$1 dir=$2
     shift 2
-    if ! tmux has-session -t "=$session" 2>/dev/null; then
+    if ! tmux -L "$session" has-session -t "=$session" 2>/dev/null; then
         [ -r "$secrets" ] || echo "claude-foothold-launch: secrets.env not found or unreadable" >&2
         "$bin_dir/claude-env-load" --check || echo "claude-foothold-launch: secrets check failed; starting anyway" >&2
-        tmux new-session -d -s "$session" -c "$dir" "$0" "$@"
+        tmux -L "$session" new-session -d -s "$session" -c "$dir" "$0" "$@"
     fi
 }
 
 stay_active_until_has_session_fails() {
-    while tmux has-session -t "=$1" 2>/dev/null; do
+    while tmux -L "$1" has-session -t "=$1" 2>/dev/null; do
         sleep 10
     done
 }
@@ -29,6 +33,7 @@ if [ "${1:-}" = --start ]; then
     [ $# -ge 4 ] && [ $# -le 5 ] || { echo "usage: $0 --start <session> <dir> <name> [burst]" >&2; exit 2; }
     command -v tmux >/dev/null || { echo "claude-foothold-launch: tmux not found" >&2; exit 127; }
     shift
+    end_session_left_on_default_server "$1"
     start_pane_session_unless_running "$@"
     systemd-notify --ready
     stay_active_until_has_session_fails "$1"

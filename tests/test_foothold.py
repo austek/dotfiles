@@ -62,7 +62,7 @@ def test_rendered_main_unit_names_the_remote_control_session_after_the_hostname(
 def test_rendered_burst_unit_runs_the_burst_account_as_hostname_burst():
     unit = foothold.render_unit("burst", PATH_ENTRIES)
     assert _exec_start(unit).endswith("--start claude-foothold-burst %h/Workspace %H-burst burst")
-    assert "ExecStop=-/usr/bin/env tmux kill-session -t =claude-foothold-burst\n" in unit
+    assert "ExecStop=-/usr/bin/env tmux -L claude-foothold-burst kill-session -t =claude-foothold-burst\n" in unit
 
 
 def _exec_start(unit):
@@ -157,7 +157,10 @@ def _restart(tmp_path, account="main", dry_run=False, run=None):
 
 
 PROBE = ("curl", "-s", "--max-time", "5", "-o", "/dev/null", foothold.NETWORK_PROBE_URL)
-HAS_SESSION = {account: ("tmux", "has-session", "-t", f"={foothold.session_name(account)}") for account in foothold.ACCOUNTS}
+HAS_SESSION = {
+    account: ("tmux", "-L", foothold.session_name(account), "has-session", "-t", f"={foothold.session_name(account)}")
+    for account in foothold.ACCOUNTS
+}
 RELOAD = ("systemctl", "--user", "daemon-reload")
 RESTART = ("systemd-run", "--user", "--wait", "--collect", "--quiet", "--", "systemctl", "--user", "restart", "claude-foothold.service")
 
@@ -171,7 +174,7 @@ def test_restart_probes_the_network_then_reloads_and_restarts_without_touching_t
 
 def test_rendered_unit_ends_the_session_only_on_stop_never_on_start():
     unit = foothold.render_unit("main", PATH_ENTRIES)
-    assert "ExecStop=-/usr/bin/env tmux kill-session -t =claude-foothold\n" in unit
+    assert "ExecStop=-/usr/bin/env tmux -L claude-foothold kill-session -t =claude-foothold\n" in unit
     assert "ExecStartPre=-" not in unit
     assert "--start claude-foothold " in unit
 
@@ -405,6 +408,8 @@ def _run_start(
         _fake_tool(
             fake_bin, "tmux",
             'for a in "$@"; do printf "%s\\n" "$a"; done >> "$TMUX_LOG"; printf -- "--\\n" >> "$TMUX_LOG"\n'
+            '[ "$1" = -L ] || exit 0\n'
+            'shift 2\n'
             'if [ "$1" = has-session ]; then\n'
             f'    code=$(head -n 1 "{answers}"); sed -i 1d "{answers}"; exit "${{code:-1}}"\n'
             'fi\n'
@@ -429,15 +434,36 @@ def _run_start(
     return result, calls
 
 
+def _on_own_socket(calls):
+    """The calls made on the session's own tmux server, without the `-L <socket>` prefix."""
+    return [c[2:] for c in calls if c[0] == "-L"]
+
+
 def _commands_run(calls):
-    return [c[0] for c in calls]
+    """The commands run on the session's own tmux server, and systemd-notify, in call order."""
+    return [c[2] if c[0] == "-L" else c[0] for c in calls if c[0] in ("-L", "systemd-notify")]
+
+
+def test_start_runs_every_tmux_command_but_the_cleanup_on_the_sessions_own_server(tmp_path):
+    _, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[False, True])
+    tmux_calls = [c for c in calls if c[0] != "systemd-notify"]
+    assert tmux_calls[0][:-1] == ["kill-session", "-t", "=sess"]
+    assert all(c[:2] == ["-L", "sess"] for c in tmux_calls[1:])
+    assert len(tmux_calls) == 5
+
+
+def test_start_ends_a_same_named_session_on_the_default_server_before_starting(tmp_path):
+    result, calls = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[False])
+    assert result.returncode == 0
+    assert calls[0][:-1] == ["kill-session", "-t", "=sess"]
+    assert calls[1][:2] == ["-L", "sess"]
 
 
 def test_start_creates_a_detached_session_in_the_directory_running_the_launcher(tmp_path):
     result, calls = _run_start(tmp_path, ["sess", "/work dir", "host", "burst"], session_checks=[False])
     launcher = str(Path(__file__).parent.parent / "bin" / "claude-foothold-launch")
     assert result.returncode == 0
-    assert calls[1][:-1] == ["new-session", "-d", "-s", "sess", "-c", "/work dir", launcher, "host", "burst"]
+    assert _on_own_socket(calls)[1][:-1] == ["new-session", "-d", "-s", "sess", "-c", "/work dir", launcher, "host", "burst"]
 
 
 def test_start_keeps_running_until_its_session_ends(tmp_path):
@@ -446,7 +472,7 @@ def test_start_keeps_running_until_its_session_ends(tmp_path):
     assert _commands_run(calls) == [
         "has-session", "new-session", "systemd-notify", "has-session", "has-session", "has-session",
     ]
-    assert all(c[:3] == ["has-session", "-t", "=sess"] for c in calls if c[0] == "has-session")
+    assert all(c[:3] == ["has-session", "-t", "=sess"] for c in _on_own_socket(calls) if c[0] == "has-session")
     assert len((tmp_path / "sleep.log").read_text().split()) == 2
 
 
@@ -515,12 +541,6 @@ def test_start_warns_to_stderr_about_unsafe_secrets_and_still_starts(tmp_path):
 def test_start_is_silent_about_a_safe_secrets_file(tmp_path):
     result, _ = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[], secrets="A=b\n")
     assert result.stderr == "claude-foothold-launch: session sess ended\n"
-
-
-def test_start_waits_on_an_old_style_session_without_creating_another(tmp_path):
-    result, calls = _run_start(tmp_path, ["claude-foothold", "/w", "host"], session_checks=[True])
-    assert result.returncode == 0
-    assert _commands_run(calls) == ["has-session", "systemd-notify", "has-session"]
 
 
 OLD_UNIT = (
@@ -628,6 +648,7 @@ def test_retire_disables_ends_the_session_and_removes_the_unit(tmp_path):
     foothold.retire_foothold(Logger(dry_run=False), "burst", unit_dir=tmp_path, run=run)
     assert calls == [
         ("systemctl", "--user", "disable", "--now", "claude-foothold-burst.service"),
+        ("tmux", "-L", "claude-foothold-burst", "kill-session", "-t", "=claude-foothold-burst"),
         ("tmux", "kill-session", "-t", "=claude-foothold-burst"),
         ("systemctl", "--user", "daemon-reload"),
     ]
@@ -831,19 +852,26 @@ def test_start_footholds_says_which_unit_it_stops_and_why(tmp_path, capsys):
     assert "Stopping claude-foothold.service: its tmux session claude-foothold is gone." in capsys.readouterr().out
 
 
-def test_session_check_asks_the_default_tmux_server_the_unit_uses_not_the_callers(tmp_path, monkeypatch):
-    monkeypatch.setenv("TMUX", "/tmp/tmux-1000/other,1,0")
-    _installed_unit(tmp_path, "main")
+@pytest.mark.parametrize("account", foothold.ACCOUNTS)
+def test_session_check_asks_the_footholds_own_tmux_server(tmp_path, account):
+    _installed_unit(tmp_path, account)
+    run, calls = _recording_run()
+    _act(foothold.start_footholds, tmp_path, account, run=run, path_entries=PATH_ENTRIES)
+    assert ("tmux", "-L", foothold.session_name(account), "has-session", "-t", f"={foothold.session_name(account)}") in calls
+
+
+def test_retire_ends_an_older_session_on_the_default_server_not_the_callers(tmp_path, monkeypatch):
+    monkeypatch.setenv("TMUX", "/tmp/tmux-1000/claude-foothold,1,0")
+    _installed_unit(tmp_path, "burst")
     envs = []
 
     def run(argv, **kwargs):
-        if tuple(argv) == HAS_SESSION["main"]:
+        if tuple(argv) == ("tmux", "kill-session", "-t", "=claude-foothold-burst"):
             envs.append(kwargs.get("env"))
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
-    _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES)
+    foothold.retire_foothold(Logger(dry_run=False), "burst", unit_dir=tmp_path, run=run)
     assert len(envs) == 1
-    assert envs[0] is not None
     assert "TMUX" not in envs[0]
     assert envs[0]["PATH"] == os.environ["PATH"]
 
@@ -901,9 +929,9 @@ def test_a_named_account_that_is_not_installed_fails_without_running_anything(tm
 
 
 @pytest.mark.parametrize(("action", "result"), [
-    (foothold.start_footholds, "Started claude-foothold.service; attach with `tmux attach -t claude-foothold`."),
+    (foothold.start_footholds, "Started claude-foothold.service; attach with `tmux -L claude-foothold attach`."),
     (foothold.stop_footholds, "Stopped claude-foothold.service;"),
-    (foothold.restart_footholds, "Restarted claude-foothold.service; attach with `tmux attach -t claude-foothold`."),
+    (foothold.restart_footholds, "Restarted claude-foothold.service; attach with `tmux -L claude-foothold attach`."),
 ])
 def test_each_action_prints_its_result_without_verbose(tmp_path, capsys, action, result):
     _installed_unit(tmp_path, "main")
