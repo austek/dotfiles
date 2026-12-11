@@ -204,8 +204,8 @@ def _end_old_sessions(accounts: list[str], logger: Logger, run) -> bool:
     """
     on_default = _callers_tmux_server() == "default"
     current = _callers_session(run) if on_default else None
-    results = [_end_old_session(s, on_default and current in (s, ""), logger, run)
-               for s in (session_name(account) for account in accounts)]
+    sessions = [session_name(account) for account in accounts]
+    results = [_end_old_session(s, on_default and current in (s, ""), logger, run) for s in sessions]
     return all(results)
 
 
@@ -260,7 +260,7 @@ def _invocation(account: str, run) -> str:
     """Returns the invocation ID of an active unit; an unreadable ID or a unit still starting gives an empty string."""
     argv = ("systemctl", "--user", "show", "-p", "ActiveState", "-p", "InvocationID", unit_name(account))
     result = run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL)
-    props = dict(line.partition("=")[::2] for line in result.stdout.splitlines())
+    props = {key: value for key, _, value in (line.partition("=") for line in result.stdout.splitlines())}
     return props.get("InvocationID", "") if result.returncode == 0 and props.get("ActiveState") == "active" else ""
 
 
@@ -276,6 +276,24 @@ def _sessions_exist(accounts: list[str], logger: Logger, run) -> bool:
         logger.warn(f"{unit_name(account)} started but its tmux session {session_name(account)} is missing; "
                     f"see `journalctl --user -u {unit_name(account)}`.")
     return not missing
+
+
+def _live_sessions(accounts: list[str], logger: Logger, run) -> list[str]:
+    """Returns the accounts whose own tmux session exists, and warns for each other; a probe that times out is not live."""
+    live = [account for account in accounts if _has_session_unless_timed_out(account, run)]
+    for account in (a for a in accounts if a not in live):
+        logger.warn(f"{unit_name(account)} started but its tmux session {session_name(account)} is missing or "
+                    f"unreadable; see `journalctl --user -u {unit_name(account)}`.")
+    return live
+
+
+def _end_old_sessions_once_replaced(accounts: list[str], logger: Logger, run) -> bool:
+    """Ends the old session of each account whose own session exists, and returns False when any account lacks one or an old session is deferred or fails to end.
+
+    An account without a confirmed replacement keeps its old session, which may be the only one running.
+    """
+    live = _live_sessions(accounts, logger, run)
+    return _end_old_sessions(live, logger, run) and len(live) == len(accounts)
 
 
 def _missing_tools() -> tuple[str, ...]:
@@ -406,7 +424,7 @@ def _restart_units(logger: Logger, accounts: list[str], unit_dir: Path, run, pat
 
 
 def _restart_then_end_old_sessions(accounts: list[str], logger: Logger, run) -> bool:
-    """Ends each old session only once its restart succeeds, unless that restart ends this process's own session.
+    """Ends each old session only once its restart succeeds and its replacement session is confirmed, unless that restart ends this process's own session.
 
     The account whose session runs this process restarts last, since nothing after its restart runs. Its old session
     ends just before, and the restart runs whatever that returns. A failed restart stops the rest after ending the old
@@ -418,7 +436,7 @@ def _restart_then_end_old_sessions(accounts: list[str], logger: Logger, run) -> 
     if others and not _systemctl_outside_sessions("restart", others, logger, run):
         _end_old_sessions_of_live(others, logger, run)
         return False
-    ended = _end_old_sessions(others, logger, run) if others else True
+    ended = _end_old_sessions_once_replaced(others, logger, run) if others else True
     return _end_old_then_restart(hosted, host, logger, run) and ended if hosted else ended
 
 
@@ -501,12 +519,12 @@ def _start_units(logger: Logger, accounts: list[str], unit_dir: Path, run, path_
 
 
 def _start_then_end_old_sessions(accounts: list[str], logger: Logger, run) -> bool:
-    """Starts the units; once they started and their sessions exist, ends each old session.
+    """Starts the units, then ends the old session of each unit whose own session exists.
 
     After a failed start, only the units that came up with their own session lose theirs.
     """
     if _systemctl_outside_sessions("start", accounts, logger, run):
-        return _sessions_exist(accounts, logger, run) and _end_old_sessions(accounts, logger, run)
+        return _end_old_sessions_once_replaced(accounts, logger, run)
     _end_old_sessions_of_live(accounts, logger, run)
     return False
 
