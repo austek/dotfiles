@@ -21,7 +21,7 @@ _OUTSIDE_SESSIONS = ("systemd-run", "--user", "--wait", "--collect", "--quiet", 
 REQUIRED_TOOLS = ("systemctl", "tmux", "curl")
 NETWORK_PROBE_URL = "https://api.anthropic.com"
 LAUNCHER = "%h/.dotfiles/bin/claude-foothold-launch"
-_ACCEPT_READY_FROM_LAUNCHER_CHILD = "NotifyAccess=all"
+_NOTIFY_FROM_ANY_UNIT_PROCESS = "NotifyAccess=all"
 
 
 def session_name(account: str) -> str:
@@ -52,7 +52,7 @@ def _service_section(account: str, path_entries: tuple[str, ...]) -> tuple[str, 
     return (
         "[Service]",
         "Type=notify",
-        _ACCEPT_READY_FROM_LAUNCHER_CHILD,
+        _NOTIFY_FROM_ANY_UNIT_PROCESS,
         "KillMode=process",
         "TimeoutStartSec=300",
         "Restart=on-failure",
