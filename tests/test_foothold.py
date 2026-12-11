@@ -173,13 +173,19 @@ HAS_SESSION = {
     account: ("tmux", "-S", SOCKET[account], "has-session", "-t", f"={foothold.session_name(account)}")
     for account in foothold.ACCOUNTS
 }
+BOUNDED_OUTSIDE_SESSIONS = (*OUTSIDE_SESSIONS[:-1], "--property=RuntimeMaxSec=5", "--")
 OLD_SESSION_END = {
-    account: (*OUTSIDE_SESSIONS, "tmux", "-L", "default", "kill-session", "-t", f"={foothold.session_name(account)}")
+    account: (*BOUNDED_OUTSIDE_SESSIONS, "tmux", "-L", "default", "kill-session", "-t",
+              f"={foothold.session_name(account)}")
     for account in foothold.ACCOUNTS
 }
 OLD_SESSION_CHECK = {
-    account: (*OUTSIDE_SESSIONS[:-1], "--pipe", "--", "tmux", "-L", "default", "has-session", "-t",
+    account: (*BOUNDED_OUTSIDE_SESSIONS[:-1], "--pipe", "--", "tmux", "-L", "default", "has-session", "-t",
               f"={foothold.session_name(account)}")
+    for account in foothold.ACCOUNTS
+}
+INVOCATION = {
+    account: ("systemctl", "--user", "show", "-p", "InvocationID", "--value", foothold.unit_name(account))
     for account in foothold.ACCOUNTS
 }
 MISSING_SESSION_CHECKS = {account: [HAS_SESSION[account]] * 3 for account in foothold.ACCOUNTS}
@@ -635,6 +641,7 @@ def test_install_writes_the_unit_enables_linger_and_starts_it(tmp_path):
         ("loginctl", "enable-linger"),
         ("systemctl", "--user", "daemon-reload"),
         IS_ACTIVE,
+        INVOCATION["main"],
         HAS_SESSION["main"],
         ENABLE["main"],
         (*START, "claude-foothold.service"),
@@ -661,7 +668,8 @@ def _inside_session(monkeypatch, server, session, failing=()):
     def run(argv, **_):
         calls.append(tuple(argv))
         current = f"{session}\n" if tuple(argv[:2]) == ("tmux", "display-message") else ""
-        return subprocess.CompletedProcess(argv, 1 if tuple(argv) in failing else 0, stdout=current, stderr="")
+        code = 1 if tuple(argv) in failing else 0
+        return subprocess.CompletedProcess(argv, code, stdout=current, stderr=_absent_stderr(argv, code))
 
     return run, calls
 
@@ -854,9 +862,11 @@ def test_install_does_not_start_when_enabling_fails(tmp_path):
 def test_install_stops_a_unit_left_active_without_its_session_before_starting_it(tmp_path):
     run, calls = _sessionless_until_started("main")
     assert _install(tmp_path, run=run) is True
-    assert calls[-9:] == [
+    assert calls[-11:] == [
         IS_ACTIVE,
+        INVOCATION["main"],
         *MISSING_SESSION_CHECKS["main"],
+        INVOCATION["main"],
         SESSIONLESS_STOP,
         ENABLE["main"],
         (*START, "claude-foothold.service"),
@@ -976,8 +986,9 @@ def test_retire_legacy_removes_every_preset_named_unit_and_session(tmp_path):
         (tmp_path / f"claude-foothold-{preset}.service").write_text("old")
     run, calls = _recording_run()
     foothold.retire_legacy_footholds(Logger(dry_run=False), unit_dir=tmp_path, run=run)
-    assert (*OUTSIDE_SESSIONS, "tmux", "-L", "default", "kill-session", "-t", "=claude-foothold-work") in calls
-    assert (*OUTSIDE_SESSIONS, "tmux", "-L", "default", "kill-session", "-t", "=claude-foothold-homelab") in calls
+    for preset in ("work", "homelab"):
+        kill = (*BOUNDED_OUTSIDE_SESSIONS, "tmux", "-L", "default", "kill-session", "-t", f"=claude-foothold-{preset}")
+        assert kill in calls
     assert _units(tmp_path) == []
 
 
@@ -1098,7 +1109,8 @@ def test_start_footholds_rewrites_a_stale_unit_then_starts_every_installed_one(t
     assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is True
     assert stale.read_text() == foothold.render_unit("main", PATH_ENTRIES)
     assert calls == [
-        RELOAD, IS_ACTIVE, HAS_SESSION["main"], IS_ACTIVE_BURST, HAS_SESSION["burst"],
+        RELOAD, IS_ACTIVE, INVOCATION["main"], HAS_SESSION["main"],
+        IS_ACTIVE_BURST, INVOCATION["burst"], HAS_SESSION["burst"],
         (*START, "claude-foothold.service", "claude-foothold-burst.service"),
         HAS_SESSION["main"], HAS_SESSION["burst"],
         OLD_SESSION_END["main"], OLD_SESSION_END["burst"],
@@ -1110,8 +1122,8 @@ def test_start_footholds_skips_an_account_that_is_not_installed(tmp_path):
     run, calls = _recording_run()
     assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is True
     assert calls == [
-        RELOAD, IS_ACTIVE, HAS_SESSION["main"], (*START, "claude-foothold.service"), HAS_SESSION["main"],
-        OLD_SESSION_END["main"],
+        RELOAD, IS_ACTIVE, INVOCATION["main"], HAS_SESSION["main"], (*START, "claude-foothold.service"),
+        HAS_SESSION["main"], OLD_SESSION_END["main"],
     ]
 
 
@@ -1121,8 +1133,9 @@ def test_start_footholds_stops_a_unit_left_active_without_its_session_so_the_sta
     run, calls = _sessionless_until_started("main")
     assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is True
     assert calls == [
-        RELOAD, IS_ACTIVE, *MISSING_SESSION_CHECKS["main"], IS_ACTIVE_BURST, HAS_SESSION["burst"],
-        SESSIONLESS_STOP,
+        RELOAD, IS_ACTIVE, INVOCATION["main"], *MISSING_SESSION_CHECKS["main"],
+        IS_ACTIVE_BURST, INVOCATION["burst"], HAS_SESSION["burst"],
+        INVOCATION["main"], SESSIONLESS_STOP,
         (*START, "claude-foothold.service", "claude-foothold-burst.service"),
         HAS_SESSION["main"], HAS_SESSION["burst"],
         OLD_SESSION_END["main"], OLD_SESSION_END["burst"],
@@ -1162,12 +1175,13 @@ def test_start_footholds_keeps_a_unit_running_when_a_later_session_check_finds_i
     def run(argv, **_):
         calls.append(tuple(argv))
         returncode = next(results) if tuple(argv) == HAS_SESSION["main"] else 0
-        return subprocess.CompletedProcess(argv, returncode, stdout="", stderr="")
+        return subprocess.CompletedProcess(argv, returncode, stdout="", stderr=_absent_stderr(argv, returncode))
 
     calls = []
     assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is True
     assert calls == [
-        RELOAD, IS_ACTIVE, *MISSING_SESSION_CHECKS["main"], (*START, "claude-foothold.service"), HAS_SESSION["main"],
+        RELOAD, IS_ACTIVE, INVOCATION["main"], HAS_SESSION["main"], HAS_SESSION["main"], HAS_SESSION["main"],
+        (*START, "claude-foothold.service"), HAS_SESSION["main"],
         OLD_SESSION_END["main"],
     ]
 
@@ -1180,9 +1194,14 @@ def _sessionless_until_started(account):
     def run(argv, **_):
         calls.append(tuple(argv))
         code = next(answers, 0) if tuple(argv) == HAS_SESSION[account] else 0
-        return subprocess.CompletedProcess(argv, code, stdout="", stderr="")
+        return subprocess.CompletedProcess(argv, code, stdout="", stderr=_absent_stderr(argv, code))
 
     return run, calls
+
+
+def _absent_stderr(argv, code):
+    checks = (*OLD_SESSION_CHECK.values(), *HAS_SESSION.values())
+    return "no server running on /tmp/tmux-1000/default" if code == 1 and tuple(argv) in checks else ""
 
 
 def _failing_run(*failing):
@@ -1190,8 +1209,8 @@ def _failing_run(*failing):
 
     def run(argv, **_):
         calls.append(tuple(argv))
-        stderr = "no server running on /tmp/tmux-1000/default" if tuple(argv) in OLD_SESSION_CHECK.values() else ""
-        return subprocess.CompletedProcess(argv, 1 if tuple(argv) in failing else 0, stdout="", stderr=stderr)
+        code = 1 if tuple(argv) in failing else 0
+        return subprocess.CompletedProcess(argv, code, stdout="", stderr=_absent_stderr(argv, code))
 
     return run, calls
 
@@ -1246,7 +1265,8 @@ def test_start_footholds_does_not_start_when_stopping_a_sessionless_unit_fails(t
     _installed_unit(tmp_path, "main")
     run, calls = _failing_run(HAS_SESSION["main"], SESSIONLESS_STOP)
     assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is False
-    assert calls == [RELOAD, IS_ACTIVE, *MISSING_SESSION_CHECKS["main"], SESSIONLESS_STOP]
+    assert calls == [RELOAD, IS_ACTIVE, INVOCATION["main"], *MISSING_SESSION_CHECKS["main"], INVOCATION["main"],
+                     SESSIONLESS_STOP]
     assert "Started" not in capsys.readouterr().out
 
 
@@ -1439,10 +1459,26 @@ def test_install_fails_when_the_old_session_probe_hangs(tmp_path, capsys):
         return subprocess.CompletedProcess(argv, 1 if tuple(argv) == OLD_SESSION_END["main"] else 0, stdout="", stderr="")
 
     assert _install(tmp_path, run=run) is False
-    assert "Could not set up" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Could not check the old claude-foothold session" in out
+    assert "kill-session -t =claude-foothold" in out
 
 
-def test_restart_reports_a_failed_caller_lookup_instead_of_raising(tmp_path, monkeypatch, capsys):
+def test_stop_still_stops_the_units_when_the_old_session_probe_hangs(tmp_path):
+    calls = []
+
+    def run(argv, **kwargs):
+        calls.append(tuple(argv))
+        if tuple(argv) == OLD_SESSION_CHECK["main"]:
+            raise subprocess.TimeoutExpired(argv, 5)
+        return subprocess.CompletedProcess(argv, 1 if tuple(argv) == OLD_SESSION_END["main"] else 0, stdout="", stderr="")
+
+    _installed_unit(tmp_path, "main")
+    assert _act(foothold.stop_footholds, tmp_path, run=run) is False
+    assert (*STOP, "claude-foothold.service") in calls
+
+
+def test_restart_continues_when_the_caller_lookup_fails(tmp_path, monkeypatch, capsys):
     _installed_unit(tmp_path)
     run, _ = _inside_session(monkeypatch, "claude-foothold", "claude-foothold")
 
@@ -1451,8 +1487,8 @@ def test_restart_reports_a_failed_caller_lookup_instead_of_raising(tmp_path, mon
             raise OSError("no tmux")
         return run(argv, **kwargs)
 
-    assert _restart(tmp_path, run=broken) is False
-    assert "Could not restart claude-foothold.service: no tmux" in capsys.readouterr().out
+    assert _restart(tmp_path, run=broken) is True
+    assert "Could not restart" not in capsys.readouterr().out
 
 
 def test_start_footholds_ends_the_old_default_server_session_after_the_start(tmp_path):
@@ -1468,6 +1504,51 @@ def test_start_footholds_leaves_a_unit_that_is_still_activating_alone(tmp_path):
     _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES)
     assert IS_ACTIVE in calls
     assert SESSIONLESS_STOP not in calls
+
+
+def test_start_footholds_never_stops_a_unit_when_a_session_check_fails_for_another_reason(tmp_path):
+    _installed_unit(tmp_path, "main")
+    denied = "error connecting to /run/user/1000/claude-foothold/claude-foothold (Permission denied)"
+    run, calls = _answering({HAS_SESSION["main"]: (1, denied)})
+    _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES)
+    assert SESSIONLESS_STOP not in calls
+
+
+def test_start_footholds_skips_the_stop_when_another_command_restarted_the_unit_meanwhile(tmp_path):
+    _installed_unit(tmp_path, "main")
+    invocations = iter(["aaa", "bbb"])
+    calls = []
+
+    def run(argv, **_):
+        calls.append(tuple(argv))
+        code = 1 if tuple(argv) == HAS_SESSION["main"] and SESSIONLESS_STOP not in calls else 0
+        out = next(invocations, "bbb") if tuple(argv) == INVOCATION["main"] else ""
+        return subprocess.CompletedProcess(argv, code, stdout=out, stderr=_absent_stderr(argv, code))
+
+    _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES)
+    assert SESSIONLESS_STOP not in calls
+
+
+def test_retire_keeps_the_unit_file_when_the_own_server_session_cannot_be_confirmed_gone(tmp_path, capsys):
+    unit = _retirable(tmp_path)
+    own_kill = (*foothold._own_tmux("main"), "kill-session", "-t", "=claude-foothold")
+    run, _ = _answering({own_kill: subprocess.TimeoutExpired("kill", 5), HAS_SESSION["main"]: (1, "permission denied")})
+    foothold.retire_foothold(Logger(dry_run=False), "main", unit_dir=tmp_path, run=run)
+    assert unit.is_file()
+    assert "Keeping claude-foothold.service" in capsys.readouterr().out
+
+
+def test_restart_from_main_session_still_restarts_main_when_the_old_burst_session_cannot_be_ended(
+    tmp_path, monkeypatch,
+):
+    monkeypatch.setenv("TMUX", "/tmp/tmux-1000/claude-foothold,123,4")
+    _installed_unit(tmp_path, "main")
+    _installed_unit(tmp_path, "burst")
+    run, calls = _failing_run(OLD_SESSION_END["burst"])
+    assert foothold.restart_footholds(
+        Logger(dry_run=False), unit_dir=tmp_path, run=run, path_entries=PATH_ENTRIES,
+    ) is False
+    assert RESTART in calls
 
 
 def test_start_leaves_the_launcher_running_when_session_checks_time_out(tmp_path):
@@ -1560,7 +1641,7 @@ def test_retiring_legacy_units_goes_on_after_one_whose_check_hangs(tmp_path):
     first, second = tmp_path / "claude-foothold-aaa.service", tmp_path / "claude-foothold-bbb.service"
     for unit in (first, second):
         unit.write_text("[Service]\n")
-    hung = foothold._OUTSIDE_SESSIONS[:-1] + ("--pipe", "--", "tmux", "-L", "default", "has-session", "-t", "=claude-foothold-aaa")
+    hung = BOUNDED_OUTSIDE_SESSIONS[:-1] + ("--pipe", "--", "tmux", "-L", "default", "has-session", "-t", "=claude-foothold-aaa")
 
     def run(argv, **kwargs):
         if tuple(argv) == hung:
