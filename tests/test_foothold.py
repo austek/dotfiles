@@ -161,6 +161,7 @@ HAS_SESSION = {
     account: ("tmux", "-L", foothold.session_name(account), "has-session", "-t", f"={foothold.session_name(account)}")
     for account in foothold.ACCOUNTS
 }
+ENABLE = {account: ("systemctl", "--user", "enable", foothold.unit_name(account)) for account in foothold.ACCOUNTS}
 RELOAD = ("systemctl", "--user", "daemon-reload")
 RESTART = ("systemd-run", "--user", "--wait", "--collect", "--quiet", "--", "systemctl", "--user", "restart", "claude-foothold.service")
 
@@ -563,7 +564,7 @@ def test_install_upgrades_the_previous_unit_text(tmp_path):
     run, calls = _recording_run()
     _install(tmp_path, run=run)
     _assert_upgraded(unit, "main", calls)
-    assert ("systemctl", "--user", "enable", "--now", "claude-foothold.service") in calls
+    assert ENABLE["main"] in calls
 
 
 def test_restart_upgrades_the_previous_unit_text_then_restarts(tmp_path):
@@ -591,17 +592,40 @@ def test_install_writes_the_unit_enables_linger_and_starts_it(tmp_path):
         ("loginctl", "enable-linger"),
         ("systemctl", "--user", "daemon-reload"),
         HAS_SESSION["main"],
-        ("systemctl", "--user", "enable", "--now", "claude-foothold.service"),
+        ENABLE["main"],
+        (*START, "claude-foothold.service"),
     ]
+
+
+def test_install_starts_the_unit_outside_every_foothold_session(tmp_path):
+    run, calls = _recording_run()
+    _install(tmp_path, run=run)
+    assert not any(call[:2] == ("systemctl", "--user") and "start" in call for call in calls)
+    assert (*START, "claude-foothold.service") in calls
+
+
+def test_install_names_the_attach_command_of_the_footholds_own_server(tmp_path, capsys):
+    foothold.install_foothold(
+        Logger(dry_run=False, verbosity=1), "main", unit_dir=tmp_path, run=_recording_run()[0],
+        burst_dir=tmp_path / "no-burst", path_entries=PATH_ENTRIES,
+    )
+    assert "Installed claude-foothold.service; attach with `tmux -L claude-foothold attach`." in capsys.readouterr().out
+
+
+def test_install_does_not_start_when_enabling_fails(tmp_path):
+    run, calls = _failing_run(ENABLE["main"])
+    assert _install(tmp_path, run=run) is False
+    assert (*START, "claude-foothold.service") not in calls
 
 
 def test_install_stops_a_unit_left_active_without_its_session_before_starting_it(tmp_path):
     run, calls = _recording_run(returncode=1, fail_on="tmux")
     assert _install(tmp_path, run=run) is True
-    assert calls[-3:] == [
+    assert calls[-4:] == [
         HAS_SESSION["main"],
         ("systemctl", "--user", "stop", "claude-foothold.service"),
-        ("systemctl", "--user", "enable", "--now", "claude-foothold.service"),
+        ENABLE["main"],
+        (*START, "claude-foothold.service"),
     ]
 
 
@@ -624,7 +648,7 @@ def test_install_sets_up_the_burst_unit_once_logged_in(tmp_path):
     run, calls = _recording_run()
     assert _install(tmp_path, account="burst", run=run, burst_dir=_logged_in_burst(tmp_path)) is True
     assert (tmp_path / "claude-foothold-burst.service").read_text() == foothold.render_unit("burst", PATH_ENTRIES)
-    assert calls[-1] == ("systemctl", "--user", "enable", "--now", "claude-foothold-burst.service")
+    assert calls[-2:] == [ENABLE["burst"], (*START, "claude-foothold-burst.service")]
 
 
 def test_install_is_idempotent(tmp_path):

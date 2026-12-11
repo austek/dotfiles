@@ -97,7 +97,7 @@ def _has_session(account: str, run) -> bool:
 
 
 def _end_session_on_default_server(session: str, run) -> None:
-    """Ends a session started before footholds had their own servers, on the default server even when the caller runs in another."""
+    """Ends the named session on the default tmux server. Drops `TMUX` so a caller inside tmux still reaches that server."""
     env = {name: value for name, value in os.environ.items() if name != "TMUX"}
     run(("tmux", "kill-session", "-t", f"={session}"), capture_output=True, stdin=subprocess.DEVNULL, env=env)
 
@@ -146,7 +146,10 @@ def _retire_unit(logger: Logger, unit: Path, end_session: Callable[[], None], ru
 
 
 def retire_foothold(logger: Logger, account: str, unit_dir: Path = UNIT_DIR, run=subprocess.run) -> None:
-    """Disables an account's unit, ends its tmux session and removes its unit file. No-op without that unit."""
+    """Disables an account's unit, ends its tmux session on its own server and on the default server, and removes its unit file.
+
+    No-op without that unit.
+    """
 
     def end_session() -> None:
         session = session_name(account)
@@ -322,14 +325,21 @@ def install_foothold(
             _run_command(("loginctl", "enable-linger"), logger, run),
             _run_command(("systemctl", "--user", "daemon-reload"), logger, run),
             _stop_sessionless([account], logger, run),
-            _run_command(("systemctl", "--user", "enable", "--now", unit.name), logger, run),
+            _enable_then_start(account, logger, run),
         ]
     except OSError as exc:
         logger.warn(f"Could not set up {unit.name}: {exc}")
         return False
     if all(results):
-        logger.info(f"Installed {unit.name}; attach with `tmux attach -t {session_name(account)}`.")
+        logger.info(f"Installed {unit.name}; attach with {_attach_hint([account])}.")
     return all(results)
+
+
+def _enable_then_start(account: str, logger: Logger, run) -> bool:
+    """Enables the unit, then starts it outside every foothold session. Skips the start when enabling fails."""
+    return _run_command(("systemctl", "--user", "enable", unit_name(account)), logger, run) and _systemctl_outside_sessions(
+        "start", [account], logger, run
+    )
 
 
 def sync_footholds(
