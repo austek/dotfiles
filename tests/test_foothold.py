@@ -630,17 +630,21 @@ def test_install_ends_the_old_session_from_the_service_managers_environment_not_
     assert not any(call[:2] == ("tmux", "kill-session") for call in calls)
 
 
-def _inside_default_server_session(monkeypatch, session):
-    monkeypatch.setenv("TMUX", "/tmp/tmux-1000/default,123,4")
+def _inside_session(monkeypatch, server, session, failing=()):
+    monkeypatch.setenv("TMUX", f"/tmp/tmux-1000/{server},123,4")
     monkeypatch.setenv("TMUX_PANE", "%7")
     calls = []
 
     def run(argv, **_):
         calls.append(tuple(argv))
         current = f"{session}\n" if tuple(argv[:2]) == ("tmux", "display-message") else ""
-        return subprocess.CompletedProcess(argv, 0, stdout=current, stderr="")
+        return subprocess.CompletedProcess(argv, 1 if tuple(argv) in failing else 0, stdout=current, stderr="")
 
     return run, calls
+
+
+def _inside_default_server_session(monkeypatch, session):
+    return _inside_session(monkeypatch, "default", session)
 
 
 def test_install_leaves_the_old_session_running_dfctl_and_says_how_to_end_it(tmp_path, monkeypatch, capsys):
@@ -719,21 +723,28 @@ def test_restart_from_inside_the_burst_footholds_session_ends_every_old_session_
 
 
 def test_retire_leaves_the_foothold_this_command_runs_in_and_says_how_to_retire_it(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("TMUX", "/tmp/tmux-1000/claude-foothold,123,4")
     _install(tmp_path)
-    run, calls = _recording_run()
+    run, calls = _inside_session(monkeypatch, "claude-foothold", "claude-foothold")
     foothold.retire_foothold(Logger(dry_run=False), "main", unit_dir=tmp_path, run=run)
-    assert calls == []
+    assert calls == [("tmux", "display-message", "-p", "-t", "%7", "#{session_name}")]
     assert (tmp_path / "claude-foothold.service").is_file()
     assert "run `dfctl apply` again from outside it" in capsys.readouterr().out
+
+
+def test_retire_retires_the_foothold_when_this_command_runs_in_another_session_on_its_server(tmp_path, monkeypatch):
+    _install(tmp_path)
+    run, calls = _inside_session(monkeypatch, "claude-foothold", "work")
+    foothold.retire_foothold(Logger(dry_run=False), "main", unit_dir=tmp_path, run=run)
+    assert ("systemctl", "--user", "disable", "--now", "claude-foothold.service") in calls
+    assert not (tmp_path / "claude-foothold.service").exists()
 
 
 def test_retire_dry_run_warns_instead_of_promising_to_retire_the_foothold_this_command_runs_in(
     tmp_path, monkeypatch, capsys,
 ):
-    monkeypatch.setenv("TMUX", "/tmp/tmux-1000/claude-foothold,123,4")
     _install(tmp_path)
-    foothold.retire_foothold(Logger(dry_run=True), "main", unit_dir=tmp_path, run=_recording_run()[0])
+    run, _ = _inside_session(monkeypatch, "claude-foothold", "claude-foothold")
+    foothold.retire_foothold(Logger(dry_run=True), "main", unit_dir=tmp_path, run=run)
     out = capsys.readouterr().out
     assert "Would retire" not in out
     assert "Leaving claude-foothold.service" in out
@@ -1055,6 +1066,32 @@ def _failing_run(*failing):
 
 
 SESSIONLESS_STOP = (*STOP, "claude-foothold.service")
+
+
+def test_start_footholds_never_stops_the_unit_whose_session_runs_this_command_when_its_checks_miss(
+    tmp_path, monkeypatch,
+):
+    _installed_unit(tmp_path, "main")
+    run, calls = _inside_session(monkeypatch, "claude-foothold", "claude-foothold", failing=(HAS_SESSION["main"],))
+    assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is True
+    assert SESSIONLESS_STOP not in calls
+    assert calls[-1] == (*START, "claude-foothold.service")
+
+
+def test_start_footholds_still_stops_a_sessionless_unit_when_this_command_runs_in_another_session_on_its_server(
+    tmp_path, monkeypatch,
+):
+    _installed_unit(tmp_path, "main")
+    run, calls = _inside_session(monkeypatch, "claude-foothold", "work", failing=(HAS_SESSION["main"],))
+    assert _act(foothold.start_footholds, tmp_path, run=run, path_entries=PATH_ENTRIES) is True
+    assert calls[-2:] == [SESSIONLESS_STOP, (*START, "claude-foothold.service")]
+
+
+def test_install_never_stops_the_unit_whose_session_runs_this_command_when_its_checks_miss(tmp_path, monkeypatch):
+    run, calls = _inside_session(monkeypatch, "claude-foothold", "claude-foothold", failing=(HAS_SESSION["main"],))
+    assert _install(tmp_path, run=run) is True
+    assert SESSIONLESS_STOP not in calls
+    assert (*START, "claude-foothold.service") in calls
 
 
 def test_start_footholds_does_not_start_when_stopping_a_sessionless_unit_fails(tmp_path, capsys):

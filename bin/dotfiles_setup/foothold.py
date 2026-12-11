@@ -114,19 +114,25 @@ def _callers_tmux_server() -> str:
     return Path(os.environ.get("TMUX", "").split(",")[0]).name
 
 
-def _callers_default_server_session(run) -> str:
-    """Names the default-server tmux session this process runs in, or returns an empty string outside one."""
+def _callers_session(run) -> str:
+    """Names the tmux session this process runs in, or returns an empty string outside tmux, without a pane, or when
+    the lookup fails."""
     pane = os.environ.get("TMUX_PANE", "")
-    if _callers_tmux_server() != "default" or not pane:
+    if not _callers_tmux_server() or not pane:
         return ""
     argv = ("tmux", "display-message", "-p", "-t", pane, "#{session_name}")
     result = run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL)
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
+def _callers_default_server_session(run) -> str:
+    """Names the default-server tmux session this process runs in, or returns an empty string outside one."""
+    return _callers_session(run) if _callers_tmux_server() == "default" else ""
+
+
 def _runs_this_command(session: str, run) -> bool:
     """Reports whether this process runs in the named session, on that session's own tmux server or the default one."""
-    return _callers_tmux_server() == session or _callers_default_server_session(run) == session
+    return _callers_tmux_server() in (session, "default") and _callers_session(run) == session
 
 
 def _end_old_sessions(accounts: list[str], logger: Logger, run) -> bool:
@@ -161,9 +167,11 @@ def _run_command(argv: tuple[str, ...], logger: Logger, run) -> bool:
 def _stop_sessionless(accounts: list[str], logger: Logger, run) -> bool:
     """Stops the units whose tmux session is gone, so a following start runs them instead of doing nothing.
 
-    A unit written before it was Type=notify stays active after its session ends.
+    A unit written before it was Type=notify stays active after its session ends. The stop skips the unit whose
+    session runs this process, whatever the checks report.
     """
-    sessionless = [account for account in accounts if _session_gone(account, run)]
+    sessionless = [account for account in accounts
+                   if _session_gone(account, run) and not _runs_this_command(session_name(account), run)]
     for account in sessionless:
         logger.say(f"Stopping {unit_name(account)}: its tmux session {session_name(account)} is gone.")
     return not sessionless or _systemctl_outside_sessions("stop", sessionless, logger, run)
