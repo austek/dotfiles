@@ -10,17 +10,17 @@ case $0 in */*) bin_dir=${0%/*} ;; *) bin_dir=. ;; esac
 start_pane_session_unless_running() {
     session=$1 dir=$2
     shift 2
-    if ! tmux -L "$session" has-session -t "=$session" 2>/dev/null; then
+    if ! tmux -S "$socket" has-session -t "=$session" 2>/dev/null; then
         [ -r "$secrets" ] || echo "claude-foothold-launch: secrets.env not found or unreadable" >&2
         "$bin_dir/claude-env-load" --check || echo "claude-foothold-launch: secrets check failed; starting anyway" >&2
-        tmux -L "$session" new-session -d -s "$session" -c "$dir" "$0" "$@"
+        tmux -S "$socket" new-session -d -s "$session" -c "$dir" "$0" "$@"
     fi
 }
 
 stay_active_until_three_session_checks_in_a_row_fail() {
     misses=0
     while [ "$misses" -lt 3 ]; do
-        if tmux -L "$1" has-session -t "=$1" 2>/dev/null; then misses=0; else misses=$((misses + 1)); fi
+        if timeout 5 tmux -S "$socket" has-session -t "=$1" 2>/dev/null; then misses=0; else misses=$((misses + 1)); fi
         sleep 10
     done
 }
@@ -31,8 +31,10 @@ if [ "${1:-}" = --start ]; then
     [ $# -ge 4 ] && [ $# -le 5 ] || { echo "usage: $0 --start <session> <dir> <name> [burst]" >&2; exit 2; }
     command -v tmux >/dev/null || { echo "claude-foothold-launch: tmux not found" >&2; exit 127; }
     shift
+    socket="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/claude-foothold/$1"
+    (umask 077 && mkdir -p "${socket%/*}")
     start_pane_session_unless_running "$@"
-    tmux -L "$1" has-session -t "=$1" 2>/dev/null || { echo "claude-foothold-launch: session $1 ended before it was ready" >&2; exit 1; }
+    tmux -S "$socket" has-session -t "=$1" 2>/dev/null || { echo "claude-foothold-launch: session $1 ended before it was ready" >&2; exit 1; }
     systemd-notify --ready
     stay_active_until_three_session_checks_in_a_row_fail "$1"
     echo "claude-foothold-launch: session $1 ended" >&2

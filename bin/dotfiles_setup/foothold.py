@@ -24,15 +24,20 @@ REQUIRED_TOOLS = ("systemctl", "tmux", "curl")
 NETWORK_PROBE_URL = "https://api.anthropic.com"
 LAUNCHER = "%h/.dotfiles/bin/claude-foothold-launch"
 _NOTIFY_FROM_ANY_UNIT_PROCESS = "NotifyAccess=all"
+_CHECK_TIMEOUT_SECONDS = 5
 
 
 def session_name(account: str) -> str:
     return "claude-foothold" if account == "main" else f"claude-foothold-{account}"
 
 
-def _own_tmux(account: str) -> tuple[str, ...]:
-    """Each foothold runs its own tmux server, on a socket named after its session."""
-    return ("tmux", "-L", session_name(account))
+def _own_tmux(account: str, runtime_dir: str | None = None) -> tuple[str, ...]:
+    """Each foothold runs its own tmux server, on a socket named after its session under `/run/user/<uid>`.
+
+    The path is absolute, so `TMUX_TMPDIR` in a caller's environment cannot point the command at another server.
+    """
+    base = runtime_dir or f"/run/user/{os.getuid()}"
+    return ("tmux", "-S", f"{base}/claude-foothold/{session_name(account)}")
 
 
 def unit_name(account: str) -> str:
@@ -77,7 +82,7 @@ def _end_session_from_systemd_on_stop(account: str) -> str:
 
     systemd runs it outside the pane, so a restart issued from inside the session still completes.
     """
-    return f"ExecStop=-/usr/bin/env {' '.join(_own_tmux(account))} kill-session -t ={session_name(account)}"
+    return f"ExecStop=-/usr/bin/env {' '.join(_own_tmux(account, '%t'))} kill-session -t ={session_name(account)}"
 
 
 def render_unit(account: str, path_entries: tuple[str, ...]) -> str:
@@ -93,15 +98,23 @@ def render_unit(account: str, path_entries: tuple[str, ...]) -> str:
 
 
 def _has_session(account: str, run) -> bool:
-    """Reports whether the account's session exists on the tmux server its unit uses."""
-    argv = (*_OUTSIDE_SESSIONS, *_own_tmux(account), "has-session", "-t", f"={session_name(account)}")
-    return run(argv, capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
+    """Reports whether the account's session exists on its own tmux server; a hung server raises TimeoutExpired."""
+    argv = (*_own_tmux(account), "has-session", "-t", f"={session_name(account)}")
+    return run(argv, capture_output=True, stdin=subprocess.DEVNULL, timeout=_CHECK_TIMEOUT_SECONDS).returncode == 0
 
 
-def _end_session_on_default_server(session: str, run) -> None:
-    """Ends the named session on the tmux server whose socket is named `default`, whatever server TMUX names."""
-    argv = (*_OUTSIDE_SESSIONS, "tmux", "-L", "default", "kill-session", "-t", f"={session}")
-    run(argv, capture_output=True, stdin=subprocess.DEVNULL)
+def _end_session_on_default_server(session: str, logger: Logger, run) -> bool:
+    """Ends the named session on the tmux server whose socket is named `default`, whatever server TMUX names.
+
+    A failed kill is fine when the session is gone anyway. Returns False, with a warning, when it is still there.
+    """
+    tmux = (*_OUTSIDE_SESSIONS, "tmux", "-L", "default")
+    target = ("-t", f"={session}")
+    ended = run((*tmux, "kill-session", *target), capture_output=True, stdin=subprocess.DEVNULL).returncode == 0
+    if ended or run((*tmux, "has-session", *target), capture_output=True, stdin=subprocess.DEVNULL).returncode != 0:
+        return True
+    logger.warn(f"The old {session} session is still running; end it with `tmux kill-session -t {session}`.")
+    return False
 
 
 def _session_gone(account: str, run) -> bool:
@@ -125,30 +138,34 @@ def _callers_session(run) -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
-def _callers_default_server_session(run) -> str:
-    """Names the default-server tmux session this process runs in, or returns an empty string outside one."""
-    return _callers_session(run) if _callers_tmux_server() == "default" else ""
+def _may_run_this_command(session: str, run) -> bool:
+    """Reports whether this process runs, or for want of an answer may run, in the named session.
+
+    The session counts on its own tmux server or on the default one. An unknown caller session counts as a match.
+    """
+    return _callers_tmux_server() in (session, "default") and _callers_session(run) in (session, "")
 
 
-def _runs_this_command(session: str, run) -> bool:
-    """Reports whether this process runs in the named session, on that session's own tmux server or the default one."""
-    return _callers_tmux_server() in (session, "default") and _callers_session(run) == session
+def _end_old_session(session: str, hosts: bool, logger: Logger, run) -> bool:
+    if not hosts:
+        return _end_session_on_default_server(session, logger, run)
+    logger.warn(f"Deferred ending the old {session} session, which may run this command; end it afterwards with "
+                f"`tmux kill-session -t {session}`.")
+    return False
 
 
 def _end_old_sessions(accounts: list[str], logger: Logger, run) -> bool:
     """Ends each account's session left on the default tmux server by a unit written before footholds had their own.
 
-    Leaves the session this process runs in, which ending would kill mid-run, and says how to end it afterwards.
-    Always returns True: a missing old session is the usual case, so a failed kill is not an error.
+    Defers each session this process may run in, which ending would kill mid-run, and says how to end it afterwards.
+    An unknown caller session defers all of them.
+    Returns False when a session is deferred or outlives its kill; a missing old session is the usual case.
     """
-    current = _callers_default_server_session(run)
-    for session in (session_name(account) for account in accounts):
-        if session == current:
-            logger.say(f"Leaving the old {session} session, which runs this command; end it afterwards with "
-                       f"`tmux kill-session -t {session}`.")
-        else:
-            _end_session_on_default_server(session, run)
-    return True
+    on_default = _callers_tmux_server() == "default"
+    current = _callers_session(run) if on_default else None
+    results = [_end_old_session(s, on_default and current in (s, ""), logger, run)
+               for s in (session_name(account) for account in accounts)]
+    return all(results)
 
 
 def _write_unit(unit: Path, rendered: str) -> None:
@@ -167,14 +184,28 @@ def _run_command(argv: tuple[str, ...], logger: Logger, run) -> bool:
 def _stop_sessionless(accounts: list[str], logger: Logger, run) -> bool:
     """Stops the units whose tmux session is gone, so a following start runs them instead of doing nothing.
 
-    A unit written before it was Type=notify stays active after its session ends. The stop skips the unit whose
-    session runs this process, whatever the checks report.
+    A unit written before it was Type=notify stays active after its session ends. A unit whose session may run this
+    process is deferred instead: nothing stops, the command returns False and the start never runs.
     """
-    sessionless = [account for account in accounts
-                   if _session_gone(account, run) and not _runs_this_command(session_name(account), run)]
+    sessionless = [account for account in accounts if _session_gone(account, run)]
+    hosts = [account for account in sessionless if _may_run_this_command(session_name(account), run)]
+    if hosts:
+        session = session_name(hosts[0])
+        logger.warn(f"Deferred {_names(hosts)}: this command may run inside its session {session}; "
+                    f"run it again from outside {session}.")
+        return False
     for account in sessionless:
         logger.say(f"Stopping {unit_name(account)}: its tmux session {session_name(account)} is gone.")
     return not sessionless or _systemctl_outside_sessions("stop", sessionless, logger, run)
+
+
+def _sessions_exist(accounts: list[str], logger: Logger, run) -> bool:
+    """Warns for each started unit whose tmux session is missing, and returns False when any is."""
+    missing = [account for account in accounts if not _has_session(account, run)]
+    for account in missing:
+        logger.warn(f"{unit_name(account)} started but its tmux session {session_name(account)} is missing; "
+                    f"see `journalctl --user -u {unit_name(account)}`.")
+    return not missing
 
 
 def _missing_tools() -> tuple[str, ...]:
@@ -183,14 +214,14 @@ def _missing_tools() -> tuple[str, ...]:
 
 def _hosts_this_command(logger: Logger, unit: Path, session: str, run) -> bool:
     """Reports whether `session` runs this process, and then warns how to retire `unit` later."""
-    if not _runs_this_command(session, run):
+    if not _may_run_this_command(session, run):
         return False
     logger.warn(f"Leaving {unit.name}: this command runs inside its session {session}. End that session, "
                 "then run `dfctl apply` again from outside it to retire the unit.")
     return True
 
 
-def _retire_unit(logger: Logger, unit: Path, session: str, end_session: Callable[[], None], run) -> None:
+def _retire_unit(logger: Logger, unit: Path, session: str, end_session: Callable[[], object], run) -> None:
     """Leaves the unit whose session runs this process, since stopping it would kill this run before it finishes."""
     if not unit.is_file() or _hosts_this_command(logger, unit, session, run):
         return
@@ -216,7 +247,7 @@ def retire_foothold(logger: Logger, account: str, unit_dir: Path = UNIT_DIR, run
     def end_session() -> None:
         session = session_name(account)
         run((*_own_tmux(account), "kill-session", "-t", f"={session}"), capture_output=True, stdin=subprocess.DEVNULL)
-        _end_session_on_default_server(session, run)
+        _end_session_on_default_server(session, logger, run)
 
     _retire_unit(logger, unit_dir / unit_name(account), session_name(account), end_session, run)
 
@@ -225,7 +256,8 @@ def retire_legacy_footholds(logger: Logger, unit_dir: Path = UNIT_DIR, run=subpr
     """Retires every preset-named unit an older install wrote, whichever preset it was for."""
     for unit in _legacy_units(unit_dir):
         session = unit.name.removesuffix(".service")
-        _retire_unit(logger, unit, session, lambda session=session: _end_session_on_default_server(session, run), run)
+        end_session = partial(_end_session_on_default_server, session, logger, run)
+        _retire_unit(logger, unit, session, end_session, run)
 
 
 def _rewrite_if_stale(unit: Path, account: str, logger: Logger, path_entries: tuple[str, ...]) -> None:
@@ -268,7 +300,7 @@ def _perform(logger: Logger, verb: str, accounts: list[str], steps: tuple[Callab
     """Runs `steps` in order until one fails, then prints `done` when every one succeeded."""
     try:
         succeeded = all(step() for step in steps)
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         logger.warn(f"Could not {verb} {_names(accounts)}: {exc}")
         return False
     if succeeded:
@@ -289,21 +321,29 @@ def _restart_units(logger: Logger, accounts: list[str], unit_dir: Path, run, pat
 
 
 def _restart_then_end_old_sessions(accounts: list[str], logger: Logger, run) -> tuple[Callable[[], bool], ...]:
-    """Ends the old sessions only once the restart succeeds, unless the restart ends the session this process runs in.
+    """Ends the old sessions only once the restart succeeds, unless the restart may end the session this process runs in.
 
-    Nothing after that restart runs, so the old sessions end first.
+    Nothing after that restart runs, so the old sessions end first, and the restart runs whatever that returns.
     """
     restart = partial(_systemctl_outside_sessions, "restart", accounts, logger, run)
     end_old = partial(_end_old_sessions, accounts, logger, run)
-    host = next((session_name(a) for a in accounts if session_name(a) == _callers_tmux_server()), "")
+    host = _restarted_host(accounts, run)
     if not host:
         return restart, end_old
 
     def say_then_end_old() -> bool:
         logger.say(f"Restarting {_names(accounts)}: this command runs inside {host}, so the restart ends this session.")
-        return end_old()
+        end_old()
+        return True
 
     return say_then_end_old, restart
+
+
+def _restarted_host(accounts: list[str], run) -> str:
+    """Names the restarted account's session on its own server that may run this process, or returns an empty string."""
+    server = _callers_tmux_server()
+    sessions = [session_name(account) for account in accounts]
+    return server if server in sessions and _callers_session(run) in (server, "") else ""
 
 
 def restart_foothold(
@@ -349,6 +389,7 @@ def _start_units(logger: Logger, accounts: list[str], unit_dir: Path, run, path_
         lambda: _reload(accounts, unit_dir, logger, run, path_entries),
         lambda: _stop_sessionless(accounts, logger, run),
         lambda: _systemctl_outside_sessions("start", accounts, logger, run),
+        lambda: _sessions_exist(accounts, logger, run),
     )
     return _perform(logger, "start", accounts, steps, f"Started {names}; attach with {_attach_hint(accounts)}.")
 
@@ -402,7 +443,7 @@ def install_foothold(
     try:
         _write_unit(unit, render_unit(account, path_entries))
         succeeded = _enable_linger_then_start(account, logger, run)
-    except OSError as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
         logger.warn(f"Could not set up {unit.name}: {exc}")
         return False
     if succeeded:
@@ -422,6 +463,7 @@ def _enable_linger_then_start(account: str, logger: Logger, run) -> bool:
         partial(_stop_sessionless, [account], logger, run),
         partial(_run_command, ("systemctl", "--user", "enable", unit_name(account)), logger, run),
         partial(_systemctl_outside_sessions, "start", [account], logger, run),
+        partial(_sessions_exist, [account], logger, run),
         partial(_end_old_sessions, [account], logger, run),
     )
     return all(step() for step in steps) and linger
