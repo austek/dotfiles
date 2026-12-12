@@ -57,6 +57,7 @@ Write plain English that a reader understands on the first pass.
 - **IDE Index**: Prefer the IDE or LSP index for symbol lookups when connected.
 
 # Token Efficiency & Output Bounds
+Every rule in this section exists to cut token cost: big outputs stay in context and are billed again on every later turn.
 - **Targeted Reads**: Never use `Read` on an entire file >100 lines if inspecting or editing a specific function or block; specify `offset` and `limit`.
 - **Search Before Reading**: Pinpoint exact lines with `Grep` or `rg` prior to opening a file.
 - **Noisy Files**: Never run `Read` or `cat` on lockfiles (`package-lock.json`, `pnpm-lock.yaml`), compiled artifacts, generated schemas, or huge test fixture datasets; inspect JSON structure with `jq 'keys'` instead.
@@ -92,7 +93,7 @@ Set the `Agent` tool's `model` explicitly; it overrides an agent's pinned model.
 - **File Modifications**: For source and tracked files, NEVER use Bash, Python scripts, heredocs (`python3 - <<'EOF'`), `sed`, `sed -i`, or output redirection (`>`) to create or update them. ALWAYS use native `Edit` and `Write` tools — batching edits through scripts or shell commands triggers security prompts. Build output, logs and caches written by tools are fine.
 - **Generated Data**: Fixtures, tables and golden files may be written by a script when all hold: the script lives outside the repo, it is deleted afterwards, and a row-for-row check proves the output equals the original before the original is removed.
 - **No Compound `cd` Writes**: Never chain `cd` with write operations, script execution, or output redirections (`cd ... && python3 ...` or `cd ... && cmd > out.txt`). Use absolute paths or run navigation and execution as separate tool calls.
-- **No Unresolved Variables / Loops**: Never use inline bash variable assignments (`VAR=...; cmd $VAR`) or loop variables (`for f in ...; do ... $f ...`) in compound one-liners; unresolved variables fail static analyzer security checks. Use literal strings and distinct tool calls.
+- **No Unresolved Variables / Loops**: In a command that writes, deletes or moves, never use inline variable assignments (`VAR=...; cmd $VAR`) or loop variables (`for f in ...; do ... $f ...`); unresolved variables fail static analyzer security checks. Use literal strings and distinct tool calls. Read-only or bounded-output commands may use them.
 - **Prefer Native Tools**: Prefer built-in `Read` and `Edit` tools over chained `cat`, `sed`, `awk`, or one-off Python execution snippets.
 - **Diff & File-List Inspection**: Use `git diff --name-only`, `Grep` (`files_with_matches`/`count` + `head_limit`), `Glob`, or ranged `Read`. Never build `cd`/`sed`/`awk`/`wc` pipelines for this — they trigger permission prompts. Pass this to subagents.
 
