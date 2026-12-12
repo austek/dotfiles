@@ -85,6 +85,7 @@
       "Repository visibility: repos under ZirekHQ and hominux are public OSS; treat pushes there as publishing and only include that repo's own work. Repos under ebbwise are private and may handle health data: never copy their content into public repos, issues or PRs"
     ]
   },
+  "includeGitInstructions": false,
   "model": "sonnet",
   "attribution": {
     "commit": "",
