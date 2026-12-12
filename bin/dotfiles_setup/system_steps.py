@@ -154,19 +154,44 @@ def _sysctl_sources(ctx: SystemContext) -> list[Path]:
     return sorted((ctx.dotfiles_dir / SYSCTL_SOURCE).glob("*.conf"))
 
 
-def sysctl_pending(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> list[str]:
-    """Names of the sysctl files that are not yet regular copies of the checkout's file in `target`."""
-    def current(source: Path) -> bool:
-        installed = target / source.name
-        return installed.is_file() and not installed.is_symlink() and installed.read_bytes() == source.read_bytes()
+def _installed_copy(source: Path, target: Path) -> bool:
+    installed = target / source.name
+    if not installed.is_file() or installed.is_symlink():
+        return False
+    try:
+        return installed.read_bytes() == source.read_bytes()
+    except OSError:
+        return False
 
-    return [source.name for source in _sysctl_sources(ctx) if not current(source)]
+
+def _kernel_settings(source: Path) -> list[tuple[str, str]]:
+    lines = (line.strip() for line in source.read_text().splitlines())
+    pairs = (line.split("=", 1) for line in lines if "=" in line and not line.startswith(("#", ";")))
+    return [(key.strip(), " ".join(value.split())) for key, value in pairs]
+
+
+def _applied(ctx: SystemContext, source: Path) -> bool:
+    """Whether the running kernel already holds every setting of `source`."""
+    for key, value in _kernel_settings(source):
+        done = ctx.t.run(["sysctl", "-n", key], capture_output=True, text=True)
+        if done.returncode != 0 or " ".join((done.stdout or "").split()) != value:
+            return False
+    return True
+
+
+def sysctl_pending(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> list[str]:
+    """Names of the sysctl files that are not regular copies of the checkout's file in `target`, or not applied."""
+    return [
+        source.name for source in _sysctl_sources(ctx)
+        if not (_installed_copy(source, target) and _applied(ctx, source))
+    ]
 
 
 def install_sysctl(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> bool:
     """Installs the pending sysctl files into `target` as regular files, then applies each with `sysctl -p`.
 
     `systemd-sysctl` did not apply a symlink into `/home` at boot, so a replaced file is backed up first.
+    A file that is installed but not yet applied is applied again without a new copy.
     """
     logger = ctx.t.logger
     logger.step("Step 2c: Installing sysctl settings as regular files...")
@@ -177,7 +202,8 @@ def install_sysctl(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> bool:
     if dry_run_all(ctx.t, f"Would install {', '.join(pending)} into {target} and reload the sysctl settings"):
         return True
     destinations = [target / name for name in pending]
-    installed = all(_install_sysctl_file(ctx, destination) for destination in destinations)
+    stale = [d for d in destinations if not _installed_copy(ctx.dotfiles_dir / SYSCTL_SOURCE / d.name, target)]
+    installed = all(_install_sysctl_file(ctx, destination) for destination in stale)
     return installed and _apply_sysctl_files(ctx, destinations)
 
 

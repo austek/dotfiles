@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -304,13 +305,55 @@ def test_a_sysctl_symlink_into_the_checkout_is_replaced(tmp_path):
     assert ss.sysctl_pending(make(tmp_path, Machine()), target) == ["99-inotify.conf"]
 
 
-def test_an_identical_regular_sysctl_file_is_left_alone(tmp_path):
+_KERNEL_APPLIED = {("sysctl", "-n", "fs.inotify.max_user_instances"): "1024\n"}
+
+
+def test_an_identical_applied_regular_sysctl_file_is_left_alone(tmp_path):
     source, target = _sysctl_repo(tmp_path)
     target.mkdir(parents=True)
     (target / "99-inotify.conf").write_text(source.read_text())
-    machine = Machine()
+    machine = Machine(outputs=_KERNEL_APPLIED)
     assert ss.install_sysctl(make(tmp_path, machine), target)
-    assert machine.commands == []
+    assert not machine.ran("sudo")
+
+
+def test_an_installed_sysctl_file_the_kernel_does_not_hold_is_applied_without_a_new_copy(tmp_path):
+    source, target = _sysctl_repo(tmp_path)
+    target.mkdir(parents=True)
+    destination = target / "99-inotify.conf"
+    destination.write_text(source.read_text())
+    machine = Machine(outputs={("sysctl", "-n", "fs.inotify.max_user_instances"): "128\n"})
+    ctx = make(tmp_path, machine)
+    assert ss.sysctl_pending(ctx, target) == ["99-inotify.conf"]
+    assert ss.install_sysctl(ctx, target)
+    assert [c for c in machine.commands if c[0] == "sudo"] == [["sudo", "sysctl", "-p", str(destination)]]
+    assert ctx.changes.entries() == []
+
+
+def test_a_sysctl_file_stays_pending_after_its_reload_failed(tmp_path):
+    source, target = _sysctl_repo(tmp_path)
+    target.mkdir(parents=True)
+    (target / "99-inotify.conf").write_text(source.read_text())
+    machine = Machine(failing=[("sudo", "sysctl")], outputs={("sysctl", "-n", "fs.inotify.max_user_instances"): "128\n"})
+    ctx = make(tmp_path, machine)
+    assert not ss.install_sysctl(ctx, target)
+    assert ss.sysctl_pending(ctx, target) == ["99-inotify.conf"]
+
+
+def test_an_unreadable_installed_sysctl_file_is_pending_instead_of_aborting_the_plan(tmp_path, monkeypatch):
+    source, target = _sysctl_repo(tmp_path)
+    target.mkdir(parents=True)
+    destination = target / "99-inotify.conf"
+    destination.write_text(source.read_text())
+    real_read_bytes = Path.read_bytes
+
+    def read_bytes(path):
+        if path == destination:
+            raise PermissionError(path)
+        return real_read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    assert ss.sysctl_pending(make(tmp_path, Machine(outputs=_KERNEL_APPLIED)), target) == ["99-inotify.conf"]
 
 
 def test_a_changed_sysctl_file_is_installed_again(tmp_path):
