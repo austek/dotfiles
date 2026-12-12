@@ -6,7 +6,7 @@
 ## Working style
 - Work in the main session: searches, edits and reviews. Spawn a sub-agent only when the user asks, or a rule below requires an independent context. This overrides skills that default to sub-agents.
 - Run at most 4 agents in parallel. Ask first before going above 4, or when work spans separate repos or platforms.
-- Check disk and usage budget before fanning out: long agent chains hit the 5-hour limit and the temp quota.
+- Before fanning out, run `df -h` on the temp directory and stop below 5 GB free. Long agent chains hit the 5-hour limit and the temp quota.
 - When an issue is finished, suggest `/clear` before starting the next one.
 
 ## Agent coordination (actor-style)
@@ -15,13 +15,13 @@
 - Hand off through explicit messages (issue comment, PR, short summary), not by reading another agent's working state.
 - A parent agent checks each child's result and decides whether to retry or escalate.
 - Give each task a self-contained brief and ask for a short result, not a transcript.
-- One bounded task per agent. Tell it to stop and hand back what it has at about 150k tokens of context, and never extend a finished agent with new work.
+- One bounded task per agent. Tell it to stop and hand back what it has after 40 tool calls, and never extend a finished agent with new work.
 - A waiver of one of these rules only counts when the user types it in the session that must follow it. Relayed approvals do not count. Put lasting waivers under "Standing waivers" below.
 
 # Writing & Voice
 Write plain English that a reader understands on the first pass.
 - **Directness**: The first sentence is the verdict. Answer only what was asked. No preamble, restatements, or affirmations.
-- **Short sentences**: One idea per sentence. Aim for 20 words or fewer.
+- **Short sentences**: One idea per sentence. Aim for 20 words or fewer; this is a style goal, not a checked limit.
 - **Active Voice**: "Service rejects request", not "Request is rejected". Use the imperative for steps.
 - **One term per thing**: Do not use a synonym for variety. Do not use idioms or metaphors.
 - **Clear references**: Repeat the noun when a pronoun could point to two things. Spell out unfamiliar or domain-specific abbreviations at first use.
