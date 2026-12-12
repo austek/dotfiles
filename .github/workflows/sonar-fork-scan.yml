@@ -1,0 +1,201 @@
+name: Sonar fork scan
+
+# Runs with SONAR_TOKEN for fork pull requests, so no step may execute anything
+# from the fork. Only coverage.xml comes from the fork-built artifact. The
+# sources are the fork's pull request head, fetched by SHA from this repository
+# and scanned as data. sonar-project.properties comes from the default branch.
+
+on:
+  workflow_run:
+    workflows: [ "Sonar fork coverage" ]
+    types: [ completed ]
+
+permissions: {}
+
+concurrency:
+  group: sonar-fork-scan-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: true
+
+jobs:
+  # A fork whose tests fail produces no coverage to scan; the required check must still fail.
+  coverage-failed:
+    name: Report a failed fork coverage run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write # posts the failure to the pull request's head commit
+    if: >-
+      github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.conclusion == 'failure'
+      && github.event.workflow_run.head_repository.full_name != github.repository
+    env:
+      GH_TOKEN: ${{ github.token }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+    steps:
+      - name: Post the failure to the pull request's head commit
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
+            -f state=failure \
+            -f context="SonarCloud Code Analysis" \
+            -f description="The fork's tests failed, so there is no coverage to scan" \
+            -f target_url="$RUN_URL"
+
+  scan:
+    name: Sonar fork scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # fetches the pull request head and the default branch's scan config
+      pull-requests: read # resolves the pull request and its current head
+      actions: read # downloads the coverage run's artifact
+      statuses: write # posts the result to the pull request's head commit
+    if: >-
+      github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_repository.full_name != github.repository
+    env:
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Resolve the pull request's current head
+        id: pr
+        env:
+          RUN_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          RUN_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          # -f encodes the fork-chosen branch name; a raw query string would cut it at # or &.
+          PR_NUMBER=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f "head=$RUN_HEAD_OWNER:$RUN_HEAD_BRANCH" \
+            --jq '[.[] | select(.base.ref == env.BASE_BRANCH and .head.sha == env.RUN_HEAD_SHA)][0].number')
+          if [[ ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+            echo "::notice::No open pull request targets $BASE_BRANCH at $RUN_HEAD_SHA; nothing to scan."
+            exit 0
+          fi
+          HEAD_REF=$RUN_HEAD_BRANCH
+          # The branch name is fork-controlled and lands in the scanner's arguments.
+          if [[ ! "$HEAD_REF" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            HEAD_REF="pr-$PR_NUMBER"
+          fi
+          {
+            echo "number=$PR_NUMBER"
+            echo "head_sha=$RUN_HEAD_SHA"
+            echo "head_ref=$HEAD_REF"
+            echo "base=$BASE_BRANCH"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Download the coverage report
+        if: steps.pr.outputs.number != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sonar-fork-coverage
+          path: ${{ runner.temp }}/sonar-fork-coverage
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      # A fresh repository carries no fork hooks, fsmonitor or filter configuration.
+      - name: Fetch the pull request head from the base repository
+        if: steps.pr.outputs.number != ''
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          BASE_BRANCH: ${{ steps.pr.outputs.base }}
+        run: |
+          set -euo pipefail
+          git init -q workspace
+          git -C workspace remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -C workspace fetch -q --no-tags origin \
+            "+refs/heads/$BASE_BRANCH:refs/remotes/origin/$BASE_BRANCH" \
+            "+refs/pull/$PR_NUMBER/head:refs/remotes/origin/pr"
+          actual=$(git -C workspace rev-parse refs/remotes/origin/pr)
+          if [ "$actual" != "$HEAD_SHA" ]; then
+            echo "::error::The pull request head moved: fetched $actual, expected $HEAD_SHA. Re-run the scan."
+            exit 1
+          fi
+          git -C workspace checkout -q --detach "$HEAD_SHA"
+          # A committed symlink would pull runner files into the analysis.
+          find workspace -path workspace/.git -prune -o -type l -exec rm -f {} +
+
+      - name: Copy the coverage report into the checkout
+        if: steps.pr.outputs.number != ''
+        env:
+          REPORT: ${{ runner.temp }}/sonar-fork-coverage/coverage.xml
+        run: |
+          set -euo pipefail
+          if [ ! -f "$REPORT" ] || [ -L "$REPORT" ]; then
+            echo "::error::coverage.xml is missing or not a regular file in the artifact"
+            exit 1
+          fi
+          rm -rf workspace/coverage.xml
+          # The report names the runner path of the run that made it; point it at the analyzed checkout.
+          sed -E "s#<source>[^<]*</source>#<source>${GITHUB_WORKSPACE}/workspace</source>#g" "$REPORT" > workspace/coverage.xml
+
+      - name: Check out the default branch's scan config
+        if: steps.pr.outputs.number != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: trusted
+          sparse-checkout: sonar-project.properties
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Replace the fork's scan config
+        if: steps.pr.outputs.number != ''
+        run: |
+          set -euo pipefail
+          rm -rf workspace/sonar-project.properties
+          cp trusted/sonar-project.properties workspace/sonar-project.properties
+
+      - name: Require SONAR_TOKEN
+        if: steps.pr.outputs.number != ''
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -z "$SONAR_TOKEN" ]; then
+            echo "::error::SONAR_TOKEN is not available to this workflow"
+            exit 1
+          fi
+
+      - name: Scan with SonarCloud
+        id: sonar
+        if: steps.pr.outputs.number != ''
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.projectBaseDir=workspace
+            -Dsonar.pullrequest.key=${{ steps.pr.outputs.number }}
+            -Dsonar.pullrequest.branch=${{ steps.pr.outputs.head_ref }}
+            -Dsonar.pullrequest.base=${{ steps.pr.outputs.base }}
+            -Dsonar.scm.revision=${{ steps.pr.outputs.head_sha }}
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=300
+            -Dsonar.sca.enabled=false
+
+      # workflow_run runs belong to the default branch's tip, so the required
+      # check on the pull request's head commit gets its result only from this status.
+      - name: Post the result to the pull request's head commit
+        if: ${{ !cancelled() && steps.pr.outputs.number != '' }}
+        env:
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          SCAN_OUTCOME: ${{ steps.sonar.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$SCAN_OUTCOME" = "success" ]; then
+            state=success
+            description="Quality gate passed"
+          else
+            state=failure
+            description="Quality gate failed or the scan errored; see SonarCloud"
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA" \
+            -f state="$state" \
+            -f context="SonarCloud Code Analysis" \
+            -f description="$description" \
+            -f target_url="https://sonarcloud.io/dashboard?id=austek_dotfiles&pullRequest=$PR_NUMBER"

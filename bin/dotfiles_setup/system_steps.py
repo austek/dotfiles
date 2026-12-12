@@ -17,6 +17,8 @@ CORE_PACKAGES = (
     "curl", "gpg", "stow", "zsh", "wget", "sed", "build-essential", "unzip", "zip", "software-properties-common",
     "openssl",
 )
+SYSCTL_SOURCE = "system/etc/sysctl.d"
+SYSCTL_TARGET = Path("/etc/sysctl.d")
 GPASTE_ID = "GPaste@gnome-shell-extensions.gnome.org"
 SUDO_REFRESH_SECONDS = 60
 
@@ -137,7 +139,7 @@ def disable_snapd(ctx: SystemContext) -> bool:
         dry_run_all(ctx.t, removal)
         return True
     stowed = ctx.quiet(
-        "sudo", "stow", f"--dir={ctx.dotfiles_dir}", "--restow", "--target=/", "--verbose=1", "system",
+        "sudo", "stow", f"--dir={ctx.dotfiles_dir}", "--restow", "--target=/", "--verbose=1", "--ignore=sysctl\\.d", "system",
         cwd=ctx.dotfiles_dir,
     )
     if stowed:
@@ -146,6 +148,86 @@ def disable_snapd(ctx: SystemContext) -> bool:
         logger.info("Snapd is not installed. Skipping removal.")
         return True
     return _remove_snaps(ctx)
+
+
+def _sysctl_sources(ctx: SystemContext) -> list[Path]:
+    return sorted((ctx.dotfiles_dir / SYSCTL_SOURCE).glob("*.conf"))
+
+
+def _installed_copy(source: Path, target: Path) -> bool:
+    installed = target / source.name
+    if not installed.is_file() or installed.is_symlink():
+        return False
+    try:
+        return installed.read_bytes() == source.read_bytes()
+    except OSError:
+        return False
+
+
+def _kernel_settings(source: Path) -> list[tuple[str, str]]:
+    lines = (line.strip() for line in source.read_text().splitlines())
+    pairs = (line.split("=", 1) for line in lines if "=" in line and not line.startswith(("#", ";")))
+    return [(key.strip(), " ".join(value.split())) for key, value in pairs]
+
+
+def _applied(ctx: SystemContext, source: Path) -> bool:
+    """Whether the running kernel already holds every setting of `source`."""
+    for key, value in _kernel_settings(source):
+        done = ctx.t.run(["sysctl", "-n", key], capture_output=True, text=True)
+        if done.returncode != 0 or " ".join((done.stdout or "").split()) != value:
+            return False
+    return True
+
+
+def sysctl_pending(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> list[str]:
+    """Names of the sysctl files that are not regular copies of the checkout's file in `target`, or not applied."""
+    return [
+        source.name for source in _sysctl_sources(ctx)
+        if not (_installed_copy(source, target) and _applied(ctx, source))
+    ]
+
+
+def install_sysctl(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> bool:
+    """Installs the pending sysctl files into `target` as regular files, then applies each with `sysctl -p`.
+
+    `systemd-sysctl` did not apply a symlink into `/home` at boot, so a replaced file is backed up first.
+    A file that is installed but not yet applied is applied again without a new copy.
+    """
+    logger = ctx.t.logger
+    logger.step("Step 2c: Installing sysctl settings as regular files...")
+    pending = sysctl_pending(ctx, target)
+    if not pending:
+        logger.info("Sysctl settings are already installed.")
+        return True
+    if dry_run_all(ctx.t, f"Would install {', '.join(pending)} into {target} and reload the sysctl settings"):
+        return True
+    destinations = [target / name for name in pending]
+    stale = [d for d in destinations if not _installed_copy(ctx.dotfiles_dir / SYSCTL_SOURCE / d.name, target)]
+    installed = all(_install_sysctl_file(ctx, destination) for destination in stale)
+    return installed and _apply_sysctl_files(ctx, destinations)
+
+
+def _install_sysctl_file(ctx: SystemContext, destination: Path) -> bool:
+    """Moves an existing `destination` aside, then installs the checkout's file; rollback restores the old one."""
+    if destination.is_symlink() or destination.exists():
+        backup = f"{destination}.backup-{int(time.time())}"
+        if not ctx.quiet("sudo", "mv", str(destination), backup):
+            return False
+        ctx.track(f"FILE_BACKUP:{backup}|{destination}")
+    source = ctx.dotfiles_dir / SYSCTL_SOURCE / destination.name
+    if not ctx.quiet("sudo", "install", "-m", "0644", str(source), str(destination)):
+        return False
+    ctx.track(f"FILE_CREATED:{destination}")
+    return True
+
+
+def _apply_sysctl_files(ctx: SystemContext, destinations: list[Path]) -> bool:
+    """Applies each file on its own: `sysctl --system` also fails on an unrelated setting the kernel rejects."""
+    for destination in destinations:
+        if not ctx.quiet("sudo", "sysctl", "-p", str(destination)):
+            ctx.t.logger.warn(f"Could not apply {destination}; once the setting is fixed, run `sudo sysctl -p {destination}`.")
+            return False
+    return True
 
 
 def strip_snap_from_system_path(ctx: SystemContext, env_file: Path = Path("/etc/environment")) -> bool:

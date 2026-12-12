@@ -18,9 +18,10 @@ NOSNAP_PREFERENCE = Path("/etc/apt/preferences.d/nosnap.pref")
 STATUS_FORMAT = "-f=${db:Status-Abbrev} ${Package}\\n"
 DOCKER_REASON = "the docker group is not set up"
 SHELL_REASON = "the login shell is not zsh"
+SYSCTL_REASON = "a sysctl file is not installed as a regular file"
 COMPONENT_REASON = "an apt component is not enabled"
 REASON_ORDER = (
-    "apt components", "apt", "removals", "uninstall", "snapd", "github debs", "system releases", "docker group",
+    "apt components", "apt", "removals", "uninstall", "snapd", "sysctl", "github debs", "system releases", "docker group",
     "login shell",
 )
 
@@ -92,6 +93,7 @@ def system_stage_reasons(
         _missing_apt_packages(ctx, installed),
         _pending_removals(ctx, installed),
         snapd_reason(installed, nosnap),
+        SYSCTL_REASON if system_steps.sysctl_pending(ctx) else None,
         debs_reason(apt_packages.pending_github_bins(ctx)),
         releases_reason(pending_releases(ctx)),
         DOCKER_REASON if system_steps.docker_group_pending(ctx) else None,

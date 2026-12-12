@@ -12,4 +12,5 @@ local
 omz
 ssh
 tmux
+workspace
 zsh

@@ -39,10 +39,11 @@ def session_name(account: str) -> str:
 def _own_tmux(account: str, runtime_dir: str | None = None) -> tuple[str, ...]:
     """Each foothold runs its own tmux server, on a socket named after its session in the user runtime directory.
 
-    The directory is `XDG_RUNTIME_DIR`, else `/run/user/<uid>`, as in the launcher. The path is absolute, so
-    `TMUX_TMPDIR` in a caller's environment cannot point the command at another server.
+    The directory is the service manager's, `/run/user/<uid>`, which the unit's `%t` and `XDG_RUNTIME_DIR` name, never
+    the caller's `XDG_RUNTIME_DIR`. The path is absolute, so `TMUX_TMPDIR` in a caller's environment cannot point the
+    command at another server. `runtime_dir` overrides the directory; the unit file passes `%t`.
     """
-    base = runtime_dir or os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    base = runtime_dir or f"/run/user/{os.getuid()}"
     return ("tmux", "-S", f"{base}/claude-foothold/{session_name(account)}")
 
 
@@ -546,7 +547,20 @@ def _end_old_then_stop(accounts: list[str], logger: Logger, run) -> bool:
     A session left running because its end was deferred or failed makes the result False, but the units still stop.
     """
     old_sessions_ended = _end_old_sessions(accounts, logger, run)
-    return _systemctl_outside_sessions("stop", accounts, logger, run) and old_sessions_ended
+    stopped = _systemctl_outside_sessions("stop", accounts, logger, run)
+    return stopped and _own_sessions_ended(accounts, logger, run) and old_sessions_ended
+
+
+def _own_sessions_ended(accounts: list[str], logger: Logger, run) -> bool:
+    """Warns for each account whose own-server session is not confirmed gone, and returns False when it warns for any.
+
+    A check that times out or cannot run raises, and `_perform` reports it.
+    """
+    lingering = [account for account in accounts if not _session_absent(account, run)]
+    for account in lingering:
+        kill = shlex.join((*_own_tmux(account), "kill-session", "-t", f"={session_name(account)}"))
+        logger.warn(f"The {session_name(account)} session may still be running after the stop; end it with `{kill}`.")
+    return not lingering
 
 
 def _stop_units(logger: Logger, accounts: list[str], run) -> bool:

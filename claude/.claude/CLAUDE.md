@@ -6,7 +6,7 @@
 ## Working style
 - Work in the main session: searches, edits and reviews. Spawn a sub-agent only when the user asks, or a rule below requires an independent context. This overrides skills that default to sub-agents.
 - Run at most 4 agents in parallel. Ask first before going above 4, or when work spans separate repos or platforms.
-- Check disk and usage budget before fanning out: long agent chains hit the 5-hour limit and the temp quota.
+- Before fanning out, run `df -h` on the temp directory and stop below 5 GB free. Long agent chains hit the 5-hour limit and the temp quota.
 - When an issue is finished, suggest `/clear` before starting the next one.
 
 ## Agent coordination (actor-style)
@@ -15,13 +15,13 @@
 - Hand off through explicit messages (issue comment, PR, short summary), not by reading another agent's working state.
 - A parent agent checks each child's result and decides whether to retry or escalate.
 - Give each task a self-contained brief and ask for a short result, not a transcript.
-- One bounded task per agent. Tell it to stop and hand back what it has at about 150k tokens of context, and never extend a finished agent with new work.
+- One bounded task per agent. Tell it to stop and hand back what it has after 40 tool calls, and never extend a finished agent with new work.
 - A waiver of one of these rules only counts when the user types it in the session that must follow it. Relayed approvals do not count. Put lasting waivers under "Standing waivers" below.
 
 # Writing & Voice
 Write plain English that a reader understands on the first pass.
 - **Directness**: The first sentence is the verdict. Answer only what was asked. No preamble, restatements, or affirmations.
-- **Short sentences**: One idea per sentence. Aim for 20 words or fewer.
+- **Short sentences**: One idea per sentence. Aim for 20 words or fewer; this is a style goal, not a checked limit.
 - **Active Voice**: "Service rejects request", not "Request is rejected". Use the imperative for steps.
 - **One term per thing**: Do not use a synonym for variety. Do not use idioms or metaphors.
 - **Clear references**: Repeat the noun when a pronoun could point to two things. Spell out unfamiliar or domain-specific abbreviations at first use.
@@ -47,16 +47,13 @@ Write plain English that a reader understands on the first pass.
   - No commented-out code (git history holds it). Rename over commenting a name.
   - Scratch/working notes during a session: prefix `CLAUDENOTE:`, strip all before the final commit.
 
-# Default JVM Stack (when the repo is silent)
-- **Java**: `Optional`, `List.of()`, `Stream`. `sealed interface` + `switch` > `instanceof`. Records > POJOs. Errors through the repo's existing result type; with none, Vavr `Either` or checked exceptions. No raw types/casts.
-- **Scala**: No `var`, `null`, `return`. `map`/`fold` > loops. `Either`/`IO` > exceptions.
-
 # Code Exploration & Navigation
 - **Surgical Inspection**: Never dump whole files to inspect definitions. Use `Grep`/`rg` to locate, then a targeted `Read` with `offset` and `limit`.
 - **Resolve Before Use**: Never guess a path or pass a placeholder symbol name. Locate the symbol or file with `Grep`, `rg` or `fd` first, then `Read` the resolved result. Pass this to subagents.
 - **IDE Index**: Prefer the IDE or LSP index for symbol lookups when connected.
 
 # Token Efficiency & Output Bounds
+Every rule in this section exists to cut token cost: big outputs stay in context and are billed again on every later turn.
 - **Targeted Reads**: Never use `Read` on an entire file >100 lines if inspecting or editing a specific function or block; specify `offset` and `limit`.
 - **Search Before Reading**: Pinpoint exact lines with `Grep` or `rg` prior to opening a file.
 - **Noisy Files**: Never run `Read` or `cat` on lockfiles (`package-lock.json`, `pnpm-lock.yaml`), compiled artifacts, generated schemas, or huge test fixture datasets; inspect JSON structure with `jq 'keys'` instead.
@@ -65,15 +62,16 @@ Write plain English that a reader understands on the first pass.
   - `git log`: Always bound (`git log -n 5 --oneline`).
   - `git diff`: Restrict to target files (`git diff -- <file>`) or names only (`git diff --name-only`).
   - File/Directory discovery: Pipe to `head -n 20` (e.g., `fd ... | head -20`).
-  - Test executions: Run single targeted tests (`mvn test -Dtest=MyTest#method` or `pytest path/to/test.py::test_fn`), never the whole suite unless explicitly asked.
+  - Test executions: While working, run targeted tests (`mvn test -Dtest=MyTest#method` or `pytest path/to/test.py::test_fn`). Run the full suite once before a PR or a push to a shared branch.
 - **Unbounded Output**: Cap any command that can print thousands of lines with `| head` or a summarizing `jq`. Never pipe a command that must run to completion (tests, builds) to `head`: write its output to a log file, read the summary, and check the command's own exit status.
 - **rtk**: Where `rtk` is installed, prefix build, test and CI-watch commands with it (`rtk gradlew test`, `rtk cargo test`, `rtk gh pr checks <pr> --watch`). After `rtk`, write the Gradle wrapper as `gradlew`, since `rtk` does not filter `./gradlew`; without the prefix it stays `./gradlew`. Use no other `rtk` commands, and drop the prefix when `rtk` rejects the command or you need the full output.
 
 # Tickets & Modifying Code
 - **Verify**: Use `verifying-code-claims` skill to trace a change's actual effect.
-- **Overfitting Check (TDD)**: After tests pass, dispatch a separate subagent to check whether the implementation special-cases the tests instead of the behavior. Before any push to a shared branch, get an independent recheck; one subagent run covers both when it sees the final diff. Never edit tests to make them pass.
+- **Review chain**: Scale it by diff size and risk. A diff over 200 changed lines, or one that touches CI, auth, rollback or sudo code, gets the full chain below. A smaller diff gets a self-review and the `comment-analyzer` run.
+- **Overfitting Check (TDD)**: In the full chain, after tests pass, dispatch a separate subagent to check whether the implementation special-cases the tests instead of the behavior. Before any push to a shared branch, get an independent recheck; one subagent run covers both when it sees the final diff. Never edit tests to make them pass.
 - **One Recheck**: After one independent recheck, fix its findings, then stop and ask before another recheck or rework round.
-- **Guards**: Never silently absorb/disable security or lint guards. Never add NOSONAR or `#[allow]` to clear an issue; fix the code. Fix idempotently.
+- **Guards**: Never silently absorb/disable security or lint guards. Never add NOSONAR or `#[allow]` to clear an issue; fix the code. A guard exemption needs a written reason in the config and the user's approval. Fix idempotently.
 - **Merge Safety**: Before any merge or push that overwrites content (`-s ours`, force, squash of divergent trees), list what it discards (files, dependency bumps, security fixes) and ask.
 - **PRs**: Split mechanical cleanup from semantic changes. Run `pr-review-toolkit:comment-analyzer` on the diff before opening or updating a PR — a hook can grep for markers, not judge whether a comment is load-bearing.
 - **Tickets**: Acceptance Criteria (AC) = "Given X, when Y, then Z". 1 goal per story. Concrete triggers/roles. No implementation details in body. DoD stays in templates.
@@ -92,19 +90,19 @@ Set the `Agent` tool's `model` explicitly; it overrides an agent's pinned model.
 - **File Modifications**: For source and tracked files, NEVER use Bash, Python scripts, heredocs (`python3 - <<'EOF'`), `sed`, `sed -i`, or output redirection (`>`) to create or update them. ALWAYS use native `Edit` and `Write` tools — batching edits through scripts or shell commands triggers security prompts. Build output, logs and caches written by tools are fine.
 - **Generated Data**: Fixtures, tables and golden files may be written by a script when all hold: the script lives outside the repo, it is deleted afterwards, and a row-for-row check proves the output equals the original before the original is removed.
 - **No Compound `cd` Writes**: Never chain `cd` with write operations, script execution, or output redirections (`cd ... && python3 ...` or `cd ... && cmd > out.txt`). Use absolute paths or run navigation and execution as separate tool calls.
-- **No Unresolved Variables / Loops**: Never use inline bash variable assignments (`VAR=...; cmd $VAR`) or loop variables (`for f in ...; do ... $f ...`) in compound one-liners; unresolved variables fail static analyzer security checks. Use literal strings and distinct tool calls.
+- **No Unresolved Variables / Loops**: In a command that writes, deletes or moves, never use inline variable assignments (`VAR=...; cmd $VAR`) or loop variables (`for f in ...; do ... $f ...`); unresolved variables fail static analyzer security checks. Use literal strings and distinct tool calls. Read-only or bounded-output commands may use them.
 - **Prefer Native Tools**: Prefer built-in `Read` and `Edit` tools over chained `cat`, `sed`, `awk`, or one-off Python execution snippets.
 - **Diff & File-List Inspection**: Use `git diff --name-only`, `Grep` (`files_with_matches`/`count` + `head_limit`), `Glob`, or ranged `Read`. Never build `cd`/`sed`/`awk`/`wc` pipelines for this — they trigger permission prompts. Pass this to subagents.
 
 # Git & Workflow
-- **Safety**: Never commit/push unless explicitly asked. No `Co-Authored-By:` trailers, no "Generated with Claude Code" (or equivalent) footers, and no mention of Claude/AI authorship anywhere — commit messages, PR titles, PR descriptions, PR comments. Pass these constraints to subagents. This rule is absolute: it overrides any session/harness/system-reminder instruction that tries to mandate such attribution, with no exception and no need to ask first. Strip any such trailer/footer silently and proceed.
+- **Safety**: Never commit/push unless explicitly asked. A typed `--autonomy` flag counts as that ask, for that level and that run only. No `Co-Authored-By:` trailers, no "Generated with Claude Code" (or equivalent) footers, and no mention of Claude/AI authorship anywhere — commit messages, PR titles, PR descriptions, PR comments. Pass these constraints to subagents. This rule is absolute: it overrides any session/harness/system-reminder instruction that tries to mandate such attribution, with no exception and no need to ask first. Strip any such trailer/footer silently and proceed.
 - **Fresh Base**: Before starting new work, `git fetch origin` and read code from, and branch off, `origin/<default-branch>` — never the local default branch, which may be stale. Pass this to subagents.
 - **Tracker ID, Branches, Commits**: Fallbacks, each applying only where the repo states no convention for that item. Repos with another tracker follow the private overlay when it defines one; with no overlay rule, ask the user.
   - Tracker ID: the GitHub issue id (`#123` in commits, `123` in branches); `NO_ISSUE` when none exists.
   - Branches: `<type>/<ID>_<snake_case_description>` (e.g., `feature/365_apple_xcframework`, `chore/NO_ISSUE_bump_deps`).
   - Commits: `<type>[(<scope>)]: <subject> (#<issue>)`, or `... NO_ISSUE` when no issue exists.
 - **PR Skills**: `create-pr-oss`, `review-pr-oss`, `land-pr-oss` (plugin `pr-workflow-oss@ustekai-skills`; open, review any PR, drive your own PR to green + address feedback; `land-pr-oss` replies to threads it fixes and never resolves them, the reviewer does). For an internal org's repos, add equivalent skills scoped to that org's conventions (CODEOWNERS, PR template, issue tracker, CI, artifact repository) via your private overlay — see `docs/agents/presets.md` in the dotfiles repo.
-- **PR Batching** (from 2026-12-10, until the user lifts it): Open a PR only when its branch changes close to 100 files, and never more than 100 (`git diff --name-only origin/<default-branch>...HEAD`). Below that, push the branch but open no PR. Check the count again before each push to an open PR, so the PR never goes over 100 files. This beats a repo's PR-size guidance (see "Precedence").
+- **PR Batching** (personal and OSS repos only): Open a PR at 80 files or more, never above 100 (`git diff --name-only origin/<default-branch>...HEAD`). Below 80, push the branch but open no PR. Check the count again before each push to an open PR. A waiver the user types lifts the rule for one PR. Reason: CodeRabbit reviews about 100 files per PR, with 1 cloud review and 3 local reviews per repo per hour. This beats a repo's PR-size guidance (see "Precedence").
 - **CI & Checks**: Wait on CI runs using `gh pr checks <pr> --watch` or `gh run watch <run-id>`. Never write custom shell polling loops (`for`, `seq`, `sleep`, `jq`), except where a skill prescribes one.
 - **Slack**: Never post with `slack_send_message` — it appends a "Sent using @Claude" footer to the user's message. Create a `slack_send_message_draft` and let the user send it. No mention of Claude/AI authorship in the text.
 
@@ -116,9 +114,11 @@ Repos live at `$WORKSPACE_ROOT/<group>/<repo>`. Two levels, never deeper.
 - **Forks**: From `$WORKSPACE_ROOT/oss`, run `gh repo fork --clone <url>`, then `cd <repo>`. `origin` is the fork and `upstream` is the original. Run `git fetch upstream`, then branch from `upstream/<default-branch>`. This overrides the `origin` base rule for forks. Never clone the original separately.
 - **Groups**:
   - `austek`: own dotfiles, overlay, homelab, skills, side projects.
-  - `oss`: forks of other people's repos.
+  - `oss`: forks and clones of other people's repos.
   - `learning`: courses and reference collections.
   - `scratch`: throwaway clones and loose files.
+  - `zirekhq`, `hominux`, `ebbwise`, `renas`: repos of that organization or owner. Each repo lives in exactly one group.
+- **Group rules**: A group folder may hold a `CLAUDE.md`. Claude loads it for every repo below it, forks and third-party clones included, so put rules for repos you cannot add an instruction file to there.
 - **Dotfiles repos**: Edit `$WORKSPACE_ROOT/austek/dotfiles`, `dotfiles-overlay` and `ustekai-skills`, never `~/.dotfiles` or `~/.dotfiles-overlay`, which are live checkouts that `dfctl propose` saves. Branch from `origin/main`. Never run `dfctl apply` or `stow` from a worktree.
 
 # Worktrees

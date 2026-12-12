@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -68,7 +69,7 @@ def test_snapd_is_blocked_with_a_root_stow_and_the_stow_is_tracked(tmp_path, on_
     ctx = make(tmp_path, machine)
     assert ss.disable_snapd(ctx)
     assert machine.commands == [
-        ["sudo", "stow", f"--dir={tmp_path / 'repo'}", "--restow", "--target=/", "--verbose=1", "system"],
+        ["sudo", "stow", f"--dir={tmp_path / 'repo'}", "--restow", "--target=/", "--verbose=1", "--ignore=sysctl\\.d", "system"],
     ]
     assert ctx.changes.entries() == ["STOW_ROOT:system"]
 
@@ -244,3 +245,139 @@ def test_the_refresh_loop_renews_credentials_until_stopped(tmp_path, monkeypatch
     session._thread.join(1)
     assert machine.ran("sudo", "-n", "true")
     assert not session._thread.is_alive()
+
+
+def _sysctl_repo(tmp_path, content="fs.inotify.max_user_instances = 1024\n"):
+    source = tmp_path / "repo" / "system/etc/sysctl.d" / "99-inotify.conf"
+    source.parent.mkdir(parents=True)
+    source.write_text(content)
+    return source, tmp_path / "etc" / "sysctl.d"
+
+
+def test_sysctl_settings_are_installed_as_regular_files_and_reloaded(tmp_path):
+    source, target = _sysctl_repo(tmp_path)
+    machine = Machine()
+    ctx = make(tmp_path, machine)
+    assert ss.install_sysctl(ctx, target)
+    assert machine.commands == [
+        ["sudo", "install", "-m", "0644", str(source), str(target / "99-inotify.conf")],
+        ["sudo", "sysctl", "-p", str(target / "99-inotify.conf")],
+    ]
+    assert ctx.changes.entries() == [f"FILE_CREATED:{target / '99-inotify.conf'}"]
+
+
+def test_an_existing_sysctl_file_is_moved_aside_and_recorded_before_the_new_one(tmp_path, monkeypatch):
+    source, target = _sysctl_repo(tmp_path)
+    target.mkdir(parents=True)
+    destination = target / "99-inotify.conf"
+    destination.symlink_to(source)
+    monkeypatch.setattr("time.time", lambda: 1234.0)
+    machine = Machine()
+    ctx = make(tmp_path, machine)
+    assert ss.install_sysctl(ctx, target)
+    backup = f"{destination}.backup-1234"
+    assert machine.commands[0] == ["sudo", "mv", str(destination), backup]
+    assert ctx.changes.entries() == [f"FILE_BACKUP:{backup}|{destination}", f"FILE_CREATED:{destination}"]
+
+
+def test_a_failed_sysctl_reload_fails_the_step_and_names_the_command_to_rerun(tmp_path, capsys):
+    _, target = _sysctl_repo(tmp_path)
+    ctx = make(tmp_path, Machine(failing=[("sudo", "sysctl")]))
+    assert not ss.install_sysctl(ctx, target)
+    assert f"sudo sysctl -p {target / '99-inotify.conf'}" in capsys.readouterr().out
+
+
+def test_a_failed_sysctl_move_aside_installs_nothing(tmp_path):
+    source, target = _sysctl_repo(tmp_path)
+    target.mkdir(parents=True)
+    (target / "99-inotify.conf").symlink_to(source)
+    machine = Machine(failing=[("sudo", "mv")])
+    ctx = make(tmp_path, machine)
+    assert not ss.install_sysctl(ctx, target)
+    assert not machine.ran("sudo", "install")
+    assert ctx.changes.entries() == []
+
+
+def test_a_sysctl_symlink_into_the_checkout_is_replaced(tmp_path):
+    source, target = _sysctl_repo(tmp_path)
+    target.mkdir(parents=True)
+    (target / "99-inotify.conf").symlink_to(source)
+    assert ss.sysctl_pending(make(tmp_path, Machine()), target) == ["99-inotify.conf"]
+
+
+_KERNEL_APPLIED = {("sysctl", "-n", "fs.inotify.max_user_instances"): "1024\n"}
+
+
+def test_an_identical_applied_regular_sysctl_file_is_left_alone(tmp_path):
+    source, target = _sysctl_repo(tmp_path)
+    target.mkdir(parents=True)
+    (target / "99-inotify.conf").write_text(source.read_text())
+    machine = Machine(outputs=_KERNEL_APPLIED)
+    assert ss.install_sysctl(make(tmp_path, machine), target)
+    assert not machine.ran("sudo")
+
+
+def test_an_installed_sysctl_file_the_kernel_does_not_hold_is_applied_without_a_new_copy(tmp_path):
+    source, target = _sysctl_repo(tmp_path)
+    target.mkdir(parents=True)
+    destination = target / "99-inotify.conf"
+    destination.write_text(source.read_text())
+    machine = Machine(outputs={("sysctl", "-n", "fs.inotify.max_user_instances"): "128\n"})
+    ctx = make(tmp_path, machine)
+    assert ss.sysctl_pending(ctx, target) == ["99-inotify.conf"]
+    assert ss.install_sysctl(ctx, target)
+    assert [c for c in machine.commands if c[0] == "sudo"] == [["sudo", "sysctl", "-p", str(destination)]]
+    assert ctx.changes.entries() == []
+
+
+def test_a_sysctl_file_stays_pending_after_its_reload_failed(tmp_path):
+    source, target = _sysctl_repo(tmp_path)
+    target.mkdir(parents=True)
+    (target / "99-inotify.conf").write_text(source.read_text())
+    machine = Machine(failing=[("sudo", "sysctl")], outputs={("sysctl", "-n", "fs.inotify.max_user_instances"): "128\n"})
+    ctx = make(tmp_path, machine)
+    assert not ss.install_sysctl(ctx, target)
+    assert ss.sysctl_pending(ctx, target) == ["99-inotify.conf"]
+
+
+def test_an_unreadable_installed_sysctl_file_is_pending_instead_of_aborting_the_plan(tmp_path, monkeypatch):
+    source, target = _sysctl_repo(tmp_path)
+    target.mkdir(parents=True)
+    destination = target / "99-inotify.conf"
+    destination.write_text(source.read_text())
+    real_read_bytes = Path.read_bytes
+
+    def read_bytes(path):
+        if path == destination:
+            raise PermissionError(path)
+        return real_read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    assert ss.sysctl_pending(make(tmp_path, Machine(outputs=_KERNEL_APPLIED)), target) == ["99-inotify.conf"]
+
+
+def test_a_changed_sysctl_file_is_installed_again(tmp_path):
+    _, target = _sysctl_repo(tmp_path)
+    target.mkdir(parents=True)
+    (target / "99-inotify.conf").write_text("fs.inotify.max_user_instances = 128\n")
+    assert ss.sysctl_pending(make(tmp_path, Machine()), target) == ["99-inotify.conf"]
+
+
+def test_sysctl_settings_are_not_installed_in_a_dry_run(tmp_path):
+    _, target = _sysctl_repo(tmp_path)
+    machine = Machine()
+    assert ss.install_sysctl(make(tmp_path, machine, dry_run=True), target)
+    assert machine.commands == []
+
+
+def test_a_failed_sysctl_install_stops_the_step_and_is_not_tracked(tmp_path):
+    _, target = _sysctl_repo(tmp_path)
+    ctx = make(tmp_path, Machine(failing=[("sudo", "install")]))
+    assert not ss.install_sysctl(ctx, target)
+    assert ctx.changes.entries() == []
+
+
+def test_the_root_stow_leaves_sysctl_files_to_the_install_step(tmp_path, on_path):
+    machine = Machine()
+    assert ss.disable_snapd(make(tmp_path, machine))
+    assert "--ignore=sysctl\\.d" in machine.commands[0]
