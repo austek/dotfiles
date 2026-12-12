@@ -164,34 +164,37 @@ def _installed_copy(source: Path, target: Path) -> bool:
         return False
 
 
-def _kernel_settings(source: Path) -> list[tuple[str, str]]:
-    lines = (line.strip() for line in source.read_text().splitlines())
-    pairs = (line.split("=", 1) for line in lines if "=" in line and not line.startswith(("#", ";")))
-    return [(key.strip(), " ".join(value.split())) for key, value in pairs]
+def _unapplied_path(ctx: SystemContext) -> Path:
+    return ctx.t.home / ".local/state/dotfiles-setup/sysctl-unapplied"
 
 
-def _applied(ctx: SystemContext, source: Path) -> bool:
-    """Whether the running kernel already holds every setting of `source`."""
-    for key, value in _kernel_settings(source):
-        done = ctx.t.run(["sysctl", "-n", key], capture_output=True, text=True)
-        if done.returncode != 0 or " ".join((done.stdout or "").split()) != value:
-            return False
-    return True
+def _unapplied(ctx: SystemContext) -> set[str]:
+    try:
+        return set(_unapplied_path(ctx).read_text().split())
+    except OSError:
+        return set()
+
+
+def _remember_unapplied(ctx: SystemContext, names: set[str]) -> None:
+    path = _unapplied_path(ctx)
+    if not names:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(sorted(names)) + "\n")
 
 
 def sysctl_pending(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> list[str]:
-    """Names of the sysctl files that are not regular copies of the checkout's file in `target`, or not applied."""
-    return [
-        source.name for source in _sysctl_sources(ctx)
-        if not (_installed_copy(source, target) and _applied(ctx, source))
-    ]
+    """Names of the sysctl files that are not regular copies of the checkout's file in `target`, or failed to apply."""
+    unapplied = _unapplied(ctx)
+    return [s.name for s in _sysctl_sources(ctx) if s.name in unapplied or not _installed_copy(s, target)]
 
 
 def install_sysctl(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> bool:
     """Installs the pending sysctl files into `target` as regular files, then applies each with `sysctl -p`.
 
     `systemd-sysctl` did not apply a symlink into `/home` at boot, so a replaced file is backed up first.
-    A file that is installed but not yet applied is applied again without a new copy.
+    A file whose `sysctl -p` failed stays pending in a state file and is applied again without a new copy.
     """
     logger = ctx.t.logger
     logger.step("Step 2c: Installing sysctl settings as regular files...")
@@ -223,10 +226,12 @@ def _install_sysctl_file(ctx: SystemContext, destination: Path) -> bool:
 
 def _apply_sysctl_files(ctx: SystemContext, destinations: list[Path]) -> bool:
     """Applies each file on its own: `sysctl --system` also fails on an unrelated setting the kernel rejects."""
-    for destination in destinations:
+    for index, destination in enumerate(destinations):
         if not ctx.quiet("sudo", "sysctl", "-p", str(destination)):
             ctx.t.logger.warn(f"Could not apply {destination}; once the setting is fixed, run `sudo sysctl -p {destination}`.")
+            _remember_unapplied(ctx, _unapplied(ctx) | {d.name for d in destinations[index:]})
             return False
+    _remember_unapplied(ctx, _unapplied(ctx) - {d.name for d in destinations})
     return True
 
 
