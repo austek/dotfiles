@@ -260,9 +260,41 @@ def test_sysctl_settings_are_installed_as_regular_files_and_reloaded(tmp_path):
     assert ss.install_sysctl(ctx, target)
     assert machine.commands == [
         ["sudo", "install", "-m", "0644", str(source), str(target / "99-inotify.conf")],
-        ["sudo", "sysctl", "--system"],
+        ["sudo", "sysctl", "-p", str(target / "99-inotify.conf")],
     ]
     assert ctx.changes.entries() == [f"FILE_CREATED:{target / '99-inotify.conf'}"]
+
+
+def test_an_existing_sysctl_file_is_moved_aside_and_recorded_before_the_new_one(tmp_path, monkeypatch):
+    source, target = _sysctl_repo(tmp_path)
+    target.mkdir(parents=True)
+    destination = target / "99-inotify.conf"
+    destination.symlink_to(source)
+    monkeypatch.setattr("time.time", lambda: 1234.0)
+    machine = Machine()
+    ctx = make(tmp_path, machine)
+    assert ss.install_sysctl(ctx, target)
+    backup = f"{destination}.backup-1234"
+    assert machine.commands[0] == ["sudo", "mv", str(destination), backup]
+    assert ctx.changes.entries() == [f"FILE_BACKUP:{backup}|{destination}", f"FILE_CREATED:{destination}"]
+
+
+def test_a_failed_sysctl_reload_fails_the_step_and_names_the_command_to_rerun(tmp_path, capsys):
+    _, target = _sysctl_repo(tmp_path)
+    ctx = make(tmp_path, Machine(failing=[("sudo", "sysctl")]))
+    assert not ss.install_sysctl(ctx, target)
+    assert f"sudo sysctl -p {target / '99-inotify.conf'}" in capsys.readouterr().out
+
+
+def test_a_failed_sysctl_move_aside_installs_nothing(tmp_path):
+    source, target = _sysctl_repo(tmp_path)
+    target.mkdir(parents=True)
+    (target / "99-inotify.conf").symlink_to(source)
+    machine = Machine(failing=[("sudo", "mv")])
+    ctx = make(tmp_path, machine)
+    assert not ss.install_sysctl(ctx, target)
+    assert not machine.ran("sudo", "install")
+    assert ctx.changes.entries() == []
 
 
 def test_a_sysctl_symlink_into_the_checkout_is_replaced(tmp_path):

@@ -173,12 +173,32 @@ def install_sysctl(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> bool:
         return True
     if dry_run_all(ctx.t, f"Would install {', '.join(pending)} into {target} and reload the sysctl settings"):
         return True
-    for name in pending:
-        destination = target / name
-        if not ctx.quiet("sudo", "install", "-m", "0644", str(ctx.dotfiles_dir / SYSCTL_SOURCE / name), str(destination)):
+    destinations = [target / name for name in pending]
+    installed = all(_install_sysctl_file(ctx, destination) for destination in destinations)
+    return installed and _apply_sysctl_files(ctx, destinations)
+
+
+def _install_sysctl_file(ctx: SystemContext, destination: Path) -> bool:
+    """Moves an existing `destination` aside, then installs the checkout's file; rollback restores the old one."""
+    if destination.is_symlink() or destination.exists():
+        backup = f"{destination}.backup-{int(time.time())}"
+        if not ctx.quiet("sudo", "mv", str(destination), backup):
             return False
-        ctx.track(f"FILE_CREATED:{destination}")
-    return ctx.quiet("sudo", "sysctl", "--system")
+        ctx.track(f"FILE_BACKUP:{backup}|{destination}")
+    source = ctx.dotfiles_dir / SYSCTL_SOURCE / destination.name
+    if not ctx.quiet("sudo", "install", "-m", "0644", str(source), str(destination)):
+        return False
+    ctx.track(f"FILE_CREATED:{destination}")
+    return True
+
+
+def _apply_sysctl_files(ctx: SystemContext, destinations: list[Path]) -> bool:
+    """Applies each file on its own: `sysctl --system` also fails on an unrelated setting the kernel rejects."""
+    for destination in destinations:
+        if not ctx.quiet("sudo", "sysctl", "-p", str(destination)):
+            ctx.t.logger.warn(f"Could not apply {destination}; once the setting is fixed, run `sudo sysctl -p {destination}`.")
+            return False
+    return True
 
 
 def strip_snap_from_system_path(ctx: SystemContext, env_file: Path = Path("/etc/environment")) -> bool:

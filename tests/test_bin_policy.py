@@ -294,7 +294,7 @@ PRIVILEGED_MODULES: dict[str, tuple[str, frozenset[str]]] = {
     ),
     "system_steps.py": (
         "system stage: system config, backed up before editing",
-        frozenset({"apt-get", "snap", "stow", "cp", "sed", "groupadd", "usermod", "true", "-v", "install", "sysctl"}),
+        frozenset({"apt-get", "snap", "stow", "cp", "sed", "groupadd", "usermod", "true", "-v", "install", "sysctl", "mv"}),
     ),
     "uninstallers.py": (
         "system stage: removes a retired root-owned install and refreshes the desktop caches",
