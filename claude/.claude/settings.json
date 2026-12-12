@@ -84,6 +84,11 @@
     ]
   },
   "model": "sonnet",
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
   "env": {
     "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000"
   },
