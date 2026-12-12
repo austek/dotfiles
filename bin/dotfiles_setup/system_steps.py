@@ -216,8 +216,8 @@ def install_sysctl(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> bool:
 
 
 def _install_and_mark_sysctl_file(ctx: SystemContext, destination: Path) -> bool:
-    """Installs `destination` and records it as unapplied, so an interrupted run applies it on the next one."""
-    return _install_sysctl_file(ctx, destination) and _store_unapplied(ctx, _unapplied(ctx) | {destination.name})
+    """Records `destination` as unapplied before installing it, so a run interrupted after the copy applies it next time."""
+    return _store_unapplied(ctx, _unapplied(ctx) | {destination.name}) and _install_sysctl_file(ctx, destination)
 
 
 def _install_sysctl_file(ctx: SystemContext, destination: Path) -> bool:

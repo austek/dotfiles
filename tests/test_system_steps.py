@@ -367,7 +367,14 @@ def test_a_copied_sysctl_file_stays_pending_when_a_later_copy_fails(tmp_path):
     target.mkdir(parents=True)
     for source in (first, second):
         (target / source.name).write_text(source.read_text())
-    assert ss.sysctl_pending(ctx, target) == [second.name]
+    assert sorted(ss.sysctl_pending(ctx, target)) == sorted([first.name, second.name])
+
+
+def test_a_sysctl_file_is_recorded_as_pending_before_its_copy_runs(tmp_path):
+    first, _second, target = _two_sysctl_files(tmp_path)
+    machine = Machine(failing=[("sudo", "install", "-m", "0644", str(first))])
+    assert not ss.install_sysctl(make(tmp_path, machine), target)
+    assert first.name in _marker(tmp_path).read_text().split()
 
 
 def test_only_the_files_that_failed_stay_in_the_pending_record(tmp_path):
