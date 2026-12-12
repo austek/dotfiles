@@ -2,8 +2,8 @@ name: Sonar fork scan
 
 # Runs with SONAR_TOKEN for fork pull requests, so no step may execute anything
 # from the fork. Only coverage.xml comes from the fork-built artifact. The
-# sources come from the base repository and sonar-project.properties comes from
-# the default branch.
+# sources are the fork's pull request head, fetched by SHA from this repository
+# and scanned as data. sonar-project.properties comes from the default branch.
 
 on:
   workflow_run:

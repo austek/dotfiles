@@ -164,7 +164,10 @@ def sysctl_pending(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> list[str
 
 
 def install_sysctl(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> bool:
-    """Copies the sysctl files into `target`: `systemd-sysctl` did not apply a symlink into `/home` at boot."""
+    """Installs the pending sysctl files into `target` as regular files, then applies each with `sysctl -p`.
+
+    `systemd-sysctl` did not apply a symlink into `/home` at boot, so a replaced file is backed up first.
+    """
     logger = ctx.t.logger
     logger.step("Step 2c: Installing sysctl settings as regular files...")
     pending = sysctl_pending(ctx, target)

@@ -2,5 +2,6 @@ rules:
   dangerous-triggers:
     ignore:
       # sonar-fork-scan.yml holds SONAR_TOKEN and reads fork output as data only: coverage.xml
-      # from the artifact, sources fetched from this repository, scan config from the default branch.
+      # from the artifact, the fork's sources fetched by SHA and scanned as data, scan config from the
+      # default branch. A step that runs fork code makes this ignore unsafe.
       - sonar-fork-scan.yml
