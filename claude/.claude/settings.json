@@ -70,7 +70,9 @@
       "Bash(rtk git push *:main*)",
       "Bash(rtk git push *:master*)",
       "Bash(rtk git push *refs/heads/main*)",
-      "Bash(rtk git push *refs/heads/master*)"
+      "Bash(rtk git push *refs/heads/master*)",
+      "Read(~/.config/dotfiles/secrets.env)",
+      "Read(~/.zshrc.secret)"
     ],
     "defaultMode": "auto"
   },
