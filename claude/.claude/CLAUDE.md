@@ -47,10 +47,6 @@ Write plain English that a reader understands on the first pass.
   - No commented-out code (git history holds it). Rename over commenting a name.
   - Scratch/working notes during a session: prefix `CLAUDENOTE:`, strip all before the final commit.
 
-# Default JVM Stack (when the repo is silent)
-- **Java**: `Optional`, `List.of()`, `Stream`. `sealed interface` + `switch` > `instanceof`. Records > POJOs. Errors through the repo's existing result type; with none, Vavr `Either` or checked exceptions. No raw types/casts.
-- **Scala**: No `var`, `null`, `return`. `map`/`fold` > loops. `Either`/`IO` > exceptions.
-
 # Code Exploration & Navigation
 - **Surgical Inspection**: Never dump whole files to inspect definitions. Use `Grep`/`rg` to locate, then a targeted `Read` with `offset` and `limit`.
 - **Resolve Before Use**: Never guess a path or pass a placeholder symbol name. Locate the symbol or file with `Grep`, `rg` or `fd` first, then `Read` the resolved result. Pass this to subagents.
