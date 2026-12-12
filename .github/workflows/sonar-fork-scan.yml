@@ -131,7 +131,8 @@ jobs:
             exit 1
           fi
           rm -rf workspace/coverage.xml
-          cp "$REPORT" workspace/coverage.xml
+          # The report names the runner path of the run that made it; point it at the analyzed checkout.
+          sed -E "s#<source>[^<]*</source>#<source>${GITHUB_WORKSPACE}/workspace</source>#g" "$REPORT" > workspace/coverage.xml
 
       - name: Check out the default branch's scan config
         if: steps.pr.outputs.number != ''
