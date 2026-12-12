@@ -337,6 +337,55 @@ def test_a_rerun_applies_a_failed_sysctl_file_without_a_new_copy_and_clears_it(t
     assert ss.sysctl_pending(ctx, target) == []
 
 
+def _two_sysctl_files(tmp_path, installed=False):
+    first, target = _sysctl_repo(tmp_path)
+    second = first.with_name("98-net.conf")
+    second.write_text("net.core.somaxconn = 4096\n")
+    if installed:
+        target.mkdir(parents=True)
+        for source in (first, second):
+            (target / source.name).write_text(source.read_text())
+    return first, second, target
+
+
+def _marker(tmp_path):
+    return tmp_path / ".local/state/dotfiles-setup/sysctl-unapplied"
+
+
+def test_a_failed_sysctl_reload_does_not_skip_the_files_after_it(tmp_path):
+    first, second, target = _two_sysctl_files(tmp_path)
+    machine = Machine(failing=[("sudo", "sysctl", "-p", str(target / second.name))])
+    assert not ss.install_sysctl(make(tmp_path, machine), target)
+    assert ["sudo", "sysctl", "-p", str(target / first.name)] in machine.commands
+
+
+def test_a_copied_sysctl_file_stays_pending_when_a_later_copy_fails(tmp_path):
+    first, second, target = _two_sysctl_files(tmp_path)
+    machine = Machine(failing=[("sudo", "install", "-m", "0644", str(first))])
+    ctx = make(tmp_path, machine)
+    assert not ss.install_sysctl(ctx, target)
+    target.mkdir(parents=True)
+    for source in (first, second):
+        (target / source.name).write_text(source.read_text())
+    assert ss.sysctl_pending(ctx, target) == [second.name]
+
+
+def test_only_the_files_that_failed_stay_in_the_pending_record(tmp_path):
+    first, second, target = _two_sysctl_files(tmp_path, installed=True)
+    _marker(tmp_path).parent.mkdir(parents=True)
+    _marker(tmp_path).write_text(f"{first.name}\n{second.name}\n")
+    machine = Machine(failing=[("sudo", "sysctl", "-p", str(target / second.name))])
+    assert not ss.install_sysctl(make(tmp_path, machine), target)
+    assert _marker(tmp_path).read_text().split() == [second.name]
+
+
+def test_an_unwritable_pending_record_fails_the_step_instead_of_raising(tmp_path, capsys):
+    _, target = _sysctl_repo(tmp_path)
+    (tmp_path / ".local").write_text("not a directory")
+    assert not ss.install_sysctl(make(tmp_path, Machine()), target)
+    assert str(_marker(tmp_path)) in capsys.readouterr().out
+
+
 def test_an_unreadable_installed_sysctl_file_is_pending_instead_of_aborting_the_plan(tmp_path, monkeypatch):
     source, target = _sysctl_repo(tmp_path)
     target.mkdir(parents=True)

@@ -175,13 +175,18 @@ def _unapplied(ctx: SystemContext) -> set[str]:
         return set()
 
 
-def _remember_unapplied(ctx: SystemContext, names: set[str]) -> None:
+def _store_unapplied(ctx: SystemContext, names: set[str]) -> bool:
     path = _unapplied_path(ctx)
-    if not names:
-        path.unlink(missing_ok=True)
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(sorted(names)) + "\n")
+    try:
+        if names:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("\n".join(sorted(names)) + "\n")
+        else:
+            path.unlink(missing_ok=True)
+    except OSError as error:
+        ctx.t.logger.warn(f"Could not update {path}: {error}")
+        return False
+    return True
 
 
 def sysctl_pending(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> list[str]:
@@ -206,8 +211,13 @@ def install_sysctl(ctx: SystemContext, target: Path = SYSCTL_TARGET) -> bool:
         return True
     destinations = [target / name for name in pending]
     stale = [d for d in destinations if not _installed_copy(ctx.dotfiles_dir / SYSCTL_SOURCE / d.name, target)]
-    installed = all(_install_sysctl_file(ctx, destination) for destination in stale)
+    installed = all(_install_and_mark_sysctl_file(ctx, destination) for destination in stale)
     return installed and _apply_sysctl_files(ctx, destinations)
+
+
+def _install_and_mark_sysctl_file(ctx: SystemContext, destination: Path) -> bool:
+    """Installs `destination` and records it as unapplied, so an interrupted run applies it on the next one."""
+    return _install_sysctl_file(ctx, destination) and _store_unapplied(ctx, _unapplied(ctx) | {destination.name})
 
 
 def _install_sysctl_file(ctx: SystemContext, destination: Path) -> bool:
@@ -226,13 +236,16 @@ def _install_sysctl_file(ctx: SystemContext, destination: Path) -> bool:
 
 def _apply_sysctl_files(ctx: SystemContext, destinations: list[Path]) -> bool:
     """Applies each file on its own: `sysctl --system` also fails on an unrelated setting the kernel rejects."""
-    for index, destination in enumerate(destinations):
-        if not ctx.quiet("sudo", "sysctl", "-p", str(destination)):
-            ctx.t.logger.warn(f"Could not apply {destination}; once the setting is fixed, run `sudo sysctl -p {destination}`.")
-            _remember_unapplied(ctx, _unapplied(ctx) | {d.name for d in destinations[index:]})
-            return False
-    _remember_unapplied(ctx, _unapplied(ctx) - {d.name for d in destinations})
-    return True
+    results = [_apply_sysctl_file(ctx, destination) for destination in destinations]
+    return all(results)
+
+
+def _apply_sysctl_file(ctx: SystemContext, destination: Path) -> bool:
+    if not ctx.quiet("sudo", "sysctl", "-p", str(destination)):
+        ctx.t.logger.warn(f"Could not apply {destination}; once the setting is fixed, run `sudo sysctl -p {destination}`.")
+        _store_unapplied(ctx, _unapplied(ctx) | {destination.name})
+        return False
+    return _store_unapplied(ctx, _unapplied(ctx) - {destination.name})
 
 
 def strip_snap_from_system_path(ctx: SystemContext, env_file: Path = Path("/etc/environment")) -> bool:
