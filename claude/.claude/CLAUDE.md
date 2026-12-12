@@ -72,7 +72,8 @@ Every rule in this section exists to cut token cost: big outputs stay in context
 
 # Tickets & Modifying Code
 - **Verify**: Use `verifying-code-claims` skill to trace a change's actual effect.
-- **Overfitting Check (TDD)**: After tests pass, dispatch a separate subagent to check whether the implementation special-cases the tests instead of the behavior. Before any push to a shared branch, get an independent recheck; one subagent run covers both when it sees the final diff. Never edit tests to make them pass.
+- **Review chain**: Scale it by diff size and risk. A diff over 200 changed lines, or one that touches CI, auth, rollback or sudo code, gets the full chain below. A smaller diff gets a self-review and the `comment-analyzer` run.
+- **Overfitting Check (TDD)**: In the full chain, after tests pass, dispatch a separate subagent to check whether the implementation special-cases the tests instead of the behavior. Before any push to a shared branch, get an independent recheck; one subagent run covers both when it sees the final diff. Never edit tests to make them pass.
 - **One Recheck**: After one independent recheck, fix its findings, then stop and ask before another recheck or rework round.
 - **Guards**: Never silently absorb/disable security or lint guards. Never add NOSONAR or `#[allow]` to clear an issue; fix the code. A guard exemption needs a written reason in the config and the user's approval. Fix idempotently.
 - **Merge Safety**: Before any merge or push that overwrites content (`-s ours`, force, squash of divergent trees), list what it discards (files, dependency bumps, security fixes) and ask.
