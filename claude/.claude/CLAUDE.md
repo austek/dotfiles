@@ -73,7 +73,7 @@ Write plain English that a reader understands on the first pass.
 - **Verify**: Use `verifying-code-claims` skill to trace a change's actual effect.
 - **Overfitting Check (TDD)**: After tests pass, dispatch a separate subagent to check whether the implementation special-cases the tests instead of the behavior. Before any push to a shared branch, get an independent recheck; one subagent run covers both when it sees the final diff. Never edit tests to make them pass.
 - **One Recheck**: After one independent recheck, fix its findings, then stop and ask before another recheck or rework round.
-- **Guards**: Never silently absorb/disable security or lint guards. Never add NOSONAR or `#[allow]` to clear an issue; fix the code. Fix idempotently.
+- **Guards**: Never silently absorb/disable security or lint guards. Never add NOSONAR or `#[allow]` to clear an issue; fix the code. A guard exemption needs a written reason in the config and the user's approval. Fix idempotently.
 - **Merge Safety**: Before any merge or push that overwrites content (`-s ours`, force, squash of divergent trees), list what it discards (files, dependency bumps, security fixes) and ask.
 - **PRs**: Split mechanical cleanup from semantic changes. Run `pr-review-toolkit:comment-analyzer` on the diff before opening or updating a PR — a hook can grep for markers, not judge whether a comment is load-bearing.
 - **Tickets**: Acceptance Criteria (AC) = "Given X, when Y, then Z". 1 goal per story. Concrete triggers/roles. No implementation details in body. DoD stays in templates.
