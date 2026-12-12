@@ -69,7 +69,7 @@ def no_sudo(monkeypatch):
 def test_steps_run_in_the_order_the_shell_installer_used(tmp_path):
     steps = flow.build_steps(inputs(tmp_path), frozenset(), RollbackLog(tmp_path / "log"))
     assert [name for name, _ in steps] == [
-        "install_core_deps", "disable_snapd", "strip_snap_from_system_path", "configure_apt_sources",
+        "install_core_deps", "disable_snapd", "install_sysctl", "strip_snap_from_system_path", "configure_apt_sources",
         "enable_apt_components", "install_tools", "install_user_binaries", "link_user_tools", "install_ghostty_terminfo", "install_system_tools", "install_packages", "report_upgradable", "install_flatpaks", "remove_flatpaks", "remove_apt_packages",
         "report_unremoved", "report_skipped_sources", "install_post_apt_tools",
         "enable_gpaste_extension",

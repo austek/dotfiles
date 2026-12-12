@@ -70,7 +70,9 @@
       "Bash(rtk git push *:main*)",
       "Bash(rtk git push *:master*)",
       "Bash(rtk git push *refs/heads/main*)",
-      "Bash(rtk git push *refs/heads/master*)"
+      "Bash(rtk git push *refs/heads/master*)",
+      "Read(~/.config/dotfiles/secrets.env)",
+      "Read(~/.zshrc.secret)"
     ],
     "defaultMode": "auto"
   },
@@ -83,9 +85,17 @@
       "Repository visibility: repos under ZirekHQ and hominux are public OSS; treat pushes there as publishing and only include that repo's own work. Repos under ebbwise are private and may handle health data: never copy their content into public repos, issues or PRs"
     ]
   },
+  "includeGitInstructions": false,
   "model": "sonnet",
+  "attribution": {
+    "commit": "",
+    "pr": "",
+    "sessionUrl": false
+  },
   "env": {
-    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000"
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "200000",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+    "DISABLE_TELEMETRY": "1"
   },
   "hooks": {
     "PreToolUse": [

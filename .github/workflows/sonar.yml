@@ -16,10 +16,10 @@ concurrency:
 
 jobs:
   sonar:
-    name: SonarCloud Code Analysis
+    name: Sonar scan
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Fork pull requests get no secrets, so the scan has no token to use.
+    # Fork pull requests get no secrets; sonar-fork-scan.yml scans them.
     if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
 
     steps:

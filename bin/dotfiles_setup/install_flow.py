@@ -41,7 +41,7 @@ from dotfiles_setup.tooling import Tooling, dry_run_all
 Step = tuple[str, Callable[[], bool | None]]
 INTERRUPTED_EXIT_CODE = 130
 SYSTEM_STEPS = frozenset({
-    "install_core_deps", "disable_snapd", "strip_snap_from_system_path", "configure_apt_sources",
+    "install_core_deps", "disable_snapd", "install_sysctl", "strip_snap_from_system_path", "configure_apt_sources",
     "enable_apt_components", "install_system_tools", "install_packages", "upgrade_packages", "remove_apt_packages", "install_github_bins", "configure_docker_group",
     "change_shell", "set_default_terminal", "uninstall_system_tools",
 })
@@ -200,6 +200,7 @@ def build_steps(inputs: FlowInputs, packages: frozenset[str], changes: RollbackL
     return [
         ("install_core_deps", lambda: system_steps.install_core_deps(ctx)),
         ("disable_snapd", lambda: system_steps.disable_snapd(ctx)),
+        ("install_sysctl", lambda: system_steps.install_sysctl(ctx)),
         ("strip_snap_from_system_path", lambda: system_steps.strip_snap_from_system_path(ctx)),
         ("configure_apt_sources", lambda: apt_sources.configure_apt_sources(ctx)),
         ("enable_apt_components", lambda: apt_components.enable_multiverse(ctx)),

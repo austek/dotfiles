@@ -1322,11 +1322,12 @@ def test_start_footholds_fails_when_systemctl_fails(tmp_path):
 def test_stop_footholds_stops_through_a_transient_unit_and_keeps_the_unit_files(tmp_path):
     _installed_unit(tmp_path, "main")
     _installed_unit(tmp_path, "burst")
-    run, calls = _recording_run()
+    run, calls = _failing_run(HAS_SESSION["main"], HAS_SESSION["burst"])
     assert _act(foothold.stop_footholds, tmp_path, run=run) is True
     assert calls == [
         OLD_SESSION_END["main"], OLD_SESSION_END["burst"],
         (*STOP, "claude-foothold.service", "claude-foothold-burst.service"),
+        HAS_SESSION["main"], HAS_SESSION["burst"],
     ]
     assert _units(tmp_path) == ["claude-foothold-burst.service", "claude-foothold.service"]
 
@@ -1334,9 +1335,38 @@ def test_stop_footholds_stops_through_a_transient_unit_and_keeps_the_unit_files(
 def test_stop_footholds_stops_only_the_named_account(tmp_path):
     _installed_unit(tmp_path, "main")
     _installed_unit(tmp_path, "burst")
-    run, calls = _recording_run()
+    run, calls = _failing_run(HAS_SESSION["main"])
     assert _act(foothold.stop_footholds, tmp_path, "main", run=run) is True
-    assert calls == [OLD_SESSION_END["main"], (*STOP, "claude-foothold.service")]
+    assert calls == [OLD_SESSION_END["main"], (*STOP, "claude-foothold.service"), HAS_SESSION["main"]]
+
+
+def test_stop_footholds_confirms_each_session_ended_after_the_stop(tmp_path):
+    _installed_unit(tmp_path, "main")
+    run, calls = _failing_run(HAS_SESSION["main"])
+    assert _act(foothold.stop_footholds, tmp_path, "main", run=run) is True
+    assert calls == [OLD_SESSION_END["main"], (*STOP, "claude-foothold.service"), HAS_SESSION["main"]]
+
+
+def test_stop_footholds_warns_and_fails_when_a_session_outlives_the_stop(tmp_path, capsys):
+    _installed_unit(tmp_path, "main")
+    run, _ = _recording_run()
+    assert _act(foothold.stop_footholds, tmp_path, "main", run=run) is False
+    kill = f"tmux -S {SOCKET['main']} kill-session -t =claude-foothold"
+    assert kill in capsys.readouterr().out
+
+
+def test_stop_footholds_does_not_call_a_session_ended_on_a_permission_error(tmp_path):
+    _installed_unit(tmp_path, "main")
+    denied = "error connecting to /run/user/1000/claude-foothold/claude-foothold (Permission denied)"
+    run, _ = _answering({HAS_SESSION["main"]: (1, denied)})
+    assert _act(foothold.stop_footholds, tmp_path, "main", run=run) is False
+
+
+def test_stop_footholds_checks_nothing_when_the_stop_itself_fails(tmp_path):
+    _installed_unit(tmp_path, "main")
+    run, calls = _failing_run((*STOP, "claude-foothold.service"))
+    assert _act(foothold.stop_footholds, tmp_path, "main", run=run) is False
+    assert HAS_SESSION["main"] not in calls
 
 
 def test_stop_footholds_fails_when_systemd_run_fails(tmp_path):
@@ -1361,7 +1391,7 @@ def test_a_named_account_that_is_not_installed_fails_without_running_anything(tm
 ])
 def test_each_action_prints_its_result_without_verbose(tmp_path, capsys, action, result):
     _installed_unit(tmp_path, "main")
-    extra = {} if action is foothold.stop_footholds else {"path_entries": PATH_ENTRIES}
+    extra = {"run": _failing_run(HAS_SESSION["main"])[0]} if action is foothold.stop_footholds else {"path_entries": PATH_ENTRIES}
     assert _act(action, tmp_path, "main", **extra) is True
     assert result in capsys.readouterr().out
 
@@ -1435,9 +1465,9 @@ def test_an_unwritable_unit_dir_warns_without_raising(tmp_path, capsys):
     assert "Could not set up claude-foothold.service" in capsys.readouterr().out
 
 
-def test_own_tmux_follows_the_runtime_directory_the_launcher_uses(monkeypatch):
+def test_own_tmux_uses_the_service_managers_runtime_directory_whatever_the_caller_sets(monkeypatch):
     monkeypatch.setenv("XDG_RUNTIME_DIR", "/srv/rt/1000")
-    assert foothold._own_tmux("main") == ("tmux", "-S", "/srv/rt/1000/claude-foothold/claude-foothold")
+    assert foothold._own_tmux("main") == ("tmux", "-S", SOCKET["main"])
 
 
 def test_install_treats_a_hung_caller_lookup_as_an_unknown_session(tmp_path, monkeypatch):
@@ -1794,7 +1824,8 @@ def test_retiring_legacy_units_goes_on_after_one_whose_check_hangs(tmp_path):
 
 
 def test_attach_hint_quotes_a_socket_path_with_spaces(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "user runtime"))
+    spaced = foothold._own_tmux("main", str(tmp_path / "user runtime"))
+    monkeypatch.setattr(foothold, "_own_tmux", lambda account, runtime_dir=None: spaced)
     _installed_unit(tmp_path)
     run, _ = _recording_run()
     assert _restart(tmp_path, run=run) is True
@@ -1804,9 +1835,9 @@ def test_attach_hint_quotes_a_socket_path_with_spaces(tmp_path, monkeypatch, cap
 
 def test_stop_ends_the_old_default_server_session_before_stopping_the_units(tmp_path):
     _installed_unit(tmp_path, "main")
-    run, calls = _recording_run()
+    run, calls = _failing_run(HAS_SESSION["main"])
     assert _act(foothold.stop_footholds, tmp_path, run=run) is True
-    assert calls == [OLD_SESSION_END["main"], (*STOP, "claude-foothold.service")]
+    assert calls == [OLD_SESSION_END["main"], (*STOP, "claude-foothold.service"), HAS_SESSION["main"]]
 
 
 def test_stop_still_stops_the_units_when_the_old_session_cannot_be_ended_from_here(tmp_path, monkeypatch):
