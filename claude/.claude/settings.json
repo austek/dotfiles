@@ -175,6 +175,7 @@
     "dev-utilities@ustekai-skills": true,
     "feature-dev@claude-plugins-official": false,
     "language-personas@ustekai-skills": true,
+    "language-personas-extra@ustekai-skills": false,
     "pr-review-toolkit@claude-plugins-official": true,
     "pr-workflow-oss@ustekai-skills": true,
     "productivity@ustekai-skills": true,
