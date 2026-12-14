@@ -4,9 +4,8 @@ on:
   schedule:
     - cron: '47 2 * * *'
   workflow_dispatch:
+  # Runs on every PR: a required check that never starts stays pending.
   pull_request:
-    paths:
-      - packages/checksums.txt
 
 permissions:
   contents: read
@@ -60,10 +59,10 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          mapfile -t urls < <(git diff -U0 "$BASE_SHA" HEAD -- packages/checksums.txt \
-            | sed -n 's/^+[0-9a-f]\{64\}  //p')
+          diff="$(git diff -U0 "$BASE_SHA" HEAD -- packages/checksums.txt)"
+          mapfile -t urls < <(sed -n 's/^+[[:space:]]*[0-9a-f]\{64\}[[:space:]]\{1,\}\([^[:space:]#]\{1,\}\).*/\1/p' <<<"$diff")
           if [ "${#urls[@]}" -eq 0 ]; then
             echo "No pinned URL added or changed."
             exit 0
           fi
-          python3 -I scripts/pin_checksums.py --check "${urls[@]}"
+          python3 -I scripts/pin_checksums.py --check --exact "${urls[@]}"

@@ -38,8 +38,10 @@ def _measure(url: str, recorded: str, fetch: Fetch) -> Pin:
         return Pin(url, recorded, None, str(error))
 
 
-def _wanted(url: str, filters: Sequence[str]) -> bool:
-    return not filters or any(part in url for part in filters)
+def _wanted(url: str, filters: Sequence[str], exact: bool = False) -> bool:
+    if not filters:
+        return True
+    return url in filters if exact else any(part in url for part in filters)
 
 
 def _malformed(line: str, filters: Sequence[str]) -> Pin | None:
@@ -50,21 +52,21 @@ def _malformed(line: str, filters: Sequence[str]) -> Pin | None:
     return Pin(entry, "", None, "not a '<sha256>  <url>' entry")
 
 
-def _pin_line(line: str, filters: Sequence[str], fetch: Fetch) -> tuple[str, Pin | None]:
+def _pin_line(line: str, filters: Sequence[str], fetch: Fetch, exact: bool) -> tuple[str, Pin | None]:
     match = _LINE.match(line)
     if match is None:
         return line, _malformed(line, filters)
-    if not _wanted(match["url"], filters):
+    if not _wanted(match["url"], filters, exact):
         return line, None
     pin = _measure(match["url"], match["digest"], fetch)
     return (line.replace(pin.recorded, pin.actual, 1) if pin.stale and pin.actual else line), pin
 
 
-def pin_text(text: str, filters: Sequence[str], fetch: Fetch) -> tuple[str, list[Pin]]:
+def pin_text(text: str, filters: Sequence[str], fetch: Fetch, *, exact: bool = False) -> tuple[str, list[Pin]]:
     pins: list[Pin] = []
     lines: list[str] = []
     for line in text.splitlines(keepends=True):
-        new_line, pin = _pin_line(line, filters, fetch)
+        new_line, pin = _pin_line(line, filters, fetch, exact)
         lines.append(new_line)
         if pin is not None:
             pins.append(pin)
@@ -83,14 +85,15 @@ def _report(pins: Sequence[Pin]) -> None:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pin", description="Re-record stale digests in packages/checksums.txt.")
-    parser.add_argument("filter", nargs="*", help="only URLs containing one of these substrings")
+    parser.add_argument("filter", nargs="*", help="only URLs containing one of these (equal to one with --exact)")
     parser.add_argument("--check", action="store_true", help="report only; exit 1 on a stale digest or a failed download")
+    parser.add_argument("--exact", action="store_true", help="match filters against the whole URL")
     return parser
 
 
 def main(argv: Sequence[str] | None = None, path: Path = DEFAULT_PATH, fetch: Fetch = fetch_bytes_https) -> int:
     args = _parser().parse_args(argv)
-    new_text, pins = pin_text(path.read_text(), args.filter, fetch)
+    new_text, pins = pin_text(path.read_text(), args.filter, fetch, exact=args.exact)
     if not pins:
         print("No URL in the checksums file matched.")
         return 1

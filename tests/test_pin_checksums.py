@@ -58,6 +58,20 @@ def test_a_filter_limits_which_urls_are_downloaded(tmp_path):
     assert asked == [URL_B]
 
 
+def test_exact_skips_a_pinned_url_that_only_contains_the_filter():
+    with_query = f"{URL_A}?rcupdate=false"
+    text = f"{digest(b'a')}  {URL_A}\n{digest(b'q')}  {with_query}\n"
+    _, pins = pc.pin_text(text, [URL_A], serving(**{URL_A: b"a"}), exact=True)
+    assert [p.url for p in pins] == [URL_A]
+
+
+def test_the_exact_flag_matches_whole_urls_only(tmp_path, capsys):
+    path = checksums(tmp_path, b=b"b")
+    assert pc.main(["--exact", "tool.deb"], path, serving()) == 1
+    assert "No URL" in capsys.readouterr().out
+    assert pc.main(["--exact", URL_B], path, serving(**{URL_B: b"b"})) == 0
+
+
 def test_a_filter_that_matches_nothing_fails(tmp_path, capsys):
     path = checksums(tmp_path)
     assert pc.main(["nope"], path, serving()) == 1
