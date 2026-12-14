@@ -122,6 +122,8 @@ Repos live at `$WORKSPACE_ROOT/<group>/<repo>`. Two levels, never deeper.
 - **Dotfiles repos**: Edit `$WORKSPACE_ROOT/austek/dotfiles`, `dotfiles-overlay` and `ustekai-skills`, never `~/.dotfiles` or `~/.dotfiles-overlay`, which are live checkouts that `dfctl propose` saves. Branch from `origin/main`. Never run `dfctl apply` or `stow` from a worktree.
 
 # Worktrees
+Work in the repo's clone under `$WORKSPACE_ROOT`, never in a live checkout in `$HOME` such as `~/.dotfiles` or `~/.dotfiles-overlay`. "Main checkout" means that clone. Work in it when all of these hold: it is on the default branch, it has no modified or staged tracked files, and no other session or agent is using the repo. Untracked files do not count. Branch from the fetched `origin/<default-branch>` (`upstream/<default-branch>` for a fork), and switch back to the default branch when the work is pushed. Switch with `--no-overwrite-ignore`, so an ignored file is never overwritten; when the switch fails, create a worktree instead. Otherwise create a worktree, as described below. This overrides a skill's worktree default.
+
 Create all worktrees in `<repo>/.claude/worktrees/<slug>`, where `<repo>` is the main checkout. Use the native worktree tool; otherwise `git worktree add <repo>/.claude/worktrees/<slug> -b <branch> origin/<default-branch>` (`upstream/<default-branch>` for a fork). Never use `.worktrees/`, `<repo>-wt/`, sibling folders or `/tmp`. This overrides skill defaults. Before creating one by hand, run `git -C <repo> check-ignore -q .claude/worktrees/x`; if it fails, add `.claude/worktrees/` to `<repo>/.git/info/exclude`.
 
 # Resource Limits

@@ -206,10 +206,14 @@ cmd_repo_add() {
   printf '%s' "$REG_PASS" | helm repo add --force-update "$1" "$2" --username "$REG_USER" --password-stdin
 }
 
+sha256() {
+  if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi
+}
+
 secret_name() {
-  name=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9.-' '-')
-  [ "$name" = "$1" ] && { printf '%s' "$name"; return 0; }
-  printf '%s-%s' "$name" "$(printf '%s' "$1" | cksum | cut -d ' ' -f 1)"
+  label=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | cut -c 1-200 | sed 's/--*/-/g; s/^-//; s/-$//')
+  digest=$(printf '%s' "$1" | sha256 | cut -c 1-10)
+  printf '%s-%s' "${label:-registry}" "$digest"
 }
 
 docker_hosts() {
