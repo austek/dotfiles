@@ -47,7 +47,7 @@ def package_lines(stow_file: Path) -> list[str]:
     return [line for line in lines if line and not line.startswith("#")]
 
 
-def overlay_packages(plan: StowPlan) -> list[str]:
+def listed_overlay_packages(plan: StowPlan) -> list[str]:
     """Packages for every preset (`.stow-packages`), then those scoped to this one (`.stow-packages.<preset>`)."""
     if plan.overlay_root is None:
         return []
@@ -55,14 +55,25 @@ def overlay_packages(plan: StowPlan) -> list[str]:
     return list(dict.fromkeys(name for file in files if file.is_file() for name in package_lines(file)))
 
 
+def missing_overlay_packages(plan: StowPlan) -> list[str]:
+    return [p for p in listed_overlay_packages(plan) if not (plan.overlay_root / p).is_dir()]
+
+
+def overlay_packages(plan: StowPlan) -> list[str]:
+    """Listed packages whose directory exists in the overlay; stow aborts on a missing one."""
+    missing = set(missing_overlay_packages(plan))
+    return [p for p in listed_overlay_packages(plan) if p not in missing]
+
+
 def other_preset_packages(plan: StowPlan) -> list[str]:
-    """Packages scoped to other presets only; a package this preset also lists is never returned."""
+    """Packages with a directory that only other presets list; one this preset also lists is never returned."""
     if plan.overlay_root is None:
         return []
     own = f"{STOW_PACKAGES_FILE}.{plan.preset}"
     scoped = sorted(f for f in plan.overlay_root.glob(f"{STOW_PACKAGES_FILE}.*") if f.name != own and f.is_file())
-    keep = set(overlay_packages(plan))
-    return [name for name in dict.fromkeys(n for f in scoped for n in package_lines(f)) if name not in keep]
+    keep = set(listed_overlay_packages(plan))
+    names = dict.fromkeys(n for f in scoped for n in package_lines(f))
+    return [name for name in names if name not in keep and (plan.overlay_root / name).is_dir()]
 
 
 def _conflicts(output: str) -> list[str]:
@@ -281,6 +292,8 @@ def unstow_other_preset_packages(plan: StowPlan) -> None:
 def stow_overlay_to_home(plan: StowPlan) -> bool:
     if plan.overlay_root is None:
         return True
+    for name in missing_overlay_packages(plan):
+        plan.t.logger.warn(f"Overlay package '{name}' is listed in {plan.overlay_root} but has no directory there. Skipping it.")
     packages = overlay_packages(plan)
     if not packages:
         plan.t.logger.info(f"No overlay packages for preset '{plan.preset}' ({plan.overlay_root}). Skipping overlay stow.")

@@ -282,6 +282,18 @@ def test_the_private_overlay_replaces_a_public_symlink_and_tracks_its_packages(w
     assert plan.changes.entries() == ["STOW_PRIVATE:claude"]
 
 
+def test_a_listed_overlay_package_without_a_directory_is_skipped_with_a_warning(world, capsys):
+    private = world.tmp / "private"
+    (private / "claude/.claude").mkdir(parents=True)
+    (private / "claude/.claude/CLAUDE.md").write_text("private")
+    write_packages(private / ".stow-packages", "claude", "local")
+    plan, runner = plan_for(world, private=private, force=False)
+    assert stow.stow_overlay_to_home(plan)
+    assert runner.stow_calls()[0][-1] == "claude"
+    assert "local" not in runner.stow_calls()[0]
+    assert "Overlay package 'local'" in capsys.readouterr().out
+
+
 def test_a_non_repo_symlink_at_a_private_path_is_left_alone(world):
     private = world.tmp / "private"
     (private / "local/.local").mkdir(parents=True)
@@ -335,6 +347,14 @@ def test_other_presets_unstow_the_scoped_package_before_any_stow(world):
     first, *rest = runner.stow_calls()
     assert first == ["--delete", f"--target={world.home}", "--verbose=1", "claude-collibra"]
     assert all("--restow" in call for call in rest)
+
+
+def test_a_scoped_package_without_a_directory_does_not_reach_the_unstow(world):
+    private = preset_scoped_overlay(world)
+    write_packages(private / ".stow-packages.work", "claude-collibra", "local")
+    plan, runner = plan_for(world, private=private, force=False, preset="homelab")
+    stow.unstow_other_preset_packages(plan)
+    assert runner.stow_calls() == [["--delete", f"--target={world.home}", "--verbose=1", "claude-collibra"]]
 
 
 def test_unstowing_a_linked_package_records_its_undo(world):
