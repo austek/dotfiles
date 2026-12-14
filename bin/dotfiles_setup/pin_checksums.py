@@ -14,7 +14,7 @@ from dotfiles_setup.checksums import FILE_NAME
 from dotfiles_setup.tooling import fetch_bytes_https
 
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "packages" / FILE_NAME
-_LINE = re.compile(r"^\s*(?P<digest>[0-9a-f]{64})\s+(?P<url>\S+)")
+_LINE = re.compile(r"^\s*(?P<digest>[0-9a-f]{64})\s+(?P<url>[^\s#]+)")
 
 Fetch = Callable[[str], bytes]
 
