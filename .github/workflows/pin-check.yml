@@ -4,7 +4,7 @@ on:
   schedule:
     - cron: '47 2 * * *'
   workflow_dispatch:
-  # No paths filter: a workflow it skips leaves a required check pending.
+  # Runs on every PR: a required check that never starts stays pending.
   pull_request:
 
 permissions:
@@ -65,4 +65,4 @@ jobs:
             echo "No pinned URL added or changed."
             exit 0
           fi
-          python3 -I scripts/pin_checksums.py --check "${urls[@]}"
+          python3 -I scripts/pin_checksums.py --check --exact "${urls[@]}"
