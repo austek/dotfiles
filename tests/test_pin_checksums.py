@@ -65,6 +65,13 @@ def test_exact_skips_a_pinned_url_that_only_contains_the_filter():
     assert [p.url for p in pins] == [URL_A]
 
 
+def test_a_comment_glued_to_a_url_is_not_part_of_it():
+    text = f"{digest(b'old')}  {URL_A}#note\n"
+    new_text, pins = pc.pin_text(text, [URL_A], serving(**{URL_A: b"new"}), exact=True)
+    assert [p.url for p in pins] == [URL_A]
+    assert new_text == f"{digest(b'new')}  {URL_A}#note\n"
+
+
 def test_the_exact_flag_matches_whole_urls_only(tmp_path, capsys):
     path = checksums(tmp_path, b=b"b")
     assert pc.main(["--exact", "tool.deb"], path, serving()) == 1
