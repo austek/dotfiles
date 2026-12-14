@@ -349,6 +349,14 @@ def test_other_presets_unstow_the_scoped_package_before_any_stow(world):
     assert all("--restow" in call for call in rest)
 
 
+def test_a_scoped_package_without_a_directory_does_not_reach_the_unstow(world):
+    private = preset_scoped_overlay(world)
+    write_packages(private / ".stow-packages.work", "claude-collibra", "local")
+    plan, runner = plan_for(world, private=private, force=False, preset="homelab")
+    stow.unstow_other_preset_packages(plan)
+    assert runner.stow_calls() == [["--delete", f"--target={world.home}", "--verbose=1", "claude-collibra"]]
+
+
 def test_unstowing_a_linked_package_records_its_undo(world):
     private = preset_scoped_overlay(world)
     link = world.home / ".claude/claude-collibra.md"

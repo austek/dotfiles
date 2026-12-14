@@ -66,13 +66,14 @@ def overlay_packages(plan: StowPlan) -> list[str]:
 
 
 def other_preset_packages(plan: StowPlan) -> list[str]:
-    """Packages scoped to other presets only; a package this preset also lists is never returned."""
+    """Packages with a directory that only other presets list; one this preset also lists is never returned."""
     if plan.overlay_root is None:
         return []
     own = f"{STOW_PACKAGES_FILE}.{plan.preset}"
     scoped = sorted(f for f in plan.overlay_root.glob(f"{STOW_PACKAGES_FILE}.*") if f.name != own and f.is_file())
     keep = set(listed_overlay_packages(plan))
-    return [name for name in dict.fromkeys(n for f in scoped for n in package_lines(f)) if name not in keep]
+    names = dict.fromkeys(n for f in scoped for n in package_lines(f))
+    return [name for name in names if name not in keep and (plan.overlay_root / name).is_dir()]
 
 
 def _conflicts(output: str) -> list[str]:
