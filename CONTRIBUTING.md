@@ -113,7 +113,7 @@ Renovate bumps the version and URL together for lazydocker, istioctl, AWS CLI, `
 
 **Flatpak:** add `flatpak:<app-id>` to `flatpak_desktop.txt` or `flatpak_work.txt`. Apt skips these entries. Apps that need the host (D-Bus, sandbox-hostile) stay on apt, `.deb` or a vendor script.
 
-**GitHub `.deb`:** add `<user>/<repo> <version> <deb-filename>` to `github_bins.txt`. The dpkg package name must equal the repo name, which removal uses, and start the `.deb` filename, which the install check uses. If the repo name differs, removal silently skips it.
+**GitHub `.deb`:** add `<user>/<repo> <version> <deb-filename>` to `github_bins.txt`. The dpkg package name must start the `.deb` filename, which the install check uses. It must also equal the repo name, which removal uses, unless `removals.PIN_DPKG_NAMES` maps the pin to it (`github:stablyai/orca` to `orca-ide`). Otherwise removal silently skips the pin.
 
 **Pinned release:**
 1. Add the line to `packages/release_specs.json`. A `binary` field installs that binary as the user into `~/.local/bin` (no sudo, user stage); kind `binary` is a raw, non-archived download installed under that name.

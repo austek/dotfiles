@@ -77,6 +77,19 @@ def test_dpkg_name_uses_repo_basename():
     assert removals.dpkg_name("slack-desktop") == "slack-desktop"
 
 
+def test_dpkg_name_prefers_a_listed_override():
+    assert removals.dpkg_name("github:stablyai/orca") == "orca-ide"
+
+
+def test_dropped_orca_pin_removes_the_orca_ide_package(tmp_path):
+    machine = Machine(installed_apt=["orca-ide"], simulations={"orca-ide": "Remv orca-ide [1.4.310]\n"})
+    kept = removals.installed_only(tooling(tmp_path, machine), removals.split_removals(["github:stablyai/orca"]))
+    assert kept.apt == ("orca-ide",)
+    ctx = system_context(tmp_path, machine)
+    assert removals.remove_apt(ctx, kept.apt, deb_names=frozenset(kept.apt)) == ["orca-ide"]
+    assert removals.entries_for(kept, ["orca-ide"]) == ["github:stablyai/orca"]
+
+
 def test_rule004_split_routes_debs_pins_and_manual_custom_entries():
     split = removals.split_removals(["github:derailed/k9s", "nvm", "zoom", "vim"])
     assert split.apt == ("vim",)

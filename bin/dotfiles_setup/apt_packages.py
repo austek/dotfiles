@@ -90,13 +90,21 @@ def _bin_entries(listing: Path) -> list[tuple[str, str, str, str]]:
     return entries
 
 
+def _listed_pins(packages_dir: Path) -> frozenset[str]:
+    """`github:<user>/<repo>` names that an `apt_*.txt` list carries; those pins are wanted only where the machine's preset lists name them."""
+    lines = (line.strip() for path in packages_dir.glob("apt_*.txt") for line in path.read_text().splitlines())
+    return frozenset(line for line in lines if line.startswith(PIN_PREFIX))
+
+
 def pin_entries(listing: Path) -> tuple[str, ...]:
-    """`github:<user>/<repo>` for each valid line of the listing; empty when the file is absent."""
+    """`github:<user>/<repo>` for each valid line of the listing that no `apt_*.txt` list claims; empty when the file is absent."""
     if not listing.is_file():
         return ()
-    return tuple(
+    claimed = _listed_pins(listing.parent)
+    pins = (
         f"{PIN_PREFIX}{repo}" for _, repo, version, filename in _bin_entries(listing) if repo and version and filename
     )
+    return tuple(pin for pin in pins if pin not in claimed)
 
 
 def _wanted_bins(ctx: SystemContext, listing: Path) -> list[tuple[str, str, str, str]]:
