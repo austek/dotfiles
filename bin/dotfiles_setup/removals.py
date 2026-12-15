@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from dotfiles_setup import flatpak
 from dotfiles_setup.apt_packages import (
@@ -31,8 +32,13 @@ class Split:
     debs: tuple[str, ...] = ()
 
 
+PIN_DPKG_NAMES = MappingProxyType({"github:stablyai/orca": "orca-ide"})
+
+
 def dpkg_name(entry: str) -> str:
-    """The dpkg package of an entry: a pin's repo basename, any other entry unchanged."""
+    """The dpkg package of an entry: a `PIN_DPKG_NAMES` override, else a pin's repo basename, else the entry unchanged."""
+    if entry in PIN_DPKG_NAMES:
+        return PIN_DPKG_NAMES[entry]
     return entry.rsplit("/", 1)[-1] if entry.startswith(PIN_PREFIX) else entry
 
 
