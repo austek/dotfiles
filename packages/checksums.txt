@@ -4,6 +4,7 @@
 # reports), then review and commit the diff: it records what each URL serves now.
 56b539a509eb2d6357cf4f575ed38c089f0e4880c95f79a70196b54f14954908  https://github.com/derailed/k9s/releases/download/v0.51.0/k9s_linux_amd64.deb
 c0f3213a3b9ccdf88b005eb91c406c1c0186fbdc3115385907d8cced6313cf41  https://github.com/fullstorydev/grpcurl/releases/download/v1.9.4/grpcurl_1.9.4_linux_amd64.deb
+15bb08cd96d0833697d865d4ed02ca0d1165d0fd393bda7b31c3034d9994071f  https://github.com/stablyai/orca/releases/download/v1.4.310/orca-ide_1.4.310_amd64.deb
 0d9dbfc26068b218e7ed84b104748cadc6e3cf733c0afd35465306fb39b9523c  https://github.com/jesseduffield/lazydocker/releases/download/v0.25.2/lazydocker_0.25.2_Linux_x86_64.tar.gz
 b9cc0d427e2742b63ade28e15332a4b5da37ebf2d777a25ba22cc91bbfd51fbf  https://github.com/istio/istio/releases/download/1.32.0/istio-1.32.0-linux-amd64.tar.gz
 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz

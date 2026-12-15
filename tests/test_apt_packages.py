@@ -1,3 +1,4 @@
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -177,6 +178,32 @@ def test_pin_entries_from_listing(tmp_path):
     listing = tmp_path / "github_bins.txt"
     listing.write_text("# c\nderailed/k9s 0.51.0 k9s.deb\n\nbad/line\nowner/tool 1 tool.deb\n")
     assert ap.pin_entries(listing) == ("github:derailed/k9s", "github:owner/tool")
+
+
+def test_pin_entries_leave_out_a_pin_that_an_apt_list_claims(tmp_path):
+    (tmp_path / "github_bins.txt").write_text("derailed/k9s 0.51.0 k9s.deb\nowner/gui 1 gui_1_amd64.deb\n")
+    (tmp_path / "apt_desktop.txt").write_text("# c\ngit\n  github:owner/gui\n")
+    assert ap.pin_entries(tmp_path / "github_bins.txt") == ("github:derailed/k9s",)
+
+
+def test_pin_entries_ignore_a_claim_outside_apt_lists(tmp_path):
+    (tmp_path / "github_bins.txt").write_text("owner/gui 1 gui_1_amd64.deb\n")
+    (tmp_path / "uninstall.txt").write_text("github:owner/gui\n")
+    assert ap.pin_entries(tmp_path / "github_bins.txt") == ("github:owner/gui",)
+
+
+def test_a_claimed_pin_installs_only_where_the_list_names_it(tmp_path):
+    ctx = make(tmp_path, Machine())
+    write_bins(ctx, "owner/gui 1 gui_1_amd64.deb\n")
+    assert ap.pending_github_bins(ctx) == []
+    wanted = make(tmp_path, Machine(), packages=["github:owner/gui"])
+    assert ap.pending_github_bins(wanted) == ["gui_1_amd64.deb"]
+
+
+def test_orca_is_a_desktop_only_pin():
+    packages = Path(__file__).resolve().parents[1] / "packages"
+    assert "github:stablyai/orca" not in ap.pin_entries(packages / "github_bins.txt")
+    assert "github:stablyai/orca" in (packages / "apt_desktop.txt").read_text().splitlines()
 
 
 def test_pin_entries_of_a_missing_listing_are_empty(tmp_path):

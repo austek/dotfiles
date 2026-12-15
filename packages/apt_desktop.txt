@@ -3,6 +3,7 @@ claude-desktop
 code
 flatpak
 ghostty
+github:stablyai/orca
 gnome-shell-extension-gpaste
 gnome-shell-extension-manager
 google-chrome-stable
