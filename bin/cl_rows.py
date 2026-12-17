@@ -21,6 +21,7 @@ class Row:
     name: str
     cwd: str
     target: str
+    session: str = ""
 
     def line(self) -> str:
         fields = (self.label, self.action, self.name, self.cwd, self.target)
@@ -64,7 +65,7 @@ def _running_row(agent: dict, name: str, pane: Pane | None) -> Row:
     cwd, title = str(agent.get("cwd", "")), str(agent.get("name") or name)
     note = "" if pane else "(no tmux)"
     action, target = ("attach", f"{pane.socket}|{pane.target}") if pane else ("none", str(agent.get("sessionId", "")))
-    return Row(rank, label(state, title, cwd, note), action, name, cwd, target)
+    return Row(rank, label(state, title, cwd, note), action, name, cwd, target, str(agent.get("sessionId", "")))
 
 
 def running_rows(agents: list[dict], panes: list[Pane], parent_of: Callable[[int], int | None]) -> list[Row]:
