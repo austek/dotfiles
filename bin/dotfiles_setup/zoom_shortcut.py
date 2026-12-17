@@ -1,4 +1,4 @@
-"""Links `zoom-unfullscreen` into `~/.local/bin` and binds it to Super+Z in GNOME when Zoom, `x11-utils` and `gsettings` are present."""
+"""Links `zoom-unfullscreen` into `~/.local/bin` and binds it to Super+Z in GNOME when Zoom and `x11-utils` are wanted and Zoom and `gsettings` are installed."""
 from __future__ import annotations
 
 import ast

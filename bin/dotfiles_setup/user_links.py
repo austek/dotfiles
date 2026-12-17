@@ -42,7 +42,7 @@ def needs_link(real: Path, link: Path) -> bool:
 
 
 def link_tool(t: Tooling, name: str, real: Path, changes: RollbackLog | None) -> None:
-    """Links `real`, an existing file, as `name`, which must be a key of `CONSEQUENCES`; warns and keeps a regular file already at that name."""
+    """Links `real`, an existing file, as `name`, which must be a key of `CONSEQUENCES`; warns and keeps anything already at that name that is not a symlink."""
     link = user_bin_dir(t) / name
     if _already_linked(real, link):
         return
