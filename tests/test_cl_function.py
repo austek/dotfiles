@@ -152,6 +152,52 @@ def test_find_searches_all_stopped_sessions(tmp_path):
     assert _log(tmp_path, "helper") == ["rows --stopped --all old work"]
 
 
+def _new(tmp_path, typed, skill="echo /next-issue", project="echo g/proj", command="cl new"):
+    (tmp_path / "ws" / "g" / "proj").mkdir(parents=True, exist_ok=True)
+    pick = f'case "$*" in *project*) cat >{tmp_path}/offered; {project};; *) {skill};; esac'
+    _stubs(tmp_path, [], pick=pick)
+    script = f"print -r -- {shlex.quote(typed)} | {command}"
+    return _run(tmp_path, script, WORKSPACE_ROOT=str(tmp_path / "ws"), XDG_CONFIG_HOME=str(tmp_path / "config"))
+
+
+def _started(tmp_path):
+    return _log(tmp_path, "claude")
+
+
+def test_new_picks_project_skill_and_name(tmp_path):
+    _new(tmp_path, "fix-x")
+    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|1|--name fix-x /next-issue"]
+    assert _log(tmp_path, "offered") == ["g/proj"]
+
+
+def test_none_skill_and_empty_name_pass_neither(tmp_path):
+    _new(tmp_path, "", skill="echo none", command="cl new --burst")
+    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|1|--burst"]
+
+
+def test_named_project_skips_the_project_picker(tmp_path):
+    _new(tmp_path, "", command="cl new proj")
+    assert _log(tmp_path, "offered") == []
+    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|1|/next-issue"]
+
+
+def test_skills_file_replaces_the_defaults(tmp_path):
+    skills = tmp_path / "config" / "dotfiles" / "cl-skills.txt"
+    skills.parent.mkdir(parents=True)
+    skills.write_text("\n/mine\n/other\n")
+    _new(tmp_path, "", skill="head -n 1")
+    assert _started(tmp_path)[0].endswith("|/mine")
+
+
+@pytest.mark.parametrize("cancelled", [
+    {"project": "exit 130"}, {"skill": "exit 130"}, {"command": "true; cl new </dev/null"},
+])
+def test_escape_at_any_prompt_starts_nothing(tmp_path, cancelled):
+    result = _new(tmp_path, "x", **cancelled)
+    assert result.returncode == 0
+    assert _started(tmp_path) == []
+
+
 def test_unknown_subcommand_is_rejected(tmp_path):
     _stubs(tmp_path, [])
     result = _run(tmp_path, "cl bogus")
