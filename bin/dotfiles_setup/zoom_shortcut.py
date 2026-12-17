@@ -1,4 +1,4 @@
-"""Links `zoom-unfullscreen` into `~/.local/bin` and binds it to Super+Z in GNOME when Zoom and `x11-utils` are wanted and Zoom and `gsettings` are installed."""
+"""Links `zoom-unfullscreen` into `~/.local/bin` and binds it to Super+Z in GNOME when Zoom and `x11-utils` are wanted, Zoom is installed or about to be, and `gsettings` is installed."""
 from __future__ import annotations
 
 import ast
@@ -24,9 +24,10 @@ BINDING = "<Super>z"
 NAME = "Zoom: fix Meeting window"
 
 
-def applies(packages: Collection[str]) -> bool:
-    """True when Zoom and the desktop-only `x11-utils` are wanted and Zoom and `gsettings` are installed."""
-    return WANTED_PACKAGES <= set(packages) and shutil.which("zoom") is not None and shutil.which("gsettings") is not None
+def applies(packages: Collection[str], installing: Collection[str] = ()) -> bool:
+    """True when Zoom and the desktop-only `x11-utils` are wanted, Zoom is installed or in `installing`, and `gsettings` is installed."""
+    zoom_present = shutil.which("zoom") is not None or "zoom" in installing
+    return WANTED_PACKAGES <= set(packages) and zoom_present and shutil.which("gsettings") is not None
 
 
 def source(dotfiles_dir: Path) -> Path:
@@ -62,9 +63,9 @@ def _script_ready(t: Tooling, dotfiles_dir: Path) -> bool:
     return source(dotfiles_dir).is_file()
 
 
-def pending(t: Tooling, packages: Collection[str], dotfiles_dir: Path) -> tuple[str, ...]:
-    """The link and binding `configure_zoom_shortcut` would write; empty unless `applies`. The binding is listed only when the script is, or will be, linked and executable."""
-    if not applies(packages):
+def pending(t: Tooling, packages: Collection[str], dotfiles_dir: Path, installing: Collection[str] = ()) -> tuple[str, ...]:
+    """The link and binding `configure_zoom_shortcut` would write, assuming earlier steps install the packages in `installing`; empty unless `applies`. The binding is listed only when the script is, or will be, linked and executable."""
+    if not applies(packages, installing):
         return ()
     link = user_bin_dir(t) / SCRIPT
     rows = [f"link {link}"] if source(dotfiles_dir).is_file() and user_links.needs_link(source(dotfiles_dir), link) else []
@@ -84,14 +85,23 @@ def _snapshot(t: Tooling, sets: list[list[str]], registered: list[str]) -> list[
 
 
 def _write_binding(t: Tooling, registered: list[str], changes: RollbackLog | None) -> list[str]:
-    """Returns one message per failed `gsettings set`; empty on success. Records the previous values first."""
-    paths = [p for p in registered if p != ITEM_PATH] + [ITEM_PATH]
-    sets = [[ITEM_SCHEMA, key, value] for key, value in _expected(t).items()]
-    sets.append([MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, repr(paths)])
+    """Returns a list holding the message of the first failed `gsettings set`, which stops the writes; empty on success. Records the previous values first."""
+    item_sets = [[ITEM_SCHEMA, key, value] for key, value in _expected(t).items()]
     if changes is not None:
-        changes.track(f"GSETTINGS_CHANGED:{json.dumps(_snapshot(t, sets, registered))}", dry_run=False)
-    results = [(args[1], t.run(["gsettings", "set", *args], capture_output=True, text=True)) for args in sets]
-    return [f"{key}: {(result.stderr or '').strip()}" for key, result in results if result.returncode != 0]
+        keys = [*item_sets, [MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, ""]]
+        changes.track(f"GSETTINGS_CHANGED:{json.dumps(_snapshot(t, keys, registered))}", dry_run=False)
+    for args in item_sets:
+        if failure := _set(t, args):
+            return [failure]
+    fresh = _registered(t) or registered
+    paths = [p for p in fresh if p != ITEM_PATH] + [ITEM_PATH]
+    failure = _set(t, [MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, repr(paths)])
+    return [failure] if failure else []
+
+
+def _set(t: Tooling, args: list[str]) -> str | None:
+    result = t.run(["gsettings", "set", *args], capture_output=True, text=True)
+    return None if result.returncode == 0 else f"{args[1]}: {(result.stderr or '').strip()}"
 
 
 def _bind(t: Tooling, dotfiles_dir: Path, changes: RollbackLog | None) -> None:

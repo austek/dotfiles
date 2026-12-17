@@ -145,6 +145,31 @@ def test_a_failed_set_is_reported_with_the_key(tmp_path, installed, dotfiles, ca
     assert "binding:" in captured.err + captured.out
 
 
+def test_a_failed_command_write_stops_before_the_binding_and_registration(tmp_path, installed, dotfiles):
+    machine = Gsettings(values(tmp_path, binding="''"), failing=("command",))
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
+    assert [args[1] for args in machine.sets] == ["name", "command"]
+
+
+def test_a_shortcut_saved_during_the_write_is_kept(tmp_path, installed, dotfiles):
+    class Racing(Gsettings):
+        def __call__(self, argv, **kwargs):
+            if argv[1] == "set" and argv[3] == "binding":
+                self.values[(zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS)] = "['/a/', '/b/']"
+            return super().__call__(argv, **kwargs)
+
+    machine = Racing(values(tmp_path, registered="['/a/']", binding="''"))
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
+    assert machine.sets[-1] == [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, repr(["/a/", "/b/", zs.ITEM_PATH])]
+
+
+def test_pending_counts_zoom_that_an_earlier_step_will_install(tmp_path, installed, dotfiles):
+    del installed["zoom"]
+    t = make(tmp_path, Gsettings(values(tmp_path, binding="''")))
+    assert zs.pending(t, WANTED, dotfiles) == ()
+    assert zs.pending(t, WANTED, dotfiles, installing={"zoom"}) != ()
+
+
 def test_an_unregistered_item_is_recorded_for_reset(tmp_path, installed, dotfiles):
     machine = Gsettings(values(tmp_path, registered="['/other/']", binding="''"))
     log = RollbackLog(tmp_path / "rollback.log")
