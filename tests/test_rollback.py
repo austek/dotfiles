@@ -695,10 +695,11 @@ def test_a_gsettings_entry_restores_the_previous_values_newest_key_first(tmp_pat
     ]
 
 
-def test_a_gsettings_entry_of_the_wrong_shape_warns_and_runs_nothing(tmp_path, capsys):
+@pytest.mark.parametrize("entry", ['{"a": 1}', '[["schema", "key", 1]]', '[["schema", "key"]]', '[[1, "key", "v"]]'])
+def test_a_gsettings_entry_of_the_wrong_shape_warns_and_runs_nothing(tmp_path, capsys, entry):
     machine = Machine()
     ctx = context(tmp_path, machine)
-    ctx.log.track('GSETTINGS_CHANGED:{"a": 1}', dry_run=False)
+    ctx.log.track(f"GSETTINGS_CHANGED:{entry}", dry_run=False)
     rollback.perform_rollback(ctx)
     assert machine.argvs() == []
     assert "unreadable gsettings" in capsys.readouterr().out

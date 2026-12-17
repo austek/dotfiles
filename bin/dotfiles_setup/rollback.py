@@ -309,9 +309,18 @@ def _flatpak_removed(ctx: RollbackContext, data: str) -> None:
 
 def _gsettings_rows(data: str) -> list[tuple[str, str, str | None]] | None:
     try:
-        return [(schema, key, value) for schema, key, value in reversed(json.loads(data))]
-    except (json.JSONDecodeError, TypeError, ValueError):
+        rows = json.loads(data)
+    except ValueError:
         return None
+    return [tuple(row) for row in reversed(rows)] if _valid_gsettings_rows(rows) else None
+
+
+def _valid_gsettings_rows(rows: object) -> bool:
+    return isinstance(rows, list) and all(
+        isinstance(row, list) and len(row) == 3 and all(isinstance(v, str) for v in row[:2])
+        and (row[2] is None or isinstance(row[2], str))
+        for row in rows
+    )
 
 
 def _gsettings_changed(ctx: RollbackContext, data: str) -> None:
