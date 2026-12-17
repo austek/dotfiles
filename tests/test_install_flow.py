@@ -75,7 +75,7 @@ def test_steps_run_in_the_order_the_shell_installer_used(tmp_path):
         "enable_gpaste_extension",
         "install_github_bins", "configure_docker_group", "configure_dotfiles", "refresh_zsh_completion_cache", "ensure_secrets_env", "retire_claude_profile",
         "uninstall_tools", "uninstall_system_tools", "configure_claude_tools", "report_stale_copies", "change_shell", "set_default_terminal",
-        "disable_ibus_unicode_hotkey",
+        "disable_ibus_unicode_hotkey", "configure_zoom_shortcut",
     ]
 
 

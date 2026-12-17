@@ -1,0 +1,116 @@
+from types import SimpleNamespace
+
+import pytest
+from dotfiles_setup import tools
+from dotfiles_setup import zoom_shortcut as zs
+from dotfiles_setup.log import Logger
+
+WANTED = {"zoom", "x11-utils"}
+
+
+class Gsettings:
+    """Fakes gsettings: `get` answers from a dict keyed by (schema, key); `set` is recorded."""
+
+    def __init__(self, values, failing=()):
+        self.values = values
+        self.sets = []
+        self.failing = failing
+
+    def __call__(self, argv, **kwargs):
+        if argv[1] == "get":
+            value = self.values.get((argv[2], argv[3]))
+            return SimpleNamespace(returncode=0 if value is not None else 1, stdout=(value or "") + "\n", stderr="")
+        self.sets.append(argv[2:])
+        return SimpleNamespace(returncode=1 if argv[3] in self.failing else 0, stdout="", stderr="")
+
+
+@pytest.fixture
+def installed(monkeypatch):
+    present = {"zoom": "/usr/bin/zoom", "gsettings": "/usr/bin/gsettings"}
+    monkeypatch.setattr("shutil.which", lambda name, path=None: present.get(name))
+    return present
+
+
+@pytest.fixture
+def dotfiles(tmp_path):
+    script = tmp_path / "dotfiles" / "optional-bin" / zs.SCRIPT
+    script.parent.mkdir(parents=True)
+    script.write_text("#!/bin/sh\n")
+    return tmp_path / "dotfiles"
+
+
+def make(tmp_path, machine, dry_run=False):
+    home = tmp_path / "home"
+    (home / ".local" / "bin").mkdir(parents=True, exist_ok=True)
+    return tools.Tooling(Logger(dry_run=dry_run, verbosity=1), home, run=machine)
+
+
+def values(tmp_path, registered="@as []", **overrides):
+    item = {"name": f"'{zs.NAME}'", "command": f"'{tmp_path}/home/.local/bin/{zs.SCRIPT}'", "binding": "'<Super>z'"}
+    item.update(overrides)
+    found = {(zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS): registered}
+    found.update({(zs.ITEM_SCHEMA, key): value for key, value in item.items()})
+    return found
+
+
+def test_the_script_is_linked_and_the_shortcut_registered(tmp_path, installed, dotfiles):
+    machine = Gsettings(values(tmp_path, registered="['/other/']", binding="''"))
+    t = make(tmp_path, machine)
+    zs.configure_zoom_shortcut(t, WANTED, dotfiles)
+    assert (t.home / ".local" / "bin" / zs.SCRIPT).resolve() == (dotfiles / "optional-bin" / zs.SCRIPT).resolve()
+    assert [zs.ITEM_SCHEMA, "binding", "<Super>z"] in machine.sets
+    assert [zs.ITEM_SCHEMA, "command", str(t.home / ".local" / "bin" / zs.SCRIPT)] in machine.sets
+    assert [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, repr(["/other/", zs.ITEM_PATH])] in machine.sets
+
+
+def test_a_converged_shortcut_is_left_alone(tmp_path, installed, dotfiles):
+    machine = Gsettings(values(tmp_path, registered=repr([zs.ITEM_PATH])))
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
+    assert machine.sets == []
+
+
+@pytest.mark.parametrize(
+    ("packages", "missing"),
+    [(WANTED - {"zoom"}, None), (WANTED - {"x11-utils"}, None), (WANTED, "zoom"), (WANTED, "gsettings")],
+)
+def test_nothing_happens_unless_zoom_and_the_desktop_packages_are_present(tmp_path, installed, dotfiles, packages, missing):
+    installed.pop(missing, None)
+    machine = Gsettings(values(tmp_path))
+    t = make(tmp_path, machine)
+    zs.configure_zoom_shortcut(t, packages, dotfiles)
+    assert machine.sets == []
+    assert not (t.home / ".local" / "bin" / zs.SCRIPT).exists()
+    assert zs.pending(t, packages, dotfiles) == ()
+
+
+def test_an_unreadable_key_list_is_left_alone(tmp_path, installed, dotfiles):
+    machine = Gsettings({})
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
+    assert machine.sets == []
+
+
+def test_a_dry_run_changes_nothing(tmp_path, installed, dotfiles):
+    machine = Gsettings(values(tmp_path))
+    t = make(tmp_path, machine, dry_run=True)
+    zs.configure_zoom_shortcut(t, WANTED, dotfiles)
+    assert machine.sets == []
+    assert not (t.home / ".local" / "bin" / zs.SCRIPT).exists()
+
+
+def test_a_failed_set_is_reported_not_raised(tmp_path, installed, dotfiles, capsys):
+    machine = Gsettings(values(tmp_path), failing=("binding",))
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
+    captured = capsys.readouterr()
+    assert "Failed to set the Zoom shortcut" in captured.err + captured.out
+
+
+def test_pending_lists_the_missing_link_and_binding(tmp_path, installed, dotfiles):
+    t = make(tmp_path, Gsettings(values(tmp_path, binding="''")))
+    rows = zs.pending(t, WANTED, dotfiles)
+    assert rows == (f"link {t.home / '.local' / 'bin' / zs.SCRIPT}", f"bind {zs.BINDING} to {zs.SCRIPT}")
+
+
+def test_pending_is_empty_once_linked_and_bound(tmp_path, installed, dotfiles):
+    t = make(tmp_path, Gsettings(values(tmp_path, registered=repr([zs.ITEM_PATH]))))
+    (t.home / ".local" / "bin" / zs.SCRIPT).symlink_to(dotfiles / "optional-bin" / zs.SCRIPT)
+    assert zs.pending(t, WANTED, dotfiles) == ()
