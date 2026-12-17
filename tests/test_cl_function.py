@@ -339,3 +339,19 @@ def test_a_warning_row_is_a_header_that_cannot_be_picked(tmp_path):
     _stubs(tmp_path, [warning, _resume_row(tmp_path)], pick="tail -n 1")
     _run(tmp_path, "cl")
     assert "--header-lines=1" in _log(tmp_path, "fzf")[0]
+
+
+@pytest.mark.parametrize(("args", "new"), [
+    ("--resume abc", "1"), ("-r abc", "1"), ("--resume=abc", "1"), ("--continue", "1"), ("-c", "1"),
+    ("--session-id abc", "1"), ("--from-pr 7", "1"), ("", ""), ("--model x", ""), ("-- --resume", ""),
+])
+def test_asking_for_a_conversation_never_reattaches_another(tmp_path, args, new):
+    _stub(tmp_path, "claude", "exit 0")
+    _stub(tmp_path, "claude-otel-env", "exit 0")
+    script = (
+        "unfunction claude; autoload -Uz claude\n"
+        '_claude_tmux() { print -r -- "new=${DOTFILES_CLAUDE_TMUX_NEW-}" }\n'
+        f"claude {args}"
+    )
+    result = _run(tmp_path, script, DOTFILES_CLAUDE_TMUX_NEW="", CLAUDE_CONFIG_DIR="")
+    assert result.stdout.splitlines() == [f"new={new}"], result.stderr

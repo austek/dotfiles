@@ -34,6 +34,8 @@ claude() {
   (
     [[ -z $dir ]] && (( $#distinct )) && unset CLAUDE_CONFIG_DIR
     export DOTFILES_CLAUDE_ACCOUNT=$account
+    # A reattach drops the arguments, so asking for a conversation must start a new session.
+    [[ -z ${(M)${(@)rest[1,${rest[(i)--]}]}:#(-r*|-c|--(resume|continue|session-id|from-pr)(|=*))} ]] || export DOTFILES_CLAUDE_TMUX_NEW=1
     if [[ -n $key ]]; then
       export ANTHROPIC_API_KEY=$key DOTFILES_CLAUDE_API_KEY=$key
     else
