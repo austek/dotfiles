@@ -27,7 +27,7 @@ aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  https://github
 # Installer scripts. Several track a moving branch, so an upstream change fails the check until re-recorded.
 421809b558208d823054754db0dafcbf2b47cdf1fee8b78dc7232066048dd844  https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh
 d890e2fef6fa991b19cde2e608199bc1dca4e37f41f884edf8849ff693048de6  https://sh.rustup.rs
-434360efbde4d2ee31940ff28130fc6ec66121f1e1afc84aa37504752c4babb0  https://get.sdkman.io?rcupdate=false
+8684b716f367c892cf8ed711d6ab9d7948b06c7ba2045c60d205449d9a176d72  https://get.sdkman.io?rcupdate=false
 3f9f1b6269deddc51cdcab2a689f54821e6e62c24401f970de4bfafad328b2ef  https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh
 045932fe05f0d4247c946f2ec0ec4026dbfd8ce88a5f67ea28d8ea833227f48b  https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh
 84e1658cdcf5ec517a4f1ce4d752dea6a01981f33c6f015df8fda4ea641f1046  https://cli.coderabbit.ai/install.sh
