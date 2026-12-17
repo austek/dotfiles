@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import shutil
 from collections.abc import Collection
 from pathlib import Path
@@ -67,16 +68,24 @@ def pending(t: Tooling, packages: Collection[str], dotfiles_dir: Path) -> tuple[
     return (*rows, *((f"bind {BINDING} to {SCRIPT}",) if bind else ()))
 
 
-def _write_binding(t: Tooling, registered: list[str]) -> list[str]:
-    """Returns one message per failed `gsettings set`; empty on success."""
+def _snapshot(t: Tooling, sets: list[list[str]]) -> list[list[str]]:
+    """The current `[schema, key, value]` of every key in `sets`, in GVariant text; keys that cannot be read are left out."""
+    probes = [(schema, key, t.run(["gsettings", "get", schema, key], capture_output=True, text=True)) for schema, key, _ in sets]
+    return [[schema, key, probe.stdout.strip()] for schema, key, probe in probes if probe.returncode == 0]
+
+
+def _write_binding(t: Tooling, registered: list[str], changes: RollbackLog | None) -> list[str]:
+    """Returns one message per failed `gsettings set`; empty on success. Records the previous values first."""
     paths = [p for p in registered if p != ITEM_PATH] + [ITEM_PATH]
     sets = [[ITEM_SCHEMA, key, value] for key, value in _expected(t).items()]
     sets.append([MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, repr(paths)])
+    if changes is not None:
+        changes.track(f"GSETTINGS_CHANGED:{json.dumps(_snapshot(t, sets))}", dry_run=False)
     results = [(args[1], t.run(["gsettings", "set", *args], capture_output=True, text=True)) for args in sets]
     return [f"{key}: {(result.stderr or '').strip()}" for key, result in results if result.returncode != 0]
 
 
-def _bind(t: Tooling, dotfiles_dir: Path) -> None:
+def _bind(t: Tooling, dotfiles_dir: Path, changes: RollbackLog | None) -> None:
     registered = _registered(t)
     if registered is None:
         t.logger.warn(f"Could not read {CUSTOM_KEYS} from {MEDIA_KEYS_SCHEMA}. Skipping the Zoom shortcut.")
@@ -85,7 +94,7 @@ def _bind(t: Tooling, dotfiles_dir: Path) -> None:
     elif not _binding_pending(t, registered):
         t.logger.info("Zoom shortcut is already set. Skipping.")
     elif not dry_run_all(t, f"Would bind {BINDING} to {SCRIPT} in {MEDIA_KEYS_SCHEMA}"):
-        failures = _write_binding(t, registered)
+        failures = _write_binding(t, registered, changes)
         if failures:
             t.logger.error("Failed to set the Zoom shortcut (" + "; ".join(failures) + "). Please add it in Settings > Keyboard > Custom Shortcuts.")
         else:
@@ -99,4 +108,4 @@ def configure_zoom_shortcut(t: Tooling, packages: Collection[str], dotfiles_dir:
         return
     if source(dotfiles_dir).is_file():
         user_links.link_tool(t, SCRIPT, source(dotfiles_dir), changes)
-    _bind(t, dotfiles_dir)
+    _bind(t, dotfiles_dir, changes)

@@ -1,9 +1,11 @@
+import json
 from types import SimpleNamespace
 
 import pytest
 from dotfiles_setup import tools
 from dotfiles_setup import zoom_shortcut as zs
 from dotfiles_setup.log import Logger
+from dotfiles_setup.rollback import RollbackLog
 
 WANTED = {"zoom", "x11-utils"}
 
@@ -153,3 +155,20 @@ def test_a_stale_item_is_rewritten_without_duplicating_the_path(tmp_path, instal
     zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
     assert [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, repr([zs.ITEM_PATH])] in machine.sets
     assert any(args[1] == key for args in machine.sets)
+
+
+def test_the_previous_values_are_recorded_before_the_write(tmp_path, installed, dotfiles):
+    machine = Gsettings(values(tmp_path, registered="['/other/']", binding="'<Super>q'"))
+    log = RollbackLog(tmp_path / "rollback.log")
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles, log)
+    entry = next(line for line in log.entries() if line.startswith("GSETTINGS_CHANGED:"))
+    previous = json.loads(entry.removeprefix("GSETTINGS_CHANGED:"))
+    assert [zs.ITEM_SCHEMA, "binding", "'<Super>q'"] in previous
+    assert previous[-1] == [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, "['/other/']"]
+
+
+def test_a_converged_shortcut_records_nothing(tmp_path, installed, dotfiles):
+    machine = Gsettings(values(tmp_path, registered=repr([zs.ITEM_PATH])))
+    log = RollbackLog(tmp_path / "rollback.log")
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles, log)
+    assert not any(line.startswith("GSETTINGS_CHANGED:") for line in log.entries())
