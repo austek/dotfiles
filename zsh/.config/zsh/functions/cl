@@ -1,0 +1,23 @@
+# One command for Claude Code sessions: pick what needs you, attach or resume it (see _cl_run).
+# --account <name> and --burst choose the account for a resumed or new session.
+# Usage: cl [--account <name> | --burst] [ls | attach [<name>] | find [<word>...]]
+cl() {
+  local -a flags=() words=()
+  while (( $# )); do
+    case $1 in
+      --burst|--account=*) flags+=($1) ;;
+      --account)
+        (( $# > 1 )) || { print -ru2 -- "cl: --account needs a name"; return 2 }
+        flags+=($1 $2); shift ;;
+      *) words+=("$1") ;;
+    esac
+    shift
+  done
+  case ${words[1]-} in
+    '') _cl_pick "" ;;
+    ls) cl-helper rows | cut -f1 ;;
+    attach) _cl_named "${words[2]-}" ;;
+    find) _cl_pick "" --stopped --all "${(@)words[2,-1]}" ;;
+    *) print -ru2 -- "usage: cl [--account <name> | --burst] [ls | attach [<name>] | find [<word>...]]"; return 2 ;;
+  esac
+}

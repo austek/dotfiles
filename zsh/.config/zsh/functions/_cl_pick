@@ -1,0 +1,12 @@
+# Shows `cl-helper rows` in fzf and acts on the chosen row. The caller's flags array goes to the started session.
+# Usage: _cl_pick <query> [<helper-arg>...]
+_cl_pick() {
+  local query=$1 line
+  shift
+  (( $+commands[fzf] )) || { print -ru2 -- "cl: fzf is missing; install the fzf package (dfctl apply)"; return 127 }
+  line=$(cl-helper rows "$@" | fzf --delimiter '\t' --with-nth 1 ${query:+--query} ${query:+"$query"})
+  local -i rc=$?
+  (( rc == 130 )) && return 0
+  (( rc )) && return $rc
+  _cl_run "$line" $flags
+}

@@ -1,0 +1,13 @@
+# Goes to a running session's pane. The target is <socket>|<pane>; an empty socket is the default server.
+# Usage: _cl_attach <target>
+_cl_attach() {
+  local socket=${1%%\|*} pane=${1#*\|}
+  socket=${socket:-${TMUX_TMPDIR:-/tmp}/tmux-$UID/default}
+  tmux -S $socket select-window -t $pane 2>/dev/null && tmux -S $socket select-pane -t $pane 2>/dev/null ||
+    { print -ru2 -- "cl: that session's pane is gone"; return 1 }
+  if [[ ${TMUX%%,*} == $socket ]]; then
+    tmux -S $socket switch-client -t $pane
+  else
+    ( unset TMUX; tmux -S $socket attach-session -t $pane )
+  fi
+}

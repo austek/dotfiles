@@ -1,0 +1,19 @@
+# Acts on one picker row: label, action, name, directory and target, separated by tabs.
+# Usage: _cl_run <line> [<account-flag>...]
+_cl_run() {
+  local -a field=("${(@ps:\t:)1}")
+  shift
+  local action=$field[2] name=$field[3] dir=$field[4] target=$field[5]
+  case $action in
+    attach) _cl_attach "$target" ;;
+    resume) _cl_start "$dir" "$@" --resume "$target" ;;
+    land) _cl_start "$dir" "$@" "/land-pr-oss $target" ;;
+    *)
+      if [[ $target == http* ]]; then
+        print -ru2 -- "cl: no local clone for $target"
+      else
+        print -ru2 -- "cl: '$name' is running outside tmux, so it cannot be attached"
+      fi
+      return 1 ;;
+  esac
+}

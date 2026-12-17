@@ -1,0 +1,159 @@
+import os
+import shlex
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+FUNCTIONS = Path(__file__).resolve().parent.parent / "zsh" / ".config" / "zsh" / "functions"
+
+
+def _stub(tmp_path, name, body):
+    path = tmp_path / "stubs" / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{body}\n")
+    path.chmod(0o755)
+
+
+def _line(label, action, name, cwd, target):
+    return f"{label}\t{action}\t{name}\t{cwd}\t{target}"
+
+
+def _stubs(tmp_path, rows, pick="head -n 1", tmux_status=0):
+    table = tmp_path / "rows"
+    table.write_text("".join(f"{row}\n" for row in rows))
+    _stub(tmp_path, "cl-helper", f'echo "$*" >>{tmp_path}/helper; cat {table}')
+    _stub(tmp_path, "fzf", f'echo "$*" >>{tmp_path}/fzf; {pick}')
+    _stub(tmp_path, "tmux", f'echo "$*" >>{tmp_path}/tmux; exit {tmux_status}')
+
+
+def _run(tmp_path, script, path=None, **env):
+    log = shlex.quote(str(tmp_path / "claude"))
+    setup = (
+        f"fpath=({FUNCTIONS} $fpath); autoload -Uz {FUNCTIONS}/*(:t)\n"
+        f'claude() {{ print -r -- "$PWD|${{DOTFILES_CLAUDE_TMUX_NEW-}}|$*" >>{log} }}\n'
+    )
+    base = {k: v for k, v in os.environ.items() if not k.startswith("TMUX")}
+    search = path or f"{tmp_path / 'stubs'}:{os.environ['PATH']}"
+    return subprocess.run(
+        [shutil.which("zsh"), "-f", "-c", setup + script], cwd=tmp_path, capture_output=True, text=True,
+        env={**base, "HOME": str(tmp_path), "PATH": search, **env}, timeout=20, check=False,
+    )
+
+
+def _log(tmp_path, name):
+    path = tmp_path / name
+    return path.read_text().splitlines() if path.exists() else []
+
+
+def _resume_row(tmp_path, name="old-work", target="abc"):
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    return _line("old  old work", "resume", name, str(work), target)
+
+
+def test_resume_cds_and_starts_a_new_tmux_session(tmp_path):
+    _stubs(tmp_path, [_resume_row(tmp_path)])
+    result = _run(tmp_path, "cl; pwd")
+    assert result.stdout.strip() == str(tmp_path / "work")
+    assert _log(tmp_path, "claude") == [f"{tmp_path / 'work'}|1|--resume abc"]
+
+
+@pytest.mark.parametrize("flags", ["--burst", "--account team"])
+def test_resume_passes_the_account_flag(tmp_path, flags):
+    _stubs(tmp_path, [_resume_row(tmp_path)])
+    _run(tmp_path, f"cl {flags}")
+    assert _log(tmp_path, "claude")[0].endswith(f"|{flags} --resume abc")
+
+
+def test_land_row_starts_the_skill_in_the_clone(tmp_path):
+    _stubs(tmp_path, [_line("PR", "land", "r", str(tmp_path), "https://h/o/r/pull/7")])
+    _run(tmp_path, "cl")
+    assert _log(tmp_path, "claude") == [f"{tmp_path}|1|/land-pr-oss https://h/o/r/pull/7"]
+
+
+def test_missing_folder_is_reported(tmp_path):
+    _stubs(tmp_path, [_line("old", "resume", "n", str(tmp_path / "gone"), "abc")])
+    result = _run(tmp_path, "cl")
+    assert result.returncode == 1
+    assert f"no such directory: {tmp_path / 'gone'}" in result.stderr
+    assert _log(tmp_path, "claude") == []
+
+
+def test_row_without_an_action_says_why(tmp_path):
+    _stubs(tmp_path, [_line("busy", "none", "n", "/w", "s1")])
+    result = _run(tmp_path, "cl")
+    assert result.returncode == 1
+    assert "outside tmux" in result.stderr
+
+
+def test_attach_selects_the_pane_on_the_default_server(tmp_path):
+    _stubs(tmp_path, [_line("busy", "attach", "n", "/w", "|work:@1.%2")])
+    assert _run(tmp_path, "cl", TMUX_TMPDIR=str(tmp_path)).returncode == 0
+    socket = f"{tmp_path}/tmux-{os.getuid()}/default"
+    assert _log(tmp_path, "tmux") == [
+        f"-S {socket} select-window -t work:@1.%2", f"-S {socket} select-pane -t work:@1.%2",
+        f"-S {socket} attach-session -t work:@1.%2",
+    ]
+
+
+def test_attach_inside_the_same_server_switches_the_client(tmp_path):
+    _stubs(tmp_path, [_line("busy", "attach", "n", "/w", "/s/fh|work:@1.%2")])
+    _run(tmp_path, "cl", TMUX="/s/fh,1,0")
+    assert _log(tmp_path, "tmux")[-1] == "-S /s/fh switch-client -t work:@1.%2"
+
+
+def test_attach_to_a_vanished_pane_reports_and_starts_nothing(tmp_path):
+    _stubs(tmp_path, [_line("busy", "attach", "n", "/w", "|work:@1.%2")], tmux_status=1)
+    result = _run(tmp_path, "cl")
+    assert result.returncode == 1
+    assert "gone" in result.stderr
+    assert len(_log(tmp_path, "tmux")) == 1
+    assert _log(tmp_path, "claude") == []
+
+
+def test_escape_in_fzf_does_nothing(tmp_path):
+    _stubs(tmp_path, [_resume_row(tmp_path)], pick="exit 130")
+    assert _run(tmp_path, "cl").returncode == 0
+    assert _log(tmp_path, "claude") == []
+
+
+def test_missing_fzf_names_the_package(tmp_path):
+    _stubs(tmp_path, [])
+    (tmp_path / "stubs" / "fzf").unlink()
+    result = _run(tmp_path, "cl", path=str(tmp_path / "stubs"))
+    assert result.returncode == 127
+    assert "fzf package" in result.stderr
+
+
+def test_attach_by_unique_name_skips_the_picker(tmp_path):
+    _stubs(tmp_path, [_resume_row(tmp_path, "other", "zzz"), _resume_row(tmp_path, "old-work")])
+    _run(tmp_path, "cl attach old-work")
+    assert _log(tmp_path, "fzf") == []
+    assert _log(tmp_path, "claude")[0].endswith("--resume abc")
+    assert _log(tmp_path, "helper") == ["rows --running --stopped --all"]
+
+
+def test_attach_by_a_shared_name_opens_the_filtered_picker(tmp_path):
+    _stubs(tmp_path, [_resume_row(tmp_path), _resume_row(tmp_path, target="def")])
+    _run(tmp_path, "cl attach old-work")
+    assert _log(tmp_path, "fzf")[0].endswith("--query old work")
+
+
+def test_ls_prints_labels_only(tmp_path):
+    _stubs(tmp_path, [_resume_row(tmp_path)])
+    assert _run(tmp_path, "cl ls").stdout == "old  old work\n"
+
+
+def test_find_searches_all_stopped_sessions(tmp_path):
+    _stubs(tmp_path, [_resume_row(tmp_path)])
+    _run(tmp_path, "cl find old work")
+    assert _log(tmp_path, "helper") == ["rows --stopped --all old work"]
+
+
+def test_unknown_subcommand_is_rejected(tmp_path):
+    _stubs(tmp_path, [])
+    result = _run(tmp_path, "cl bogus")
+    assert result.returncode == 2
+    assert "usage" in result.stderr

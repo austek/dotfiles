@@ -19,8 +19,9 @@ PANE_FORMAT = "#{pane_pid} #{session_name}:#{window_id}.#{pane_id}"
 
 
 def _output(command: list[str]) -> str:
+    env = {name: value for name, value in os.environ.items() if name != "TMUX"}
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=10, check=False)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=10, check=False, env=env)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return result.stdout if result.returncode == 0 else ""

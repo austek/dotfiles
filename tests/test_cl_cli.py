@@ -123,6 +123,13 @@ def test_foothold_socket_panes_are_listed(tmp_path):
     assert [row[4] for row in rows] == [f"{folder / 'fh'}|fh:@1.%2"]
 
 
+def test_default_server_is_listed_from_inside_another_one(tmp_path, monkeypatch):
+    monkeypatch.setenv("TMUX", "/elsewhere,1,0")
+    _claude(tmp_path, _agent())
+    _stub(tmp_path, "tmux", f'[ -z "$TMUX" ] && echo "{os.getppid()} main:@1.%1" || exit 1')
+    assert [row[4] for row in _rows(_run(tmp_path, "rows", "--running"))] == ["|main:@1.%1"]
+
+
 def test_words_and_all_select_stopped_sessions(tmp_path):
     for number in range(22):
         _transcript(tmp_path, f"s{number}", f"job {number}")
