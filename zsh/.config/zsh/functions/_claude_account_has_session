@@ -3,7 +3,6 @@ _claude_account_has_session() {
   local name=$1 session recorded
   (( $+commands[tmux] )) || return 1
   for session in ${(f)"$(tmux list-sessions -F '#S' 2>/dev/null)"}; do
-    [[ $session == claude-* ]] || continue
     recorded=$(tmux show-environment -t "=$session" DOTFILES_CLAUDE_ACCOUNT 2>/dev/null)
     if [[ $recorded == DOTFILES_CLAUDE_ACCOUNT=* ]]; then
       [[ ${recorded#*=} == $name ]] && return 0

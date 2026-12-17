@@ -507,6 +507,14 @@ def test_rename_refuses_an_account_with_a_running_tmux_session(tmp_path):
     assert not (tmp_path / "home" / ".claude-new").exists()
 
 
+def test_rename_is_refused_while_a_short_named_session_runs(tmp_path):
+    _run(tmp_path, "claude-account create old")
+    _tmux_sessions(tmp_path, {"proj-old": "old"})
+    result = _run(tmp_path, "claude-account rename old new")
+    assert result.returncode == 1
+    assert "running tmux session" in result.stderr
+
+
 def test_rename_refuses_an_account_running_with_mcp_entries(tmp_path):
     _run(tmp_path, "claude-account create old")
     _tmux_sessions(tmp_path, ["claude-old-with-idea-77-proj-123"])
