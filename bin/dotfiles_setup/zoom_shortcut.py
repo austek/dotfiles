@@ -86,14 +86,16 @@ def _snapshot(t: Tooling, sets: list[list[str]], registered: list[str]) -> list[
 
 def _write_binding(t: Tooling, registered: list[str], changes: RollbackLog | None) -> list[str]:
     """Returns a list holding the message of the first failed `gsettings set`, which stops the writes; empty on success. Records the previous values first."""
-    item_sets = [[ITEM_SCHEMA, key, value] for key, value in _expected(t).items()]
+    item_sets = [[ITEM_SCHEMA, key, repr(value)] for key, value in _expected(t).items()]
     if changes is not None:
         keys = [*item_sets, [MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, ""]]
         changes.track(f"GSETTINGS_CHANGED:{json.dumps(_snapshot(t, keys, registered))}", dry_run=False)
     for args in item_sets:
         if failure := _set(t, args):
             return [failure]
-    fresh = _registered(t) or registered
+    fresh = _registered(t)
+    if fresh is None:
+        return [f"{CUSTOM_KEYS}: could not re-read the list before registering"]
     paths = [p for p in fresh if p != ITEM_PATH] + [ITEM_PATH]
     failure = _set(t, [MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, repr(paths)])
     return [failure] if failure else []

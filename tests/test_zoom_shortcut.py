@@ -1,3 +1,4 @@
+import ast
 import json
 import shlex
 from types import SimpleNamespace
@@ -62,8 +63,8 @@ def test_the_script_is_linked_and_the_shortcut_registered(tmp_path, installed, d
     t = make(tmp_path, machine)
     zs.configure_zoom_shortcut(t, WANTED, dotfiles)
     assert (t.home / ".local" / "bin" / zs.SCRIPT).resolve() == (dotfiles / "optional-bin" / zs.SCRIPT).resolve()
-    assert [zs.ITEM_SCHEMA, "binding", "<Super>z"] in machine.sets
-    assert [zs.ITEM_SCHEMA, "command", str(t.home / ".local" / "bin" / zs.SCRIPT)] in machine.sets
+    assert [zs.ITEM_SCHEMA, "binding", repr("<Super>z")] in machine.sets
+    assert [zs.ITEM_SCHEMA, "command", repr(str(t.home / ".local" / "bin" / zs.SCRIPT))] in machine.sets
     assert [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, repr(["/other/", zs.ITEM_PATH])] in machine.sets
 
 
@@ -168,6 +169,42 @@ def test_pending_counts_zoom_that_an_earlier_step_will_install(tmp_path, install
     t = make(tmp_path, Gsettings(values(tmp_path, binding="''")))
     assert zs.pending(t, WANTED, dotfiles) == ()
     assert zs.pending(t, WANTED, dotfiles, installing={"zoom"}) != ()
+
+
+def test_the_stored_command_keeps_its_shell_quotes_for_a_path_with_a_space(tmp_path, installed, dotfiles):
+    machine = Gsettings(values(tmp_path, binding="''"))
+    home = tmp_path / "my home"
+    t = tools.Tooling(Logger(dry_run=False, verbosity=1), home, run=machine)
+    zs._write_binding(t, [], None)
+    stored = next(args[2] for args in machine.sets if args[1] == "command")
+    assert ast.literal_eval(stored) == zs._expected(t)["command"]
+    assert shlex.split(ast.literal_eval(stored)) == [str(home / ".local" / "bin" / zs.SCRIPT)]
+
+
+def test_a_list_emptied_during_the_write_is_not_restored(tmp_path, installed, dotfiles):
+    class Emptying(Gsettings):
+        def __call__(self, argv, **kwargs):
+            if argv[1] == "set" and argv[3] == "binding":
+                self.values[(zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS)] = "@as []"
+            return super().__call__(argv, **kwargs)
+
+    machine = Emptying(values(tmp_path, registered="['/a/']", binding="''"))
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
+    assert machine.sets[-1] == [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, repr([zs.ITEM_PATH])]
+
+
+def test_an_unreadable_list_before_registering_stops_the_write(tmp_path, installed, dotfiles, capsys):
+    class Vanishing(Gsettings):
+        def __call__(self, argv, **kwargs):
+            if argv[1] == "set" and argv[3] == "binding":
+                del self.values[(zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS)]
+            return super().__call__(argv, **kwargs)
+
+    machine = Vanishing(values(tmp_path, registered="['/a/']", binding="''"))
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
+    captured = capsys.readouterr()
+    assert all(args[1] != zs.CUSTOM_KEYS for args in machine.sets)
+    assert "could not re-read" in captured.err + captured.out
 
 
 def test_an_unregistered_item_is_recorded_for_reset(tmp_path, installed, dotfiles):
