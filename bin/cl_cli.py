@@ -1,0 +1,131 @@
+"""`cl-helper`: prints the `cl` picker rows and refreshes the pull request cache."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from collections.abc import Sequence
+from pathlib import Path
+
+from cl_prs import clone_of, fetch, pr_rows, read_cache
+from cl_rows import Pane, Row, running_rows, stopped_rows
+from claude_session_find import DEFAULT_ROOT, Session, load_sessions, matches
+from dotfiles_setup.log import Logger
+
+PANE_FORMAT = "#{pane_pid} #{session_name}:#{window_id}.#{pane_id}"
+
+
+def _output(command: list[str]) -> str:
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=10, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return result.stdout if result.returncode == 0 else ""
+
+
+def _agents() -> list[dict]:
+    try:
+        agents = json.loads(_output(["claude", "agents", "--json"]))
+    except json.JSONDecodeError:
+        agents = None
+    if isinstance(agents, list):
+        return [agent for agent in agents if isinstance(agent, dict)]
+    Logger(dry_run=False).error("`claude agents --json` gave no list; running sessions are not shown")
+    return []
+
+
+def _sockets() -> list[str]:
+    folder = Path(os.environ.get("XDG_RUNTIME_DIR") or "/nonexistent") / "claude-foothold"
+    return ["", *(str(path) for path in sorted(folder.glob("*")) if path.is_socket())]
+
+
+def _panes() -> list[Pane]:
+    panes = []
+    for socket in _sockets():
+        server = ["-S", socket] if socket else []
+        for line in _output(["tmux", *server, "list-panes", "-a", "-F", PANE_FORMAT]).splitlines():
+            pid, _, target = line.partition(" ")
+            if pid.isdigit():
+                panes.append(Pane(socket, target, int(pid)))
+    return panes
+
+
+def _parent_of(pid: int) -> int | None:
+    try:
+        return int(Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[1])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def _cache_path() -> Path:
+    base = os.environ.get("XDG_CACHE_HOME") or str(Path.home() / ".cache")
+    return Path(base) / "dotfiles" / "cl" / "prs.json"
+
+
+def _refresh_in_background() -> None:
+    command = [sys.executable, str(Path(__file__).with_name("cl-helper")), "refresh-prs"]
+    quiet = subprocess.DEVNULL
+    subprocess.Popen(command, stdin=quiet, stdout=quiet, stderr=quiet, start_new_session=True)
+
+
+def _pr_rows(sessions: list[Session], running: list[Row]) -> list[Row]:
+    payload, stale = read_cache(_cache_path(), time.time())
+    if stale:
+        _refresh_in_background()
+    root = Path(os.environ.get("WORKSPACE_ROOT") or Path.home() / "Workspace")
+    return pr_rows(payload, sessions, running, lambda repo: clone_of(repo, root))
+
+
+def _has_words(row: Row, words: Sequence[str]) -> bool:
+    line = row.line().lower()
+    return all(word.lower() in line for word in words)
+
+
+def _rows(args: argparse.Namespace) -> list[Row]:
+    everything = not (args.running or args.stopped)
+    running = running_rows(_agents(), _panes(), _parent_of)
+    sessions = list(load_sessions(DEFAULT_ROOT)) if args.stopped or everything else []
+    live = running if args.running or everything else []
+    prs = _pr_rows(sessions, running) if everything else []
+    rows = [row for row in (*live, *prs) if _has_words(row, args.words)]
+    if args.stopped or everything:
+        found = [s for s in sessions if matches(s, args.words)]
+        rows += stopped_rows(found, {row.session for row in running}, None if args.all else 20)
+    return sorted(rows, key=lambda row: row.rank)
+
+
+def _print_rows(args: argparse.Namespace) -> int:
+    sys.stdout.write("".join(f"{row.line()}\n" for row in _rows(args)))
+    return 0
+
+
+def _refresh_prs(_: argparse.Namespace) -> int:
+    payload = fetch()
+    if payload is None:
+        return 1
+    path = _cache_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_name(f"{path.name}.{os.getpid()}")
+    partial.write_text(json.dumps(payload))
+    partial.replace(path)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="cl-helper", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    rows = commands.add_parser("rows", help="print picker rows")
+    for flag in ("--running", "--stopped", "--all"):
+        rows.add_argument(flag, action="store_true")
+    rows.add_argument("words", nargs="*")
+    rows.set_defaults(handler=_print_rows)
+    commands.add_parser("refresh-prs", help="rewrite the pull request cache").set_defaults(handler=_refresh_prs)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return args.handler(args)

@@ -1,0 +1,132 @@
+import json
+import os
+import shlex
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HELPER = Path(__file__).resolve().parent.parent / "bin" / "cl-helper"
+
+
+def _stub(tmp_path, name, body):
+    path = tmp_path / "stubs" / name
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{body}\n")
+    path.chmod(0o755)
+
+
+def _env(tmp_path):
+    return {
+        **os.environ, "HOME": str(tmp_path), "PATH": f"{tmp_path / 'stubs'}:{os.environ['PATH']}",
+        "XDG_RUNTIME_DIR": str(tmp_path / "run"), "XDG_CACHE_HOME": str(tmp_path / "cache"),
+        "WORKSPACE_ROOT": str(tmp_path / "ws"),
+    }
+
+
+def _run(tmp_path, *args):
+    command = [sys.executable, str(HELPER), *args]
+    return subprocess.run(command, env=_env(tmp_path), capture_output=True, text=True, timeout=30, check=False)
+
+
+def _transcript(tmp_path, session_id="s-old", title="old work"):
+    folder = tmp_path / ".claude" / "projects" / "-w-d"
+    folder.mkdir(parents=True, exist_ok=True)
+    lines = [{"type": "user", "cwd": "/w/d", "message": {"content": "hi"}},
+             {"type": "custom-title", "customTitle": title}]
+    (folder / f"{session_id}.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+
+def _agent(**values):
+    return {"pid": os.getpid(), "sessionId": "s-run", "cwd": "/w/d", "name": "run", "status": "idle",
+            "startedAt": 1, **values}
+
+
+def _claude(tmp_path, *agents):
+    _stub(tmp_path, "claude", f"echo {shlex.quote(json.dumps(list(agents)))}")
+
+
+def _rows(result):
+    return [line.split("\t") for line in result.stdout.splitlines()]
+
+
+def _cache(tmp_path, age):
+    path = tmp_path / "cache" / "dotfiles" / "cl" / "prs.json"
+    path.parent.mkdir(parents=True)
+    node = {"url": "u", "number": 7, "title": "fix", "repository": {"nameWithOwner": "o/r"},
+            "reviewDecision": "CHANGES_REQUESTED"}
+    path.write_text(json.dumps({"data": {"viewer": {"login": "me"}, "search": {"nodes": [node]}}}))
+    os.utime(path, (time.time() - age,) * 2)
+    return path
+
+
+def test_rows_are_ordered_by_rank(tmp_path):
+    _transcript(tmp_path)
+    _cache(tmp_path, age=0)
+    _claude(tmp_path, _agent(status="busy"), _agent(sessionId="s-ask", status="waiting", startedAt=0))
+    _stub(tmp_path, "tmux", f"echo '{os.getppid()} main:@1.%1'")
+    rows = _rows(_run(tmp_path, "rows"))
+    assert [row[0].split()[0] for row in rows] == ["ASKS", "PR", "busy", "old"]
+    assert rows[0][1:5:3] == ["attach", "|main:@1.%1"]
+
+
+def test_bad_agents_output_still_lists_stopped_sessions(tmp_path):
+    _transcript(tmp_path)
+    _stub(tmp_path, "claude", "echo junk")
+    _stub(tmp_path, "tmux", "exit 1")
+    _stub(tmp_path, "gh", "exit 1")
+    result = _run(tmp_path, "rows")
+    assert result.returncode == 0
+    assert [row[4] for row in _rows(result)] == ["s-old"]
+    assert "claude agents" in result.stderr
+
+
+def test_stale_cache_is_used_and_refreshed_in_the_background(tmp_path):
+    _cache(tmp_path, age=3600)
+    _claude(tmp_path)
+    _stub(tmp_path, "tmux", "exit 1")
+    _stub(tmp_path, "gh", f"touch {tmp_path / 'asked'}; sleep 5")
+    started = time.monotonic()
+    result = _run(tmp_path, "rows")
+    assert time.monotonic() - started < 3
+    assert [row[1] for row in _rows(result)] == ["none"]
+    while not (tmp_path / "asked").exists() and time.monotonic() - started < 5:
+        time.sleep(0.05)
+    assert (tmp_path / "asked").exists()
+
+
+def test_refresh_prs_replaces_the_cache(tmp_path):
+    path = _cache(tmp_path, age=3600)
+    _stub(tmp_path, "gh", "echo '{\"data\": {\"new\": 1}}'")
+    assert _run(tmp_path, "refresh-prs").returncode == 0
+    assert json.loads(path.read_text()) == {"data": {"new": 1}}
+    assert [p.name for p in path.parent.iterdir()] == ["prs.json"]
+
+
+def test_failed_refresh_keeps_the_old_cache(tmp_path):
+    path = _cache(tmp_path, age=3600)
+    before = path.read_text()
+    _stub(tmp_path, "gh", "exit 1")
+    assert _run(tmp_path, "refresh-prs").returncode == 1
+    assert path.read_text() == before
+
+
+def test_foothold_socket_panes_are_listed(tmp_path):
+    folder = tmp_path / "run" / "claude-foothold"
+    folder.mkdir(parents=True)
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(str(folder / "fh"))
+        _claude(tmp_path, _agent())
+        _stub(tmp_path, "tmux", f'[ "$1" = -S ] && echo "{os.getppid()} fh:@1.%2" || exit 1')
+        rows = _rows(_run(tmp_path, "rows", "--running"))
+    assert [row[4] for row in rows] == [f"{folder / 'fh'}|fh:@1.%2"]
+
+
+def test_words_and_all_select_stopped_sessions(tmp_path):
+    for number in range(22):
+        _transcript(tmp_path, f"s{number}", f"job {number}")
+    _claude(tmp_path)
+    assert len(_rows(_run(tmp_path, "rows", "--stopped"))) == 20
+    assert len(_rows(_run(tmp_path, "rows", "--stopped", "--all"))) == 22
+    assert [row[4] for row in _rows(_run(tmp_path, "rows", "--stopped", "JOB", "21"))] == ["s21"]
