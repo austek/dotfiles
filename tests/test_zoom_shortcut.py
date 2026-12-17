@@ -247,7 +247,25 @@ def test_the_previous_values_are_recorded_before_the_write(tmp_path, installed, 
     zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles, log)
     items, shared = [json.loads(line.removeprefix("GSETTINGS_CHANGED:")) for line in log.entries() if line.startswith("GSETTINGS_CHANGED:")]
     assert [zs.ITEM_SCHEMA, "binding", "'<Super>q'"] in items
-    assert shared == [[zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, registered]]
+    assert shared == [[zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, zs._gvariant_list(["/other/", zs.ITEM_PATH])]]
+
+
+def test_the_rollback_value_and_the_registration_come_from_the_same_read(tmp_path, installed, dotfiles):
+    class Racing(Gsettings):
+        def __call__(self, argv, **kwargs):
+            if argv[1] == "get" and argv[3] == zs.CUSTOM_KEYS and self.reads:
+                self.values[(zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS)] = "['/a/', '/b/']"
+            self.reads += argv[1] == "get" and argv[3] == zs.CUSTOM_KEYS
+            return super().__call__(argv, **kwargs)
+
+        reads = 0
+
+    log = RollbackLog(tmp_path / "rollback.log")
+    machine = Racing(values(tmp_path, registered="['/a/']", binding="''"))
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles, log)
+    *_, shared = [json.loads(line.removeprefix("GSETTINGS_CHANGED:")) for line in log.entries() if line.startswith("GSETTINGS_CHANGED:")]
+    written = ast.literal_eval(machine.sets[-1][2])
+    assert ast.literal_eval(shared[0][2]) == [p for p in written if p != zs.ITEM_PATH]
 
 
 def test_the_shared_list_is_recorded_only_once_it_is_about_to_change(tmp_path, installed, dotfiles):

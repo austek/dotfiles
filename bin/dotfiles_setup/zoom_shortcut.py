@@ -90,6 +90,10 @@ def _gvariant_string(value: str) -> str:
     return '"' + "".join(_gvariant_char(c) for c in value) + '"'
 
 
+def _gvariant_list(values: list[str]) -> str:
+    return "[" + ", ".join(_gvariant_string(v) for v in values) + "]"
+
+
 def _gvariant_char(c: str) -> str:
     if c in '"\\':
         return "\\" + c
@@ -113,9 +117,8 @@ def _write_binding(t: Tooling, registered: list[str], changes: RollbackLog | Non
     fresh = _registered(t)
     if fresh is None:
         return [f"{CUSTOM_KEYS}: could not re-read the list before registering"]
-    paths = [p for p in fresh if p != ITEM_PATH] + [ITEM_PATH]
-    list_set = [MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, "[" + ", ".join(_gvariant_string(p) for p in paths) + "]"]
-    _track(changes, _snapshot(t, [list_set], fresh))
+    list_set = [MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, _gvariant_list([p for p in fresh if p != ITEM_PATH] + [ITEM_PATH])]
+    _track(changes, [[MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, _gvariant_list(fresh)]])
     failure = _set(t, list_set)
     return [failure] if failure else []
 
