@@ -203,3 +203,66 @@ def test_unknown_subcommand_is_rejected(tmp_path):
     result = _run(tmp_path, "cl bogus")
     assert result.returncode == 2
     assert "usage" in result.stderr
+
+
+def _remote_words(tmp_path):
+    command = (tmp_path / "remote").read_text()
+    zsh, option, inner = shlex.split(command)
+    assert (zsh, option) == ("zsh", "-ic")
+    return shlex.split(inner)
+
+
+def _ssh_stub(tmp_path):
+    _stub(tmp_path, "ssh", f'echo "$1 $2 $3" >{tmp_path}/ssh; printf %s "$4" >{tmp_path}/remote')
+
+
+@pytest.mark.parametrize(
+    "script",
+    ["cl -H box find \"it's here\" 'a b' --burst", "cl find -H box \"it's here\" 'a b' --burst"],
+)
+def test_host_runs_cl_on_the_server(tmp_path, script):
+    _ssh_stub(tmp_path)
+    result = _run(tmp_path, script)
+    assert result.returncode == 0, result.stderr
+    assert _log(tmp_path, "ssh") == ["-t -- box"]
+    assert _remote_words(tmp_path) == ["cl", "find", "it's here", "a b", "--burst"]
+
+
+def test_a_bare_host_opens_the_remote_picker(tmp_path):
+    _ssh_stub(tmp_path)
+    _run(tmp_path, "cl -H box")
+    assert _remote_words(tmp_path) == ["cl"]
+
+
+def test_host_without_a_name_is_refused(tmp_path):
+    _ssh_stub(tmp_path)
+    result = _run(tmp_path, "cl -H")
+    assert (result.returncode, "needs a host" in result.stderr) == (2, True)
+    assert _log(tmp_path, "ssh") == []
+
+
+def test_host_from_inside_tmux_warns_about_nesting(tmp_path):
+    _ssh_stub(tmp_path)
+    result = _run(tmp_path, "cl -H box ls", TMUX="/tmp/s,1,0")
+    assert "nests" in result.stderr
+    assert _remote_words(tmp_path) == ["cl", "ls"]
+
+
+def test_cl_account_runs_the_account_command(tmp_path):
+    _stub(tmp_path, "jq", "exit 0")
+    result = _run(tmp_path, '_claude_account_update() { print -r -- "$*" }; cl account update w --label a=b')
+    assert (result.stdout, result.stderr) == ("w --label a=b\n", "")
+
+
+def test_old_account_command_still_works_and_names_the_new_one(tmp_path):
+    _stub(tmp_path, "jq", "exit 0")
+    result = _run(tmp_path, '_claude_account_ls() { print -r -- listed }; claude-account ls')
+    assert result.stdout == "listed\n"
+    assert "cl account" in result.stderr
+
+
+def test_old_session_find_still_works_and_names_the_new_one(tmp_path):
+    command = [str(FUNCTIONS.parents[3] / "bin" / "claude-session-find"), "--root", str(tmp_path)]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=20, check=False)
+    assert "cl find" in result.stderr
+    assert "Traceback" not in result.stderr

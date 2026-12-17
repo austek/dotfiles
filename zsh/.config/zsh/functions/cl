@@ -1,24 +1,15 @@
 # One command for Claude Code sessions: pick what needs you, attach or resume it (see _cl_run).
 # --account <name> and --burst choose the account for a resumed or new session.
-# Usage: cl [--account <name> | --burst] [ls | attach [<name>] | find [<word>...] | new [<project>]]
+# -H <host> runs the rest of the line as cl on that SSH host.
+# Usage: cl [-H <host>] [--account <name> | --burst] [ls | attach [<name>] | find [<word>...] | new [<project>] | account ...]
 cl() {
-  local -a flags=() words=()
-  while (( $# )); do
-    case $1 in
-      --burst|--account=*) flags+=($1) ;;
-      --account)
-        (( $# > 1 )) || { print -ru2 -- "cl: --account needs a name"; return 2 }
-        flags+=($1 $2); shift ;;
-      *) words+=("$1") ;;
-    esac
-    shift
-  done
-  case ${words[1]-} in
-    '') _cl_pick "" ;;
-    ls) cl-helper rows | cut -f1 ;;
-    attach) _cl_named "${words[2]-}" ;;
-    find) _cl_pick "" --stopped --all "${(@)words[2,-1]}" ;;
-    new) _cl_new "${words[2]-}" $flags ;;
-    *) print -ru2 -- "usage: cl [--account <name> | --burst] [ls | attach [<name>] | find [<word>...] | new [<project>]]"; return 2 ;;
-  esac
+  local at=${@[(ie)-H]}
+  if (( at <= $# )); then
+    (( at < $# )) || { print -ru2 -- "cl: -H needs a host"; return 2 }
+    _cl_remote "${@[at+1]}" "${(@)@[1,at-1]}" "${(@)@[at+2,-1]}"
+  elif [[ ${1-} == account ]]; then
+    _cl_account "${(@)@[2,-1]}"
+  else
+    _cl_local "$@"
+  fi
 }

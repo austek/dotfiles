@@ -16,7 +16,30 @@
 - `dfctl apply` runs the same checks after the plugin sync, prints each finding as a warning and, when there are any, one hint line pointing at `dfctl doctor` and `dfctl doctor fix`. It writes `$XDG_STATE_HOME/dotfiles/doctor.json` (default `~/.local/state/dotfiles/doctor.json`, mode 0600): check ids and text only, never commands, so nothing replays it. `apply --dry-run` writes no cache; a named `doctor` run updates only its own checks' entries. Nothing in `doctor` or `apply` reads the cache back to decide what to fix.
 - When a marketplace is renamed, add its old name to `LEGACY_MARKETPLACES`; Claude Code rejects adding a marketplace whose name collides with a registered one, so the installer removes the old one before adding the new one.
 
+## The `cl` command
+
+`cl` (`zsh/.config/zsh/functions/cl`) is a zsh function, because resuming changes the shell's directory and starts the `claude` function. `bin/cl-helper` (`cl_cli.py`, `cl_rows.py`, `cl_prs.py`) does the reading and prints one tab-separated row per session or PR: label, action, name, directory, target.
+
+| Command | Does |
+|---|---|
+| `cl` | Picks from the rows in `fzf`: asking, finished, PRs that need you, ready to merge, busy, stopped. |
+| `cl ls` | Prints the same rows without picking. |
+| `cl attach [<name>]` | Attaches the tmux pane of a running session. |
+| `cl new [<project>]` | Picks a project, an opening skill and a session name, then starts `claude` in a new tmux session. |
+| `cl find <word>...` | Searches stopped sessions too and resumes the pick. |
+| `cl account <sub>` | Manages accounts (`claude-account` is the deprecated name). |
+| `cl -H <host> ...` | Runs the rest of the line as `cl` on an SSH host that has these dotfiles. |
+
+- `--account <name>` and `--burst` apply to new and resumed sessions.
+- The skills `cl new` offers come from `~/.config/dotfiles/cl-skills.txt`, one per line, when that file exists.
+- PR rows come from a cache (`~/.cache/dotfiles/cl/prs.json`, refreshed in the background), so a slow GitHub never delays the picker.
+- A session with a running process is attached, never resumed, so no second copy starts.
+- `claude` names a tmux session `<folder>[-<account>][-N]` and finds it again through the `@claude_cwd` and `@claude_label` session options.
+- `zsh/.zshrc` hides the helper executables that units call from command completion.
+
 ## Finding sessions
+
+`cl find` is the everyday form. `bin/claude-session-find` prints a deprecation notice and will be removed one release after `cl` lands; `cl-helper` uses the same code.
 
 `bin/claude-session-find [-n LIMIT] [--root DIR] [KEYWORD ...]` (implemented by `bin/claude_session_find.py`) searches the transcripts under `~/.claude/projects`, which every account shares through `claude-account-link`, except an account that already has a real `projects` directory of its own; search that one with `--root ~/.claude-<name>/projects`. A session matches when every keyword appears, case-insensitively, in its title (custom, else AI, else the first 80 characters of the first prompt), directory, branch, linked PR URLs or typed prompts; tool output, sidechain and meta records are not searched. It prints the newest sessions first, each with a `cd <dir> && claude --resume <id>` line (the directory shell-quoted when needed; a non-default `--root` adds `CLAUDE_CONFIG_DIR=<root's parent>` before `claude`), and exits 1 without a match and 2 without a projects directory. Sessions with no recorded directory are skipped. Keep `tests/test_claude_session_find.py` in step.
 

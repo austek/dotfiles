@@ -40,6 +40,7 @@ The `.githooks/pre-commit` hook runs the shell and machine-path validation befor
 - Zsh functions live in `~/.config/zsh/functions`. The base `PATH` lives in `zsh/.zshenv`.
 - Keep list files sorted (byte order, `LC_ALL=C sort`): every `packages/apt_*.txt`, `flatpak_*.txt` and `github_bins.txt`, and `.stow-packages`. Leave comment headers on top. Order-significant lists stay as they are: `packages/path_dirs.txt` (precedence) and `packages/release_specs.json` (installer run order, new pins at the end).
 - Shareable Claude Code skills belong in `austek/ustekai-skills`, not here.
+- `cl` is the one user command for Claude Code sessions (`docs/agents/claude.md`). Add a subcommand to it rather than a new `claude-*` command.
 - Private or employer-specific content belongs in the overlay (`austek/dotfiles-overlay`), never in this repo.
 
 ## Where executables go
