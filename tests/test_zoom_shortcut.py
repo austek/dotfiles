@@ -46,7 +46,7 @@ def make(tmp_path, machine, dry_run=False):
 
 
 def values(tmp_path, registered="@as []", **overrides):
-    item = {"name": f"'{zs.NAME}'", "command": f"'{tmp_path}/home/.local/bin/{zs.SCRIPT}'", "binding": "'<Super>z'"}
+    item = {"name": f"'{zs.NAME}'", "command": f"'{tmp_path / 'home' / '.local' / 'bin' / zs.SCRIPT}'", "binding": "'<Super>z'"}
     item.update(overrides)
     found = {(zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS): registered}
     found.update({(zs.ITEM_SCHEMA, key): value for key, value in item.items()})
