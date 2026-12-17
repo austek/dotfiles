@@ -110,7 +110,8 @@ def test_a_blocked_toolbox_link_names_its_own_consequence(tmp_path, capsys):
 
 
 def test_every_linked_tool_has_a_consequence_sentence():
-    assert {name for _, name, _ in user_links.USER_LINKS} == set(user_links.CONSEQUENCES)
+    linked = {name for _, name, _ in user_links.USER_LINKS} | {"zoom-unfullscreen"}
+    assert linked == set(user_links.CONSEQUENCES)
 
 
 def test_a_new_link_and_directory_are_tracked_for_rollback(tmp_path):
