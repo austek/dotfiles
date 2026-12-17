@@ -42,38 +42,54 @@ def _value(t: Tooling, schema: str, key: str) -> object | None:
         return None
 
 
-def _binding_pending(t: Tooling) -> bool:
+def _registered(t: Tooling) -> list[str] | None:
     registered = _value(t, MEDIA_KEYS_SCHEMA, CUSTOM_KEYS)
-    if not isinstance(registered, list):
-        return False
+    return registered if isinstance(registered, list) else None
+
+
+def _binding_pending(t: Tooling, registered: list[str]) -> bool:
     stale = [key for key, value in _expected(t).items() if _value(t, ITEM_SCHEMA, key) != value]
     return ITEM_PATH not in registered or bool(stale)
 
 
+def _script_ready(t: Tooling, dotfiles_dir: Path) -> bool:
+    return source(dotfiles_dir).is_file() or (user_bin_dir(t) / SCRIPT).exists()
+
+
 def pending(t: Tooling, packages: Collection[str], dotfiles_dir: Path) -> tuple[str, ...]:
-    """The link and binding `configure_zoom_shortcut` would write; empty unless `applies`. The binding is listed even when the script source is missing."""
+    """The link and binding `configure_zoom_shortcut` would write; empty unless `applies`. The binding is listed only when the script is, or will be, linked."""
     if not applies(packages):
         return ()
     link = user_bin_dir(t) / SCRIPT
     rows = [f"link {link}"] if source(dotfiles_dir).is_file() and user_links.needs_link(source(dotfiles_dir), link) else []
-    return (*rows, *((f"bind {BINDING} to {SCRIPT}",) if _binding_pending(t) else ()))
+    registered = _registered(t)
+    bind = registered is not None and _script_ready(t, dotfiles_dir) and _binding_pending(t, registered)
+    return (*rows, *((f"bind {BINDING} to {SCRIPT}",) if bind else ()))
 
 
-def _write_binding(t: Tooling) -> bool:
-    paths = [p for p in _value(t, MEDIA_KEYS_SCHEMA, CUSTOM_KEYS) if p != ITEM_PATH] + [ITEM_PATH]
+def _write_binding(t: Tooling, registered: list[str]) -> list[str]:
+    """Returns one message per failed `gsettings set`; empty on success."""
+    paths = [p for p in registered if p != ITEM_PATH] + [ITEM_PATH]
     sets = [[ITEM_SCHEMA, key, value] for key, value in _expected(t).items()]
     sets.append([MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, repr(paths)])
-    return all(t.run(["gsettings", "set", *args]).returncode == 0 for args in sets)
+    results = [(args[1], t.run(["gsettings", "set", *args], capture_output=True, text=True)) for args in sets]
+    return [f"{key}: {(result.stderr or '').strip()}" for key, result in results if result.returncode != 0]
 
 
-def _bind(t: Tooling) -> None:
-    if not _binding_pending(t):
+def _bind(t: Tooling, dotfiles_dir: Path) -> None:
+    registered = _registered(t)
+    if registered is None:
+        t.logger.warn(f"Could not read {CUSTOM_KEYS} from {MEDIA_KEYS_SCHEMA}. Skipping the Zoom shortcut.")
+    elif not _script_ready(t, dotfiles_dir):
+        t.logger.warn(f"{SCRIPT} is not available, so {BINDING} was not bound.")
+    elif not _binding_pending(t, registered):
         t.logger.info("Zoom shortcut is already set. Skipping.")
     elif not dry_run_all(t, f"Would bind {BINDING} to {SCRIPT} in {MEDIA_KEYS_SCHEMA}"):
-        if _write_binding(t):
-            t.logger.success(f"Bound {BINDING} to {SCRIPT}.")
+        failures = _write_binding(t, registered)
+        if failures:
+            t.logger.error("Failed to set the Zoom shortcut (" + "; ".join(failures) + "). Please add it in Settings > Keyboard > Custom Shortcuts.")
         else:
-            t.logger.error("Failed to set the Zoom shortcut. Please add it in Settings > Keyboard > Custom Shortcuts.")
+            t.logger.success(f"Bound {BINDING} to {SCRIPT}.")
 
 
 def configure_zoom_shortcut(t: Tooling, packages: Collection[str], dotfiles_dir: Path, changes: RollbackLog | None = None) -> None:
@@ -83,4 +99,4 @@ def configure_zoom_shortcut(t: Tooling, packages: Collection[str], dotfiles_dir:
         return
     if source(dotfiles_dir).is_file():
         user_links.link_tool(t, SCRIPT, source(dotfiles_dir), changes)
-    _bind(t)
+    _bind(t, dotfiles_dir)

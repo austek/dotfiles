@@ -278,6 +278,13 @@ def test_the_1password_cli_alone_selects_the_1password_key_and_policy(tmp_path):
     assert machine.input_for("sudo", "tee", "/etc/debsig/policies/AC2D62742012EA22/1password.pol")
 
 
+def test_the_1password_cli_alone_keeps_the_1password_source_file(tmp_path):
+    machine = Machine()
+    ctx = make(tmp_path, machine, packages=["1password-cli"])
+    assert aps.stow_apt_source_files(ctx)
+    assert r"--ignore=1password\.sources$" not in machine.commands[0]
+
+
 def test_a_ppa_add_that_succeeds_on_retry_lets_the_step_continue(tmp_path, sleeps):
     machine = Machine()
     outcomes = iter([1, 0])

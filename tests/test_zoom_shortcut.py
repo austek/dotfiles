@@ -116,7 +116,40 @@ def test_pending_is_empty_once_linked_and_bound(tmp_path, installed, dotfiles):
     assert zs.pending(t, WANTED, dotfiles) == ()
 
 
-def test_a_missing_script_source_still_binds_the_shortcut(tmp_path, installed):
+def test_no_script_means_no_binding(tmp_path, installed, capsys):
     machine = Gsettings(values(tmp_path, binding="''"))
     t = make(tmp_path, machine)
+    assert zs.pending(t, WANTED, tmp_path / "empty") == ()
+    zs.configure_zoom_shortcut(t, WANTED, tmp_path / "empty")
+    captured = capsys.readouterr()
+    assert machine.sets == []
+    assert "was not bound" in captured.err + captured.out
+
+
+def test_an_existing_link_is_enough_to_bind_without_a_source(tmp_path, installed):
+    machine = Gsettings(values(tmp_path, binding="''"))
+    t = make(tmp_path, machine)
+    (t.home / ".local" / "bin" / zs.SCRIPT).write_text("#!/bin/sh\n")
     assert zs.pending(t, WANTED, tmp_path / "empty") == (f"bind {zs.BINDING} to {zs.SCRIPT}",)
+
+
+def test_an_unreadable_key_list_is_reported(tmp_path, installed, dotfiles, capsys):
+    zs.configure_zoom_shortcut(make(tmp_path, Gsettings({})), WANTED, dotfiles)
+    captured = capsys.readouterr()
+    assert "Could not read" in captured.err + captured.out
+    assert "already set" not in captured.err + captured.out
+
+
+def test_a_failed_set_names_the_key(tmp_path, installed, dotfiles, capsys):
+    machine = Gsettings(values(tmp_path), failing=("binding",))
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
+    captured = capsys.readouterr()
+    assert "binding:" in captured.err + captured.out
+
+
+@pytest.mark.parametrize("key", ["name", "command"])
+def test_a_stale_item_is_rewritten_without_duplicating_the_path(tmp_path, installed, dotfiles, key):
+    machine = Gsettings(values(tmp_path, registered=repr([zs.ITEM_PATH]), **{key: "'old'"}))
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
+    assert [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, repr([zs.ITEM_PATH])] in machine.sets
+    assert any(args[1] == key for args in machine.sets)
