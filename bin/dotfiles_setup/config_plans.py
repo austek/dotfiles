@@ -16,6 +16,7 @@ from dotfiles_setup import (
     terminfo,
     tools,
     user_links,
+    zoom_shortcut,
     zsh_cache,
 )
 from dotfiles_setup.plan_types import StepPlan
@@ -77,7 +78,7 @@ def _stow_plan(t: Tooling, dotfiles_dir: Path, overlay_root: Path | None, preset
 
 def user_rows(
     t: Tooling, dotfiles_dir: Path, packages: Collection[str], overlay_root: Path | None, preset_name: str,
-    upgrade: bool,
+    upgrade: bool, installing: Collection[str] = (),
 ) -> tuple[StepPlan, ...]:
     links = stow.pending_links(_stow_plan(t, dotfiles_dir, overlay_root, preset_name))
     return (
@@ -89,4 +90,5 @@ def user_rows(
         StepPlan("secrets.env", 0, 0, change=secrets_env.pending(t.home)),
         StepPlan("claude profile", 0, 0, change=tuple(f"remove {p}" for p in claude_profile.pending_files(t.home))),
         StepPlan("ibus hotkey", 0, 0, change=("free Ctrl+Shift+U",) if desktop_defaults.ibus_hotkey_pending(t) else ()),
+        StepPlan("zoom shortcut", 0, 0, change=zoom_shortcut.pending(t, packages, dotfiles_dir, installing)),
     )

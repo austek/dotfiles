@@ -13,5 +13,6 @@ ubuntu-desktop-minimal
 ubuntu-restricted-addons
 ubuntu-wallpapers
 wl-clipboard
+x11-utils
 xclip
 xsel

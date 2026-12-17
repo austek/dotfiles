@@ -1,6 +1,6 @@
 import pytest
 from dotfiles_setup import release_installers as ri
-from dotfiles_setup import tools, user_links
+from dotfiles_setup import tools, user_links, zoom_shortcut
 from dotfiles_setup.log import Logger
 
 JETBRAINS = ".local/share/JetBrains/Toolbox/bin/jetbrains-toolbox"
@@ -110,7 +110,8 @@ def test_a_blocked_toolbox_link_names_its_own_consequence(tmp_path, capsys):
 
 
 def test_every_linked_tool_has_a_consequence_sentence():
-    assert {name for _, name, _ in user_links.USER_LINKS} == set(user_links.CONSEQUENCES)
+    linked = {name for _, name, _ in user_links.USER_LINKS} | {zoom_shortcut.SCRIPT}
+    assert linked == set(user_links.CONSEQUENCES)
 
 
 def test_a_new_link_and_directory_are_tracked_for_rollback(tmp_path):

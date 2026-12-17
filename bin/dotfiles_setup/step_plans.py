@@ -53,6 +53,7 @@ STEP_ROWS = {
     "configure_claude_tools": CLAUDE_TOOLS,
     "report_stale_copies": CLAUDE_TOOLS, "change_shell": "login shell",
     "set_default_terminal": "default terminal", "disable_ibus_unicode_hotkey": "ibus hotkey",
+    "configure_zoom_shortcut": "zoom shortcut",
 }
 
 
@@ -155,6 +156,7 @@ def build_step_plans(
 ) -> tuple[StepPlan, ...]:
     ctx = _context(t, dotfiles_dir, wanted)
     installed = system_check._installed_packages(ctx) if system != "never" else set()
+    installing = wanted - installed if system != "never" else frozenset()
     return (
         *filter(None, (_overlay_plan(),)),
         config_plans.components_row(ctx, system),
@@ -164,6 +166,6 @@ def build_step_plans(
         _removals_plan(pending, system, prune),
         _uninstall_plan(t, dotfiles_dir, overlay_root, prune, system),
         *config_plans.system_rows(ctx, installed, system),
-        *config_plans.user_rows(t, dotfiles_dir, wanted, overlay_root, preset_name, upgrade),
+        *config_plans.user_rows(t, dotfiles_dir, wanted, overlay_root, preset_name, upgrade, installing),
         *(unknown_step(step, note) for step, note in UNKNOWN_ROWS.items()),
     )

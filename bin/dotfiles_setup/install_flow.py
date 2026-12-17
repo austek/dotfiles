@@ -25,6 +25,7 @@ from dotfiles_setup import (
     tools,
     uninstallers,
     user_links,
+    zoom_shortcut,
     zsh_cache,
 )
 from dotfiles_setup.backends import InstallResult
@@ -232,6 +233,7 @@ def build_steps(inputs: FlowInputs, packages: frozenset[str], changes: RollbackL
         ("change_shell", lambda: desktop_defaults.change_shell(t)),
         ("set_default_terminal", lambda: desktop_defaults.set_default_terminal(t)),
         ("disable_ibus_unicode_hotkey", lambda: desktop_defaults.disable_ibus_unicode_hotkey(t)),
+        ("configure_zoom_shortcut", lambda: zoom_shortcut.configure_zoom_shortcut(t, packages, inputs.dotfiles_dir, changes)),
     ]
 
 

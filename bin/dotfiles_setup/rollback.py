@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import json
 import os
 import shutil
 import stat
@@ -306,6 +307,34 @@ def _flatpak_removed(ctx: RollbackContext, data: str) -> None:
         ctx.t.logger.warn(f"Failed to reinstall {data}")
 
 
+def _gsettings_rows(data: str) -> list[tuple[str, str, str | None]] | None:
+    try:
+        rows = json.loads(data)
+    except ValueError:
+        return None
+    return [tuple(row) for row in reversed(rows)] if _valid_gsettings_rows(rows) else None
+
+
+def _valid_gsettings_rows(rows: object) -> bool:
+    return isinstance(rows, list) and all(
+        isinstance(row, list) and len(row) == 3 and all(isinstance(v, str) for v in row[:2])
+        and (row[2] is None or isinstance(row[2], str))
+        for row in rows
+    )
+
+
+def _gsettings_changed(ctx: RollbackContext, data: str) -> None:
+    rows = _gsettings_rows(data)
+    if rows is None:
+        ctx.t.logger.warn("Skipped an unreadable gsettings rollback entry")
+        return
+    for schema, key, value in rows:
+        ctx.t.logger.info(f"Restoring gsettings {schema} {key}")
+        argv = ["gsettings", "reset", schema, key] if value is None else ["gsettings", "set", schema, key, value]
+        if not _run_quiet(ctx, argv):
+            ctx.t.logger.warn(f"Failed to restore gsettings {key}")
+
+
 # The *_PRIVATE names are written to rollback logs on disk, so they keep their spelling after the overlay rename.
 _UNDO_HANDLERS: dict[str, Callable[[RollbackContext, str], None]] = {
     "STOW_HOME": _stow_home,
@@ -324,6 +353,7 @@ _UNDO_HANDLERS: dict[str, Callable[[RollbackContext, str], None]] = {
     "APT_REMOVED": _apt_removed,
     "DEB_REMOVED": _deb_removed,
     "FLATPAK_REMOVED": _flatpak_removed,
+    "GSETTINGS_CHANGED": _gsettings_changed,
 }
 
 
