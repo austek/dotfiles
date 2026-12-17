@@ -85,12 +85,28 @@ def _snapshot(t: Tooling, sets: list[list[str]], registered: list[str]) -> list[
     return [[schema, key, _previous(t, schema, key, schema != ITEM_SCHEMA or ITEM_PATH in registered)] for schema, key, _ in sets]
 
 
-def _write_binding(t: Tooling, registered: list[str], changes: RollbackLog | None) -> list[str]:
-    """Returns a list holding the message of the first failed `gsettings set`, which stops the writes; empty on success. Records the previous values first."""
-    item_sets = [[ITEM_SCHEMA, key, repr(value)] for key, value in _expected(t).items()]
+def _gvariant_string(value: str) -> str:
+    """GVariant text for a string. Python's `repr` writes `\\x85` for U+0085, which GVariant does not read."""
+    return '"' + "".join(_gvariant_char(c) for c in value) + '"'
+
+
+def _gvariant_char(c: str) -> str:
+    if c in '"\\':
+        return "\\" + c
+    if c.isprintable():
+        return c
+    return f"\\u{ord(c):04x}" if ord(c) <= 0xFFFF else f"\\U{ord(c):08x}"
+
+
+def _track(changes: RollbackLog | None, snapshot: list[list[str | None]]) -> None:
     if changes is not None:
-        keys = [*item_sets, [MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, ""]]
-        changes.track(f"GSETTINGS_CHANGED:{json.dumps(_snapshot(t, keys, registered))}", dry_run=False)
+        changes.track(f"GSETTINGS_CHANGED:{json.dumps(snapshot)}", dry_run=False)
+
+
+def _write_binding(t: Tooling, registered: list[str], changes: RollbackLog | None) -> list[str]:
+    """Returns a list holding the first failure message, which stops the writes: a failed `gsettings set`, or a failed re-read of the list; empty on success. Records the previous item values before the first write and the previous list just before it writes the list."""
+    item_sets = [[ITEM_SCHEMA, key, _gvariant_string(value)] for key, value in _expected(t).items()]
+    _track(changes, _snapshot(t, item_sets, registered))
     for args in item_sets:
         if failure := _set(t, args):
             return [failure]
@@ -98,7 +114,9 @@ def _write_binding(t: Tooling, registered: list[str], changes: RollbackLog | Non
     if fresh is None:
         return [f"{CUSTOM_KEYS}: could not re-read the list before registering"]
     paths = [p for p in fresh if p != ITEM_PATH] + [ITEM_PATH]
-    failure = _set(t, [MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, repr(paths)])
+    list_set = [MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, "[" + ", ".join(_gvariant_string(p) for p in paths) + "]"]
+    _track(changes, _snapshot(t, [list_set], fresh))
+    failure = _set(t, list_set)
     return [failure] if failure else []
 
 

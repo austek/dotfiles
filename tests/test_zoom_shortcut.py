@@ -63,9 +63,9 @@ def test_the_script_is_linked_and_the_shortcut_registered(tmp_path, installed, d
     t = make(tmp_path, machine)
     zs.configure_zoom_shortcut(t, WANTED, dotfiles)
     assert (t.home / ".local" / "bin" / zs.SCRIPT).resolve() == (dotfiles / "optional-bin" / zs.SCRIPT).resolve()
-    assert [zs.ITEM_SCHEMA, "binding", repr("<Super>z")] in machine.sets
-    assert [zs.ITEM_SCHEMA, "command", repr(str(t.home / ".local" / "bin" / zs.SCRIPT))] in machine.sets
-    assert [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, repr(["/other/", zs.ITEM_PATH])] in machine.sets
+    assert [zs.ITEM_SCHEMA, "binding", '"<Super>z"'] in machine.sets
+    assert [zs.ITEM_SCHEMA, "command", zs._gvariant_string(str(t.home / ".local" / "bin" / zs.SCRIPT))] in machine.sets
+    assert [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, f'["/other/", "{zs.ITEM_PATH}"]'] in machine.sets
 
 
 def test_a_converged_shortcut_is_left_alone(tmp_path, installed, dotfiles):
@@ -170,7 +170,7 @@ def test_a_shortcut_saved_during_the_write_is_kept(tmp_path, installed, dotfiles
 
     machine = Racing(values(tmp_path, registered="['/a/']", binding="''"))
     zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
-    assert machine.sets[-1] == [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, repr(["/a/", "/b/", zs.ITEM_PATH])]
+    assert machine.sets[-1] == [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, f'["/a/", "/b/", "{zs.ITEM_PATH}"]']
 
 
 def test_pending_counts_zoom_that_an_earlier_step_will_install(tmp_path, installed, dotfiles):
@@ -199,7 +199,7 @@ def test_a_list_emptied_during_the_write_is_not_restored(tmp_path, installed, do
 
     machine = Emptying(values(tmp_path, registered="['/a/']", binding="''"))
     zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
-    assert machine.sets[-1] == [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, repr([zs.ITEM_PATH])]
+    assert machine.sets[-1] == [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, f'["{zs.ITEM_PATH}"]']
 
 
 def test_an_unreadable_list_before_registering_stops_the_write(tmp_path, installed, dotfiles, capsys):
@@ -236,7 +236,7 @@ def test_the_command_is_quoted_for_a_path_with_a_space(tmp_path, installed, dotf
 def test_a_stale_item_is_rewritten_without_duplicating_the_path(tmp_path, installed, dotfiles, key):
     machine = Gsettings(values(tmp_path, registered=repr([zs.ITEM_PATH]), **{key: "'old'"}))
     zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
-    assert [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, repr([zs.ITEM_PATH])] in machine.sets
+    assert [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, f'["{zs.ITEM_PATH}"]'] in machine.sets
     assert any(args[1] == key for args in machine.sets)
 
 
@@ -245,10 +245,32 @@ def test_the_previous_values_are_recorded_before_the_write(tmp_path, installed, 
     machine = Gsettings(values(tmp_path, registered=registered, binding="'<Super>q'"))
     log = RollbackLog(tmp_path / "rollback.log")
     zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles, log)
-    entry = next(line for line in log.entries() if line.startswith("GSETTINGS_CHANGED:"))
-    previous = json.loads(entry.removeprefix("GSETTINGS_CHANGED:"))
-    assert [zs.ITEM_SCHEMA, "binding", "'<Super>q'"] in previous
-    assert previous[-1] == [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, registered]
+    items, shared = [json.loads(line.removeprefix("GSETTINGS_CHANGED:")) for line in log.entries() if line.startswith("GSETTINGS_CHANGED:")]
+    assert [zs.ITEM_SCHEMA, "binding", "'<Super>q'"] in items
+    assert shared == [[zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, registered]]
+
+
+def test_the_shared_list_is_recorded_only_once_it_is_about_to_change(tmp_path, installed, dotfiles):
+    class Failing(Gsettings):
+        def __call__(self, argv, **kwargs):
+            if argv[1] == "set" and argv[3] == "command":
+                return SimpleNamespace(returncode=1, stdout="", stderr="denied")
+            return super().__call__(argv, **kwargs)
+
+    log = RollbackLog(tmp_path / "rollback.log")
+    machine = Failing(values(tmp_path, registered="['/other/']", binding="''"))
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles, log)
+    entries = [line for line in log.entries() if line.startswith("GSETTINGS_CHANGED:")]
+    assert len(entries) == 1
+    rows = json.loads(entries[0].removeprefix("GSETTINGS_CHANGED:"))
+    assert all(key != zs.CUSTOM_KEYS for _, key, _ in rows)
+
+
+@pytest.mark.parametrize("char", ["\u0085", " ", "\x07", "\U0001f600", '"', "\\"])
+def test_a_string_with_an_awkward_character_is_written_in_gvariant_escapes(char):
+    text = zs._gvariant_string(f"/a{char}b")
+    assert "\\x" not in text
+    assert ast.literal_eval(text) == f"/a{char}b"
 
 
 def test_a_converged_shortcut_records_nothing(tmp_path, installed, dotfiles):
