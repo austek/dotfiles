@@ -29,6 +29,7 @@ SOURCE_FILES = (
     ("claude-desktop", "claude-desktop.sources"),
     ("claude-desktop", "claude-desktop"),
 )
+PREFIX_SOURCES = frozenset({"1password"})
 DIRECTORIES = (
     "/usr/share/keyrings",
     "/etc/debsig/policies/AC2D62742012EA22",
@@ -61,7 +62,7 @@ KEYS = (
             ("/usr/share/keyrings/packages.microsoft.gpg",), "code"),
     KeySpec("1Password", "https://downloads.1password.com/linux/keys/1password.asc",
             ("/usr/share/keyrings/1password-archive-keyring.gpg",
-             "/usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg"), "1password"),
+             "/usr/share/debsig/keyrings/AC2D62742012EA22/debsig.gpg"), "1password", prefix=True),
     KeySpec("Docker", "https://download.docker.com/linux/ubuntu/gpg", ("/usr/share/keyrings/docker.gpg",), "docker-ce"),
     KeySpec("GitHub CLI", "https://cli.github.com/packages/githubcli-archive-keyring.gpg",
             ("/usr/share/keyrings/githubcli-archive-keyring.gpg",), "gh"),
@@ -191,7 +192,7 @@ def _add_ppa(ctx: SystemContext, ppa: str, package: str) -> bool:
 
 
 def _add_1password_policy(ctx: SystemContext) -> bool:
-    if not _usable(ctx, "1password") or dry_run_all(ctx.t, "Would configure 1Password debsig policy"):
+    if not _usable(ctx, "1password", prefix=True) or dry_run_all(ctx.t, "Would configure 1Password debsig policy"):
         return True
     return _install_policy(ctx, *ONEPASSWORD_POLICY)
 
@@ -199,7 +200,7 @@ def _add_1password_policy(ctx: SystemContext) -> bool:
 def _install_policy(ctx: SystemContext, url: str, destination: str) -> bool:
     match _retry(ctx, "1Password policy download", lambda: _try_fetch(ctx.t.fetch, url)):
         case Err(error=reason):
-            return _skip_source(ctx, "1Password debsig policy", {"1password"}, reason)
+            return _skip_source(ctx, "1Password debsig policy", _matching(ctx, "1password", prefix=True), reason)
         case Ok(value=policy):
             return _write_as_root(ctx, destination, policy)
 
@@ -207,7 +208,7 @@ def _install_policy(ctx: SystemContext, url: str, destination: str) -> bool:
 def _stow_ignores(ctx: SystemContext) -> list[str]:
     ignores = []
     for package, source_file in SOURCE_FILES:
-        if not _usable(ctx, package):
+        if not _usable(ctx, package, package in PREFIX_SOURCES):
             ctx.t.logger.info(f"Skipping unneeded source file: {source_file}")
             ignores.append("--ignore=" + source_file.replace(".", r"\.") + "$")
     return ignores
@@ -265,7 +266,7 @@ def _retire_source_link(ctx: SystemContext, source_file: str) -> bool:
 
 def _retire_deselected_links(ctx: SystemContext) -> bool:
     return all(_retire_source_link(ctx, source_file)
-               for package, source_file in SOURCE_FILES if not _selected(ctx, package))
+               for package, source_file in SOURCE_FILES if not _selected(ctx, package, package in PREFIX_SOURCES))
 
 
 def _resolve_stow_conflicts(ctx: SystemContext, ignores: list[str]) -> bool:

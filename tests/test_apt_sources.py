@@ -263,6 +263,21 @@ def test_an_unreachable_1password_policy_skips_1password(tmp_path):
     assert ctx.skipped == {"1password"}
 
 
+def test_an_unreachable_1password_policy_skips_1password_and_its_cli(tmp_path):
+    ctx = make(tmp_path, Machine(), packages=["1password", "1password-cli"], fetch=offline)
+    assert aps.configure_apt_ppas(ctx)
+    assert ctx.skipped == {"1password", "1password-cli"}
+
+
+def test_the_1password_cli_alone_selects_the_1password_key_and_policy(tmp_path):
+    machine = Machine()
+    ctx = make(tmp_path, machine, packages=["1password-cli"])
+    assert aps.download_apt_gpg_keys(ctx)
+    assert aps.configure_apt_ppas(ctx)
+    assert machine.ran("sudo", "gpg", "--dearmor", "--yes", "-o", "/usr/share/keyrings/1password-archive-keyring.gpg")
+    assert machine.input_for("sudo", "tee", "/etc/debsig/policies/AC2D62742012EA22/1password.pol")
+
+
 def test_a_ppa_add_that_succeeds_on_retry_lets_the_step_continue(tmp_path, sleeps):
     machine = Machine()
     outcomes = iter([1, 0])
