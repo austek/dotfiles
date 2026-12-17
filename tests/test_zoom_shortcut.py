@@ -1,4 +1,5 @@
 import json
+import shlex
 from types import SimpleNamespace
 
 import pytest
@@ -38,6 +39,7 @@ def dotfiles(tmp_path):
     script = tmp_path / "dotfiles" / "optional-bin" / zs.SCRIPT
     script.parent.mkdir(parents=True)
     script.write_text("#!/bin/sh\n")
+    script.chmod(0o755)
     return tmp_path / "dotfiles"
 
 
@@ -85,11 +87,6 @@ def test_nothing_happens_unless_zoom_and_the_desktop_packages_are_present(tmp_pa
     assert zs.pending(t, packages, dotfiles) == ()
 
 
-def test_an_unreadable_key_list_is_left_alone(tmp_path, installed, dotfiles):
-    machine = Gsettings({})
-    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
-    assert machine.sets == []
-
 
 def test_a_dry_run_changes_nothing(tmp_path, installed, dotfiles):
     machine = Gsettings(values(tmp_path))
@@ -98,12 +95,6 @@ def test_a_dry_run_changes_nothing(tmp_path, installed, dotfiles):
     assert machine.sets == []
     assert not (t.home / ".local" / "bin" / zs.SCRIPT).exists()
 
-
-def test_a_failed_set_is_reported_not_raised(tmp_path, installed, dotfiles, capsys):
-    machine = Gsettings(values(tmp_path), failing=("binding",))
-    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
-    captured = capsys.readouterr()
-    assert "Failed to set the Zoom shortcut" in captured.err + captured.out
 
 
 def test_pending_lists_the_missing_link_and_binding(tmp_path, installed, dotfiles):
@@ -128,25 +119,46 @@ def test_no_script_means_no_binding(tmp_path, installed, capsys):
     assert "was not bound" in captured.err + captured.out
 
 
-def test_an_existing_link_is_enough_to_bind_without_a_source(tmp_path, installed):
+def test_an_existing_executable_link_is_enough_to_bind_without_a_source(tmp_path, installed):
     machine = Gsettings(values(tmp_path, binding="''"))
     t = make(tmp_path, machine)
-    (t.home / ".local" / "bin" / zs.SCRIPT).write_text("#!/bin/sh\n")
+    link = t.home / ".local" / "bin" / zs.SCRIPT
+    link.write_text("#!/bin/sh\n")
+    link.chmod(0o755)
     assert zs.pending(t, WANTED, tmp_path / "empty") == (f"bind {zs.BINDING} to {zs.SCRIPT}",)
 
 
-def test_an_unreadable_key_list_is_reported(tmp_path, installed, dotfiles, capsys):
-    zs.configure_zoom_shortcut(make(tmp_path, Gsettings({})), WANTED, dotfiles)
+def test_an_unreadable_key_list_is_reported_and_left_alone(tmp_path, installed, dotfiles, capsys):
+    machine = Gsettings({})
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
     captured = capsys.readouterr()
+    assert machine.sets == []
     assert "Could not read" in captured.err + captured.out
     assert "already set" not in captured.err + captured.out
 
 
-def test_a_failed_set_names_the_key(tmp_path, installed, dotfiles, capsys):
+def test_a_failed_set_is_reported_with_the_key(tmp_path, installed, dotfiles, capsys):
     machine = Gsettings(values(tmp_path), failing=("binding",))
     zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
     captured = capsys.readouterr()
+    assert "Failed to set the Zoom shortcut" in captured.err + captured.out
     assert "binding:" in captured.err + captured.out
+
+
+def test_an_unregistered_item_is_recorded_for_reset(tmp_path, installed, dotfiles):
+    machine = Gsettings(values(tmp_path, registered="['/other/']", binding="''"))
+    log = RollbackLog(tmp_path / "rollback.log")
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles, log)
+    entry = next(line for line in log.entries() if line.startswith("GSETTINGS_CHANGED:"))
+    previous = json.loads(entry.removeprefix("GSETTINGS_CHANGED:"))
+    assert [zs.ITEM_SCHEMA, "binding", None] in previous
+
+
+def test_the_command_is_quoted_for_a_path_with_a_space(tmp_path, installed, dotfiles):
+    home = tmp_path / "my home"
+    t = tools.Tooling(Logger(dry_run=False, verbosity=1), home, run=Gsettings({}))
+    command = zs._expected(t)["command"]
+    assert shlex.split(command) == [str(home / ".local" / "bin" / zs.SCRIPT)]
 
 
 @pytest.mark.parametrize("key", ["name", "command"])
@@ -158,13 +170,14 @@ def test_a_stale_item_is_rewritten_without_duplicating_the_path(tmp_path, instal
 
 
 def test_the_previous_values_are_recorded_before_the_write(tmp_path, installed, dotfiles):
-    machine = Gsettings(values(tmp_path, registered="['/other/']", binding="'<Super>q'"))
+    registered = repr(["/other/", zs.ITEM_PATH])
+    machine = Gsettings(values(tmp_path, registered=registered, binding="'<Super>q'"))
     log = RollbackLog(tmp_path / "rollback.log")
     zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles, log)
     entry = next(line for line in log.entries() if line.startswith("GSETTINGS_CHANGED:"))
     previous = json.loads(entry.removeprefix("GSETTINGS_CHANGED:"))
     assert [zs.ITEM_SCHEMA, "binding", "'<Super>q'"] in previous
-    assert previous[-1] == [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, "['/other/']"]
+    assert previous[-1] == [zs.MEDIA_KEYS_SCHEMA, zs.CUSTOM_KEYS, registered]
 
 
 def test_a_converged_shortcut_records_nothing(tmp_path, installed, dotfiles):

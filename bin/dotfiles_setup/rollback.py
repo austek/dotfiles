@@ -307,15 +307,22 @@ def _flatpak_removed(ctx: RollbackContext, data: str) -> None:
         ctx.t.logger.warn(f"Failed to reinstall {data}")
 
 
-def _gsettings_changed(ctx: RollbackContext, data: str) -> None:
+def _gsettings_rows(data: str) -> list[tuple[str, str, str | None]] | None:
     try:
-        previous = json.loads(data)
-    except json.JSONDecodeError:
+        return [(schema, key, value) for schema, key, value in reversed(json.loads(data))]
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return None
+
+
+def _gsettings_changed(ctx: RollbackContext, data: str) -> None:
+    rows = _gsettings_rows(data)
+    if rows is None:
         ctx.t.logger.warn("Skipped an unreadable gsettings rollback entry")
         return
-    for schema, key, value in reversed(previous):
+    for schema, key, value in rows:
         ctx.t.logger.info(f"Restoring gsettings {schema} {key}")
-        if not _run_quiet(ctx, ["gsettings", "set", schema, key, value]):
+        argv = ["gsettings", "reset", schema, key] if value is None else ["gsettings", "set", schema, key, value]
+        if not _run_quiet(ctx, argv):
             ctx.t.logger.warn(f"Failed to restore gsettings {key}")
 
 

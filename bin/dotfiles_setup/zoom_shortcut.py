@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import ast
 import json
+import os
+import shlex
 import shutil
 from collections.abc import Collection
 from pathlib import Path
@@ -32,7 +34,7 @@ def source(dotfiles_dir: Path) -> Path:
 
 
 def _expected(t: Tooling) -> dict[str, str]:
-    return {"name": NAME, "command": str(user_bin_dir(t) / SCRIPT), "binding": BINDING}
+    return {"name": NAME, "command": shlex.quote(str(user_bin_dir(t) / SCRIPT)), "binding": BINDING}
 
 
 def _value(t: Tooling, schema: str, key: str) -> object | None:
@@ -54,11 +56,14 @@ def _binding_pending(t: Tooling, registered: list[str]) -> bool:
 
 
 def _script_ready(t: Tooling, dotfiles_dir: Path) -> bool:
-    return source(dotfiles_dir).is_file() or (user_bin_dir(t) / SCRIPT).exists()
+    link = user_bin_dir(t) / SCRIPT
+    if link.exists():
+        return link.is_file() and os.access(link, os.X_OK)
+    return source(dotfiles_dir).is_file()
 
 
 def pending(t: Tooling, packages: Collection[str], dotfiles_dir: Path) -> tuple[str, ...]:
-    """The link and binding `configure_zoom_shortcut` would write; empty unless `applies`. The binding is listed only when the script is, or will be, linked."""
+    """The link and binding `configure_zoom_shortcut` would write; empty unless `applies`. The binding is listed only when the script is, or will be, linked and executable."""
     if not applies(packages):
         return ()
     link = user_bin_dir(t) / SCRIPT
@@ -68,10 +73,14 @@ def pending(t: Tooling, packages: Collection[str], dotfiles_dir: Path) -> tuple[
     return (*rows, *((f"bind {BINDING} to {SCRIPT}",) if bind else ()))
 
 
-def _snapshot(t: Tooling, sets: list[list[str]]) -> list[list[str]]:
-    """The current `[schema, key, value]` of every key in `sets`, in GVariant text; keys that cannot be read are left out."""
-    probes = [(schema, key, t.run(["gsettings", "get", schema, key], capture_output=True, text=True)) for schema, key, _ in sets]
-    return [[schema, key, probe.stdout.strip()] for schema, key, probe in probes if probe.returncode == 0]
+def _previous(t: Tooling, schema: str, key: str, existed: bool) -> str | None:
+    probe = t.run(["gsettings", "get", schema, key], capture_output=True, text=True)
+    return probe.stdout.strip() if existed and probe.returncode == 0 else None
+
+
+def _snapshot(t: Tooling, sets: list[list[str]], registered: list[str]) -> list[list[str | None]]:
+    """The `[schema, key, value]` that restores every key in `sets`, in GVariant text; a `None` value means reset to the default, used for an unregistered item or a key that could not be read."""
+    return [[schema, key, _previous(t, schema, key, schema != ITEM_SCHEMA or ITEM_PATH in registered)] for schema, key, _ in sets]
 
 
 def _write_binding(t: Tooling, registered: list[str], changes: RollbackLog | None) -> list[str]:
@@ -80,7 +89,7 @@ def _write_binding(t: Tooling, registered: list[str], changes: RollbackLog | Non
     sets = [[ITEM_SCHEMA, key, value] for key, value in _expected(t).items()]
     sets.append([MEDIA_KEYS_SCHEMA, CUSTOM_KEYS, repr(paths)])
     if changes is not None:
-        changes.track(f"GSETTINGS_CHANGED:{json.dumps(_snapshot(t, sets))}", dry_run=False)
+        changes.track(f"GSETTINGS_CHANGED:{json.dumps(_snapshot(t, sets, registered))}", dry_run=False)
     results = [(args[1], t.run(["gsettings", "set", *args], capture_output=True, text=True)) for args in sets]
     return [f"{key}: {(result.stderr or '').strip()}" for key, result in results if result.returncode != 0]
 

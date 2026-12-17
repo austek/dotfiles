@@ -681,13 +681,27 @@ def test_the_default_log_lives_in_home(tmp_path):
 def test_a_gsettings_entry_restores_the_previous_values_newest_key_first(tmp_path):
     machine = Machine()
     ctx = context(tmp_path, machine)
-    previous = [["schema.item", "binding", "''"], ["schema.keys", "custom-keybindings", "@as []"]]
+    previous = [
+        ["schema.item", "binding", None],
+        ["schema.item", "name", "''"],
+        ["schema.keys", "custom-keybindings", "@as []"],
+    ]
     ctx.log.track(f"GSETTINGS_CHANGED:{json.dumps(previous)}", dry_run=False)
     rollback.perform_rollback(ctx)
     assert machine.argvs() == [
         ["gsettings", "set", "schema.keys", "custom-keybindings", "@as []"],
-        ["gsettings", "set", "schema.item", "binding", "''"],
+        ["gsettings", "set", "schema.item", "name", "''"],
+        ["gsettings", "reset", "schema.item", "binding"],
     ]
+
+
+def test_a_gsettings_entry_of_the_wrong_shape_warns_and_runs_nothing(tmp_path, capsys):
+    machine = Machine()
+    ctx = context(tmp_path, machine)
+    ctx.log.track('GSETTINGS_CHANGED:{"a": 1}', dry_run=False)
+    rollback.perform_rollback(ctx)
+    assert machine.argvs() == []
+    assert "unreadable gsettings" in capsys.readouterr().out
 
 
 def test_an_unreadable_gsettings_entry_warns_and_runs_nothing(tmp_path, capsys):
