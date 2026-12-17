@@ -56,11 +56,12 @@ def _binding_pending(t: Tooling, registered: list[str]) -> bool:
     return ITEM_PATH not in registered or bool(stale)
 
 
-def _script_ready(t: Tooling, dotfiles_dir: Path) -> bool:
+def _script_ready(t: Tooling, dotfiles_dir: Path, predicted: bool) -> bool:
+    """True when the link is an executable file; with `predicted`, a missing link counts when the source exists, because the link is yet to be made."""
     link = user_bin_dir(t) / SCRIPT
     if link.exists():
         return link.is_file() and os.access(link, os.X_OK)
-    return source(dotfiles_dir).is_file()
+    return predicted and source(dotfiles_dir).is_file()
 
 
 def pending(t: Tooling, packages: Collection[str], dotfiles_dir: Path, installing: Collection[str] = ()) -> tuple[str, ...]:
@@ -70,7 +71,7 @@ def pending(t: Tooling, packages: Collection[str], dotfiles_dir: Path, installin
     link = user_bin_dir(t) / SCRIPT
     rows = [f"link {link}"] if source(dotfiles_dir).is_file() and user_links.needs_link(source(dotfiles_dir), link) else []
     registered = _registered(t)
-    bind = registered is not None and _script_ready(t, dotfiles_dir) and _binding_pending(t, registered)
+    bind = registered is not None and _script_ready(t, dotfiles_dir, predicted=True) and _binding_pending(t, registered)
     return (*rows, *((f"bind {BINDING} to {SCRIPT}",) if bind else ()))
 
 
@@ -110,7 +111,7 @@ def _bind(t: Tooling, dotfiles_dir: Path, changes: RollbackLog | None) -> None:
     registered = _registered(t)
     if registered is None:
         t.logger.warn(f"Could not read {CUSTOM_KEYS} from {MEDIA_KEYS_SCHEMA}. Skipping the Zoom shortcut.")
-    elif not _script_ready(t, dotfiles_dir):
+    elif not _script_ready(t, dotfiles_dir, predicted=t.logger.dry_run):
         t.logger.warn(f"{SCRIPT} is not available, so {BINDING} was not bound.")
     elif not _binding_pending(t, registered):
         t.logger.info("Zoom shortcut is already set. Skipping.")

@@ -120,6 +120,15 @@ def test_no_script_means_no_binding(tmp_path, installed, capsys):
     assert "was not bound" in captured.err + captured.out
 
 
+def test_a_failed_link_means_no_binding(tmp_path, installed, dotfiles, monkeypatch, capsys):
+    monkeypatch.setattr("dotfiles_setup.user_links.link_tool", lambda *args, **kwargs: None)
+    machine = Gsettings(values(tmp_path, binding="''"))
+    zs.configure_zoom_shortcut(make(tmp_path, machine), WANTED, dotfiles)
+    captured = capsys.readouterr()
+    assert machine.sets == []
+    assert "was not bound" in captured.err + captured.out
+
+
 def test_an_existing_executable_link_is_enough_to_bind_without_a_source(tmp_path, installed):
     machine = Gsettings(values(tmp_path, binding="''"))
     t = make(tmp_path, machine)
