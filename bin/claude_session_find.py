@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import sys
 from collections.abc import Iterator, Sequence
@@ -92,14 +93,23 @@ def load_session(path: Path) -> Session:
     return Session(path.stem, title, draft.cwd, draft.branch, tuple(draft.prs), tuple(draft.prompts), path.stat().st_mtime)
 
 
-def load_sessions(root: Path) -> Iterator[Session]:
+def project_dir_name(cwd: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "-", cwd)
+
+
+def _readable_sessions(root: Path) -> Iterator[tuple[tuple[bool, float], Session]]:
     for path in root.glob("*/*.jsonl"):
         try:
             session = load_session(path)
         except OSError:
             continue
         if session.cwd:
-            yield session
+            yield (path.parent.name == project_dir_name(session.cwd), session.modified), session
+
+
+def load_sessions(root: Path) -> Iterator[Session]:
+    best = {session.id: session for _, session in sorted(_readable_sessions(root), key=lambda ranked: ranked[0])}
+    yield from best.values()
 
 
 def matches(session: Session, keywords: Sequence[str]) -> bool:

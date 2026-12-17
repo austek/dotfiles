@@ -106,3 +106,10 @@ def test_cli_exits_1_without_a_match_and_2_without_a_root(tmp_path):
     missing = subprocess.run([str(SCRIPT), "--root", str(tmp_path / "nope")], capture_output=True, text=True, check=False, timeout=30)
     assert (none.returncode, missing.returncode) == (1, 2)
     assert "no such directory" in missing.stderr
+
+
+def test_a_session_copied_to_a_second_project_is_listed_once_from_the_matching_dir(tmp_path):
+    _write(tmp_path, "-work-repo", "s1", [_user("new", cwd="/work/repo")], mtime=1)
+    _write(tmp_path, "-work-old", "s1", [_user("old", cwd="/work/repo")], mtime=2)
+    found = _search(tmp_path)
+    assert [(s.id, s.prompts) for s in found] == [("s1", ("new",))]
