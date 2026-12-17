@@ -8,8 +8,10 @@ import subprocess
 import sys
 import time
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 
+from cl_cache import load_all, write_private
 from cl_prs import clone_of, fetch, pr_rows, read_cache
 from cl_rows import Pane, Row, running_rows, stopped_rows
 from claude_session_find import DEFAULT_ROOT, Session, load_sessions, matches
@@ -27,15 +29,16 @@ def _output(command: list[str]) -> str:
     return result.stdout if result.returncode == 0 else ""
 
 
-def _agents() -> list[dict]:
+def _agents() -> list[dict] | None:
+    """Returns the running sessions, or None when Claude Code gave no list."""
     try:
         agents = json.loads(_output(["claude", "agents", "--json"]))
     except json.JSONDecodeError:
         agents = None
     if isinstance(agents, list):
         return [agent for agent in agents if isinstance(agent, dict)]
-    Logger(dry_run=False).error("`claude agents --json` gave no list; running sessions are not shown")
-    return []
+    Logger(dry_run=False).error("`claude agents --json` gave no list; cannot tell which sessions are running")
+    return None
 
 
 def _sockets() -> list[str]:
@@ -85,16 +88,31 @@ def _has_words(row: Row, words: Sequence[str]) -> bool:
     return all(word.lower() in line for word in words)
 
 
+def _sessions() -> list[Session]:
+    cache = _cache_path().with_name("sessions.json")
+    return list(load_sessions(DEFAULT_ROOT, lambda paths: load_all(paths, cache)))
+
+
+def _unsure(row: Row) -> Row:
+    """Makes a resume ask first, for when the row's session may already be running."""
+    if row.action != "resume":
+        return row
+    return replace(row, action="ask", label=f"{row.label} (may be running)")
+
+
 def _rows(args: argparse.Namespace) -> list[Row]:
     everything = not (args.running or args.stopped)
-    running = running_rows(_agents(), _panes(), _parent_of)
-    sessions = list(load_sessions(DEFAULT_ROOT)) if args.stopped or everything else []
+    agents = _agents()
+    running = running_rows(agents or [], _panes(), _parent_of)
+    sessions = _sessions() if args.stopped or everything else []
     live = running if args.running or everything else []
     prs = _pr_rows(sessions, running) if everything else []
     rows = [row for row in (*live, *prs) if _has_words(row, args.words)]
     if args.stopped or everything:
         found = [s for s in sessions if matches(s, args.words)]
         rows += stopped_rows(found, {row.session for row in running}, None if args.all else 20)
+    if agents is None:
+        rows = [_unsure(row) for row in rows]
     return sorted(rows, key=lambda row: row.rank)
 
 
@@ -107,11 +125,7 @@ def _refresh_prs(_: argparse.Namespace) -> int:
     payload = fetch()
     if payload is None:
         return 1
-    path = _cache_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(f"{path.name}.{os.getpid()}")
-    partial.write_text(json.dumps(payload))
-    partial.replace(path)
+    write_private(_cache_path(), json.dumps(payload))
     return 0
 
 

@@ -355,6 +355,7 @@ def _tmux_sessions(tmp_path: Path, sessions: list[str] | dict[str, str | None]) 
     )
     stub.write_text(
         "#!/bin/sh\n"
+        'if [ "$1" = show-options ]; then exit 0; fi\n'
         'if [ "$1" = show-environment ]; then\n'
         '  case "$3" in\n'
         f"{cases}"

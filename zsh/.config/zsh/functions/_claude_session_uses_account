@@ -1,0 +1,13 @@
+# Succeeds when the tmux session runs the account. The @claude_label option decides, because an attach removes DOTFILES_CLAUDE_ACCOUNT from the session environment. Sessions without the option are older: they use that variable, or the claude-<name>- name prefix, which cannot tell team from team-dev.
+# Usage: _claude_session_uses_account <session> <account>
+_claude_session_uses_account() {
+  local session=$1 name=$2 label recorded
+  label=$(tmux show-options -qv -t "=$session:" @claude_label 2>/dev/null)
+  [[ -n $label ]] && { [[ ${label%%-(with|plugins)-*} == $name ]]; return }
+  recorded=$(tmux show-environment -t "=$session" DOTFILES_CLAUDE_ACCOUNT 2>/dev/null)
+  if [[ $recorded == DOTFILES_CLAUDE_ACCOUNT=* ]]; then
+    [[ ${recorded#*=} == $name ]]
+  else
+    [[ $session == claude-$name-* ]]
+  fi
+}

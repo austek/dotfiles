@@ -24,17 +24,18 @@
 |---|---|
 | `cl` | Picks from the rows in `fzf`: asking, finished, PRs that need you, ready to merge, busy, stopped. |
 | `cl ls` | Prints the same rows without picking. |
-| `cl attach [<name>]` | Attaches the tmux pane of a running session. |
+| `cl attach [<name>]` | Attaches the tmux pane of a running session, or resumes a PR's stopped one. |
 | `cl new [<project>]` | Picks a project, an opening skill and a session name, then starts `claude` in a new tmux session. |
-| `cl find <word>...` | Searches stopped sessions too and resumes the pick. |
+| `cl find <word>...` | Searches stopped sessions and resumes the pick. |
 | `cl account <sub>` | Manages accounts (`claude-account` is the deprecated name). |
 | `cl -H <host> ...` | Runs the rest of the line as `cl` on an SSH host that has these dotfiles. |
 
 - `--account <name>` and `--burst` apply to new and resumed sessions.
 - The skills `cl new` offers come from `~/.config/dotfiles/cl-skills.txt`, one per line, when that file exists.
 - PR rows come from a cache (`~/.cache/dotfiles/cl/prs.json`, refreshed in the background), so a slow GitHub never delays the picker.
-- A session with a running process is attached, never resumed, so no second copy starts.
-- `claude` names a tmux session `<folder>[-<account>][-N]` and finds it again through the `@claude_cwd` and `@claude_label` session options.
+- A session with a running process is attached, never resumed, so no second copy starts. When `claude agents --json` gives no list, each resume is marked "may be running" and asks first.
+- Parsed transcripts are cached in `~/.cache/dotfiles/cl/sessions.json` (mode 0600, it holds prompts), so only changed transcripts are read again.
+- `claude` names a tmux session `<folder>[-<account>][-N]` and finds it again through the `@claude_cwd` and `@claude_label` session options. `cl account rename` and `remove` read `@claude_label` to find an account's running sessions.
 - `zsh/.zshrc` hides the helper executables that units call from command completion.
 
 ## Finding sessions

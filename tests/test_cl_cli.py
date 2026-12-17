@@ -7,6 +7,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 HELPER = Path(__file__).resolve().parent.parent / "bin" / "cl-helper"
 
 
@@ -137,3 +139,49 @@ def test_words_and_all_select_stopped_sessions(tmp_path):
     assert len(_rows(_run(tmp_path, "rows", "--stopped"))) == 20
     assert len(_rows(_run(tmp_path, "rows", "--stopped", "--all"))) == 22
     assert [row[4] for row in _rows(_run(tmp_path, "rows", "--stopped", "JOB", "21"))] == ["s21"]
+
+
+def _old_titles(tmp_path):
+    return [row[2] for row in _rows(_run(tmp_path, "rows", "--stopped"))]
+
+
+def test_unchanged_transcripts_are_not_parsed_again(tmp_path):
+    _transcript(tmp_path, title="first")
+    _claude(tmp_path)
+    path = tmp_path / ".claude" / "projects" / "-w-d" / "s-old.jsonl"
+    assert _old_titles(tmp_path) == ["first"]
+    before = path.stat()
+    _transcript(tmp_path, title="other")
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert _old_titles(tmp_path) == ["first"]
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 1))
+    assert _old_titles(tmp_path) == ["other"]
+
+
+def test_session_cache_is_private_and_rebuilt_when_unreadable(tmp_path):
+    _transcript(tmp_path, title="first")
+    _claude(tmp_path)
+    cache = tmp_path / "cache" / "dotfiles" / "cl" / "sessions.json"
+    _old_titles(tmp_path)
+    assert cache.stat().st_mode & 0o777 == 0o600
+    for junk in ("junk", "[]", '{"x": 1}'):
+        cache.write_text(junk)
+        assert _old_titles(tmp_path) == ["first"]
+
+
+def test_many_new_transcripts_are_all_listed(tmp_path):
+    for number in range(30):
+        _transcript(tmp_path, f"s{number}", f"job {number}")
+    _claude(tmp_path)
+    assert len(_rows(_run(tmp_path, "rows", "--stopped", "--all"))) == 30
+
+
+@pytest.mark.parametrize("agents", ["echo junk", "exit 1"])
+def test_unknown_running_state_never_offers_a_plain_resume(tmp_path, agents):
+    _transcript(tmp_path)
+    _stub(tmp_path, "claude", agents)
+    _stub(tmp_path, "tmux", "exit 1")
+    _stub(tmp_path, "gh", "exit 1")
+    row = _rows(_run(tmp_path, "rows"))[0]
+    assert row[1] == "ask"
+    assert "may be running" in row[0]

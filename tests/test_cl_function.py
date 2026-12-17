@@ -2,6 +2,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -266,3 +267,31 @@ def test_old_session_find_still_works_and_names_the_new_one(tmp_path):
     result = subprocess.run(command, capture_output=True, text=True, timeout=20, check=False)
     assert "cl find" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize(("reply", "started"), [("y", True), ("n", False), ("", False)])
+def test_a_session_that_may_be_running_is_resumed_only_on_yes(tmp_path, reply, started):
+    work = tmp_path / "work"
+    work.mkdir()
+    _stubs(tmp_path, [_line("old  old work", "ask", "old-work", str(work), "abc")])
+    result = _run(tmp_path, f"print -r -- {shlex.quote(reply)} | cl")
+    assert "may be running" in result.stderr
+    assert _log(tmp_path, "claude") == ([f"{work}|1|--resume abc"] if started else [])
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+@pytest.mark.parametrize(
+    ("label", "account", "found"),
+    [("work", "work", True), ("work-with-idea-77", "work", True), ("work-plugins-12", "work", True),
+     ("work-dev", "work", False)],
+)
+def test_a_session_is_found_by_its_label_without_an_environment_record(tmp_path, label, account, found):
+    with tempfile.TemporaryDirectory(prefix="cl") as sockets:
+        env = {"TMUX_TMPDIR": sockets, "DOTFILES_CLAUDE_ACCOUNT": ""}
+        script = (
+            "unset DOTFILES_CLAUDE_ACCOUNT; tmux -f /dev/null new-session -d -s proj-x sleep 30\n"
+            f"tmux set-option -t '=proj-x:' @claude_label {label}\n"
+            f"_claude_account_has_session {account}; print $?; tmux kill-server"
+        )
+        result = _run(tmp_path, script, **env)
+    assert result.stdout.strip() == ("0" if found else "1"), result.stderr

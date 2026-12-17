@@ -12,7 +12,7 @@ import json
 import re
 import shlex
 import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -20,6 +20,8 @@ from pathlib import Path
 DEFAULT_ROOT = Path.home() / ".claude" / "projects"
 DEFAULT_LIMIT = 20
 TITLE_KEYS = {"custom-title": "customTitle", "ai-title": "aiTitle"}
+NEEDED_RECORD = re.compile(rb'"type":\s*"(?:user|custom-title|ai-title|pr-link)"')
+TOOL_RESULT = re.compile(rb'"type":\s*"tool_result"')
 
 
 @dataclass(frozen=True)
@@ -49,11 +51,11 @@ class _Draft:
     prompts: list[str] = field(default_factory=list)
 
 
-def read_records(path: Path) -> Iterator[dict]:
-    with path.open(encoding="utf-8", errors="replace") as handle:
-        for line in handle:
+def read_records(path: Path, wanted: Callable[[bytes], bool]) -> Iterator[dict]:
+    with path.open("rb") as handle:
+        for line in filter(wanted, handle):
             try:
-                record = json.loads(line)
+                record = json.loads(line.decode("utf-8", errors="replace"))
             except json.JSONDecodeError:
                 continue
             if isinstance(record, dict):
@@ -85,9 +87,15 @@ def absorb(draft: _Draft, record: dict) -> None:
         draft.prompts.append(text)
 
 
+def _may_matter(line: bytes, draft: _Draft) -> bool:
+    if not (draft.cwd and draft.branch):
+        return True
+    return bool(NEEDED_RECORD.search(line)) and not TOOL_RESULT.search(line)
+
+
 def load_session(path: Path) -> Session:
     draft = _Draft()
-    for record in read_records(path):
+    for record in read_records(path, lambda line: _may_matter(line, draft)):
         absorb(draft, record)
     title = draft.titles.get("custom-title") or draft.titles.get("ai-title") or (draft.prompts[:1] or [""])[0][:80]
     return Session(path.stem, title, draft.cwd, draft.branch, tuple(draft.prs), tuple(draft.prompts), path.stat().st_mtime)
@@ -97,19 +105,27 @@ def project_dir_name(cwd: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", cwd)
 
 
-def _readable_sessions(root: Path) -> Iterator[tuple[tuple[bool, float], Session]]:
-    for path in root.glob("*/*.jsonl"):
+def load_each(paths: list[Path]) -> Iterator[Session | None]:
+    for path in paths:
         try:
-            session = load_session(path)
+            yield load_session(path)
         except OSError:
-            continue
-        if session.cwd:
+            yield None
+
+
+Loader = Callable[[list[Path]], Iterable["Session | None"]]
+
+
+def _readable_sessions(root: Path, load: Loader) -> Iterator[tuple[tuple[bool, float], Session]]:
+    paths = list(root.glob("*/*.jsonl"))
+    for path, session in zip(paths, load(paths)):
+        if session and session.cwd:
             yield (path.parent.name == project_dir_name(session.cwd), session.modified), session
 
 
-def load_sessions(root: Path) -> Iterator[Session]:
-    best = {session.id: session for _, session in sorted(_readable_sessions(root), key=lambda ranked: ranked[0])}
-    yield from best.values()
+def load_sessions(root: Path, load: Loader = load_each) -> Iterator[Session]:
+    ranked = sorted(_readable_sessions(root, load), key=lambda pair: pair[0])
+    yield from {session.id: session for _, session in ranked}.values()
 
 
 def matches(session: Session, keywords: Sequence[str]) -> bool:
