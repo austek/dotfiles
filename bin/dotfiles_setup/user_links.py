@@ -1,4 +1,4 @@
-"""Symlinks tools that install under their own directory into `~/.local/bin`, so one PATH entry finds them."""
+"""Symlinks tools that install under their own directory, or ship in the dotfiles checkout, into `~/.local/bin`, so one PATH entry finds them."""
 from __future__ import annotations
 
 from collections.abc import Callable, Collection
@@ -42,6 +42,7 @@ def needs_link(real: Path, link: Path) -> bool:
 
 
 def link_tool(t: Tooling, name: str, real: Path, changes: RollbackLog | None) -> None:
+    """Links `real`, an existing file, as `name`, which must be a key of `CONSEQUENCES`; warns and keeps a regular file already at that name."""
     link = user_bin_dir(t) / name
     if _already_linked(real, link):
         return

@@ -1,4 +1,4 @@
-"""Links `zoom-unfullscreen` into `~/.local/bin` and binds it to Super+Z, only on a desktop with Zoom installed."""
+"""Links `zoom-unfullscreen` into `~/.local/bin` and binds it to Super+Z in GNOME when Zoom, `x11-utils` and `gsettings` are present."""
 from __future__ import annotations
 
 import ast
@@ -51,7 +51,7 @@ def _binding_pending(t: Tooling) -> bool:
 
 
 def pending(t: Tooling, packages: Collection[str], dotfiles_dir: Path) -> tuple[str, ...]:
-    """The link and binding `configure` would write; empty unless `applies`."""
+    """The link and binding `configure_zoom_shortcut` would write; empty unless `applies`. The binding is listed even when the script source is missing."""
     if not applies(packages):
         return ()
     link = user_bin_dir(t) / SCRIPT

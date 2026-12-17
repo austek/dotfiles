@@ -114,3 +114,9 @@ def test_pending_is_empty_once_linked_and_bound(tmp_path, installed, dotfiles):
     t = make(tmp_path, Gsettings(values(tmp_path, registered=repr([zs.ITEM_PATH]))))
     (t.home / ".local" / "bin" / zs.SCRIPT).symlink_to(dotfiles / "optional-bin" / zs.SCRIPT)
     assert zs.pending(t, WANTED, dotfiles) == ()
+
+
+def test_a_missing_script_source_still_binds_the_shortcut(tmp_path, installed):
+    machine = Gsettings(values(tmp_path, binding="''"))
+    t = make(tmp_path, machine)
+    assert zs.pending(t, WANTED, tmp_path / "empty") == (f"bind {zs.BINDING} to {zs.SCRIPT}",)
