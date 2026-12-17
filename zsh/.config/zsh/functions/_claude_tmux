@@ -28,7 +28,7 @@ _claude_tmux() {
     done
   fi
   if [[ -z $session ]]; then
-    local account=${label%%-with-*}
+    local account=${label%%-(with|plugins)-*}
     local base=${${PWD:t}:-root}
     [[ $account == main ]] || base+=-$account
     base=${base//[.:]/_}

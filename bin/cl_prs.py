@@ -62,14 +62,29 @@ def _pr_row(node: dict, state: str, *context) -> Row:
     return Row(rank, label(word, title, repo), *_destination(node["url"], repo, *context))
 
 
+def _answer(payload: dict) -> tuple[str, list]:
+    try:
+        data = payload["data"]
+        return data["viewer"]["login"], list(data["search"]["nodes"])
+    except (KeyError, TypeError):
+        return "", []
+
+
+def _row_of(node: object, viewer: str, *context) -> Row | None:
+    """Returns no row for a pull request that needs nothing, or that is missing fields."""
+    try:
+        state = pr_state(node, viewer)
+        return _pr_row(node, state, *context) if state else None
+    except (AttributeError, KeyError, TypeError):
+        return None
+
+
 def pr_rows(payload: dict, sessions: Iterable[Session], running: list[Row],
             find_clone: Callable[[str], str | None]) -> list[Row]:
-    data = payload.get("data") or {}
-    viewer = (data.get("viewer") or {}).get("login", "")
+    viewer, nodes = _answer(payload)
     newest = sorted(sessions, key=lambda s: s.modified, reverse=True)
     context = (newest, {row.session: row for row in running if row.session}, find_clone)
-    nodes = (data.get("search") or {}).get("nodes") or []
-    return [_pr_row(n, state, *context) for n in nodes if n and (state := pr_state(n, viewer))]
+    return [row for node in nodes if (row := _row_of(node, viewer, *context))]
 
 
 def fetch(run=subprocess.run) -> dict | None:
@@ -82,11 +97,15 @@ def fetch(run=subprocess.run) -> dict | None:
     return payload if payload.get("data") else None
 
 
-def read_cache(path: Path, now: float, ttl: float = 300) -> tuple[dict, bool]:
+def read_cache(path: Path, now: float, ttl: float = 300, max_age: float = 86400) -> tuple[dict, bool]:
+    """Returns the cached answer and whether to refresh it. An answer older than `max_age` is dropped."""
     try:
-        return json.loads(path.read_text()), now - path.stat().st_mtime > ttl
-    except (OSError, json.JSONDecodeError):
+        payload, age = json.loads(path.read_text()), now - path.stat().st_mtime
+    except (OSError, ValueError):
         return {}, True
+    if age > max_age or not isinstance(payload, dict):
+        return {}, True
+    return payload, age > ttl
 
 
 def _remote_urls(repo: Path) -> str:

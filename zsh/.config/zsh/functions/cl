@@ -5,7 +5,7 @@
 cl() {
   local at=${@[(ie)-H]}
   if (( at <= $# )); then
-    (( at < $# )) || { print -ru2 -- "cl: -H needs a host"; return 2 }
+    [[ -n ${@[at+1]-} ]] || { print -ru2 -- "cl: -H needs a host"; return 2 }
     _cl_remote "${@[at+1]}" "${(@)@[1,at-1]}" "${(@)@[at+2,-1]}"
   elif [[ ${1-} == account ]]; then
     _cl_account "${(@)@[2,-1]}"

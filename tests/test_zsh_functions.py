@@ -629,3 +629,13 @@ def test_rule028_zsh_skips_a_secrets_file_others_can_access(tmp_path, mode):
     result = _load_secrets(tmp_path, mode)
     assert result.stdout.strip() == "[]"
     assert "secrets.env skipped: group/other can access it" in result.stderr
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_claude_tmux_leaves_the_plugin_suffix_out_of_the_session_name(tmp_path):
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    script = "_claude_tmux team-plugins-3470654313 sh -c 'tmux display-message -p \"NAME=#S=\"'"
+    returncode, output = _claude_tmux_on_pty(tmp_path, script, _tmux_env(tmp_path), cwd=work_dir)
+    assert returncode == 0
+    assert "NAME=work-team=" in _after_restore(output)

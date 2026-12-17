@@ -1,4 +1,4 @@
-# Starts Claude Code in a directory, in a tmux session of its own.
+# Starts Claude Code in a directory, in a new tmux session unless the shell is already inside tmux.
 # Usage: _cl_start <dir> [<claude-arg>...]
 _cl_start() {
   local dir=$1

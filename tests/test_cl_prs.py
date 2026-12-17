@@ -89,3 +89,11 @@ def test_clone_is_matched_by_the_owner_and_name_of_a_remote(tmp_path):
         subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", url], check=True)
     assert clone_of("o/r", tmp_path) == str(tmp_path / "b" / "r")
     assert clone_of("o/none", tmp_path) is None
+
+
+def test_a_cache_older_than_a_day_is_dropped(tmp_path):
+    path = tmp_path / "prs.json"
+    path.write_text(json.dumps({"data": {}}))
+    os.utime(path, (100, 100))
+    assert read_cache(path, now=100 + 86399) == ({"data": {}}, True)
+    assert read_cache(path, now=100 + 86401) == ({}, True)

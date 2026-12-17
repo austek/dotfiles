@@ -1,10 +1,13 @@
 # Shows `cl-helper rows` in fzf and acts on the chosen row. The caller's flags array goes to the started session.
+# A warning row, which the helper prints first, becomes a header that cannot be picked.
 # Usage: _cl_pick <query> [<helper-arg>...]
 _cl_pick() {
-  local query=$1 line
+  local query=$1 line rows header=
   shift
-  (( $+commands[fzf] )) || { print -ru2 -- "cl: fzf is missing; install the fzf package (dfctl apply)"; return 127 }
-  line=$(cl-helper rows "$@" | fzf --delimiter '\t' --with-nth 1 ${query:+--query} ${query:+"$query"})
+  (( $+commands[fzf] )) || { _cl_need_fzf; return }
+  rows=$(cl-helper rows "$@")
+  [[ ${rows%%$'\n'*} == *$'\twarn\t'* ]] && header=--header-lines=1
+  line=$({ [[ -z $rows ]] || print -r -- "$rows" } | fzf --delimiter '\t' --with-nth 1 $header ${query:+--query} ${query:+"$query"})
   local -i rc=$?
   (( rc == 130 )) && return 0
   (( rc )) && return $rc

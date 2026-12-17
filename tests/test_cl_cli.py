@@ -80,7 +80,7 @@ def test_bad_agents_output_still_lists_stopped_sessions(tmp_path):
     _stub(tmp_path, "gh", "exit 1")
     result = _run(tmp_path, "rows")
     assert result.returncode == 0
-    assert [row[4] for row in _rows(result)] == ["s-old"]
+    assert [row[4] for row in _rows(result)] == ["", "s-old"]
     assert "claude agents" in result.stderr
 
 
@@ -182,6 +182,42 @@ def test_unknown_running_state_never_offers_a_plain_resume(tmp_path, agents):
     _stub(tmp_path, "claude", agents)
     _stub(tmp_path, "tmux", "exit 1")
     _stub(tmp_path, "gh", "exit 1")
-    row = _rows(_run(tmp_path, "rows"))[0]
+    row = _rows(_run(tmp_path, "rows"))[1]
     assert row[1] == "ask"
     assert "may be running" in row[0]
+
+
+@pytest.mark.parametrize("bad", [{"pid": "7"}, {"status": ["idle"]}, {"startedAt": "now"}, {"name": "a\ud800b"}])
+def test_a_malformed_running_session_is_still_listed(tmp_path, bad):
+    _claude(tmp_path, _agent(**bad), _agent(sessionId="s-two"))
+    _stub(tmp_path, "tmux", "exit 1")
+    _stub(tmp_path, "gh", "exit 1")
+    result = _run(tmp_path, "rows", "--running")
+    assert result.returncode == 0, result.stderr
+    assert len(_rows(result)) == 2
+
+
+@pytest.mark.parametrize("cached", ["[]", '{"data": []}', '{"data": {"search": {"nodes": [{"number": 1}, 5]}}}'])
+def test_a_malformed_pull_request_cache_is_ignored(tmp_path, cached):
+    _cache(tmp_path, age=0).write_text(cached)
+    _claude(tmp_path)
+    result = _run(tmp_path, "rows")
+    assert (result.returncode, result.stdout) == (0, ""), result.stderr
+
+
+def test_control_characters_never_reach_the_terminal(tmp_path):
+    _transcript(tmp_path, title="a\u001b]0;x\u0007\u009bb")
+    _claude(tmp_path)
+    label = _rows(_run(tmp_path, "rows", "--stopped"))[0][0]
+    assert label.startswith("old")
+    assert not [c for c in label if ord(c) < 32 or 127 <= ord(c) < 160]
+
+
+@pytest.mark.parametrize("args", [(), ("nomatch",)])
+def test_unknown_running_state_is_listed_as_a_warning(tmp_path, args):
+    _stub(tmp_path, "claude", "exit 1")
+    _stub(tmp_path, "tmux", "exit 1")
+    _stub(tmp_path, "gh", "exit 1")
+    first = _rows(_run(tmp_path, "rows", *args))[0]
+    assert first[1] == "warn"
+    assert "running sessions" in first[0]

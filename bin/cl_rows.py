@@ -9,8 +9,9 @@ from pathlib import PurePath
 
 from claude_session_find import Session
 
-ASKS, FINISHED, NEEDS_YOU, READY, BUSY, STOPPED = range(6)
+WARNING, ASKS, FINISHED, NEEDS_YOU, READY, BUSY, STOPPED = range(-1, 6)
 _STATES = {"waiting": (ASKS, "ASKS"), "idle": (FINISHED, "FINISHED")}
+_UNPRINTABLE = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
 
 
 @dataclass(frozen=True)
@@ -25,7 +26,7 @@ class Row:
 
     def line(self) -> str:
         fields = (self.label, self.action, self.name, self.cwd, self.target)
-        return "\t".join(re.sub(r"[\t\r\n]", " ", value) for value in fields)
+        return "\t".join(_UNPRINTABLE.sub(" ", value) for value in fields)
 
 
 @dataclass(frozen=True)
@@ -61,20 +62,25 @@ def _unique(name: str, taken: set[str]) -> str:
 
 
 def _running_row(agent: dict, name: str, pane: Pane | None) -> Row:
-    rank, state = _STATES.get(agent.get("status"), (BUSY, "busy"))
+    rank, state = _STATES.get(str(agent.get("status")), (BUSY, "busy"))
     cwd, title = str(agent.get("cwd", "")), str(agent.get("name") or name)
     note = "" if pane else "(no tmux)"
     action, target = ("attach", f"{pane.socket}|{pane.target}") if pane else ("none", str(agent.get("sessionId", "")))
     return Row(rank, label(state, title, cwd, note), action, name, cwd, target, str(agent.get("sessionId", "")))
 
 
+def _number(agent: dict, key: str) -> int:
+    value = agent.get(key)
+    return value if isinstance(value, int) else 0
+
+
 def running_rows(agents: list[dict], panes: list[Pane], parent_of: Callable[[int], int | None]) -> list[Row]:
     by_pid = {pane.pid: pane for pane in panes}
     taken: set[str] = set()
     rows = []
-    for agent in sorted(agents, key=lambda a: a.get("startedAt", 0)):
+    for agent in sorted(agents, key=lambda a: _number(a, "startedAt")):
         name = _unique(slug(str(agent.get("name") or "")) or "session", taken)
-        rows.append(_running_row(agent, name, _pane_of(agent.get("pid", 0), by_pid, parent_of)))
+        rows.append(_running_row(agent, name, _pane_of(_number(agent, "pid"), by_pid, parent_of)))
     return rows[::-1]
 
 

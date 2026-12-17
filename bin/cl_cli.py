@@ -13,7 +13,7 @@ from pathlib import Path
 
 from cl_cache import load_all, write_private
 from cl_prs import clone_of, fetch, pr_rows, read_cache
-from cl_rows import Pane, Row, running_rows, stopped_rows
+from cl_rows import WARNING, Pane, Row, running_rows, stopped_rows
 from claude_session_find import DEFAULT_ROOT, Session, load_sessions, matches
 from dotfiles_setup.log import Logger
 
@@ -100,6 +100,12 @@ def _unsure(row: Row) -> Row:
     return replace(row, action="ask", label=f"{row.label} (may be running)")
 
 
+def _no_list_warning() -> Row:
+    """Stays visible while fzf owns the screen, which hides the message on stderr."""
+    text = "WARN      claude agents gave no list; running sessions are not shown"
+    return Row(WARNING, text, "warn", "", "", "")
+
+
 def _rows(args: argparse.Namespace) -> list[Row]:
     everything = not (args.running or args.stopped)
     agents = _agents()
@@ -112,7 +118,7 @@ def _rows(args: argparse.Namespace) -> list[Row]:
         found = [s for s in sessions if matches(s, args.words)]
         rows += stopped_rows(found, {row.session for row in running}, None if args.all else 20)
     if agents is None:
-        rows = [_unsure(row) for row in rows]
+        rows = [_no_list_warning(), *map(_unsure, rows)]
     return sorted(rows, key=lambda row: row.rank)
 
 

@@ -150,7 +150,7 @@ def test_ls_prints_labels_only(tmp_path):
 def test_find_searches_all_stopped_sessions(tmp_path):
     _stubs(tmp_path, [_resume_row(tmp_path)])
     _run(tmp_path, "cl find old work")
-    assert _log(tmp_path, "helper") == ["rows --stopped --all old work"]
+    assert _log(tmp_path, "helper") == ["rows --stopped --all -- old work"]
 
 
 def _new(tmp_path, typed, skill="echo /next-issue", project="echo g/proj", command="cl new"):
@@ -295,3 +295,47 @@ def test_a_session_is_found_by_its_label_without_an_environment_record(tmp_path,
         )
         result = _run(tmp_path, script, **env)
     assert result.stdout.strip() == ("0" if found else "1"), result.stderr
+
+
+def test_remote_quoting_ignores_the_rcquotes_option(tmp_path):
+    _ssh_stub(tmp_path)
+    _run(tmp_path, "setopt rcquotes; cl -H box find \"it's; touch pwned\"")
+    assert _remote_words(tmp_path) == ["cl", "find", "it's; touch pwned"]
+
+
+def test_an_empty_host_is_refused(tmp_path):
+    _ssh_stub(tmp_path)
+    result = _run(tmp_path, "cl -H '' ls")
+    assert result.returncode == 2
+    assert "needs a host" in result.stderr
+
+
+def test_a_row_without_a_name_is_not_matched_by_its_folder(tmp_path):
+    row = _resume_row(tmp_path, name="")
+    _stubs(tmp_path, [row])
+    _run(tmp_path, f"cl attach {shlex.quote(str(tmp_path / 'work'))}")
+    assert _log(tmp_path, "fzf") != []
+
+
+@pytest.mark.parametrize("flags", ["--burst", "--account team", "--account=team --burst"])
+def test_account_flags_before_the_account_command_are_ignored(tmp_path, flags):
+    _stub(tmp_path, "jq", "exit 0")
+    result = _run(tmp_path, f'_claude_account_ls() {{ print -r -- listed }}; cl {flags} account ls')
+    assert (result.stdout, result.stderr) == ("listed\n", "")
+
+
+def test_new_with_a_named_project_and_no_fzf_names_the_package(tmp_path):
+    (tmp_path / "ws" / "g" / "proj").mkdir(parents=True)
+    _stubs(tmp_path, [])
+    (tmp_path / "stubs" / "fzf").unlink()
+    result = _run(tmp_path, "cl new proj", path=str(tmp_path / "stubs"), WORKSPACE_ROOT=str(tmp_path / "ws"))
+    assert result.returncode == 127
+    assert "fzf package" in result.stderr
+    assert "command not found" not in result.stderr
+
+
+def test_a_warning_row_is_a_header_that_cannot_be_picked(tmp_path):
+    warning = _line("WARN no list", "warn", "", "", "")
+    _stubs(tmp_path, [warning, _resume_row(tmp_path)], pick="tail -n 1")
+    _run(tmp_path, "cl")
+    assert "--header-lines=1" in _log(tmp_path, "fzf")[0]

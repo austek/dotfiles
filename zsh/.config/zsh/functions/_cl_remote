@@ -1,5 +1,6 @@
 # Runs cl with the given arguments on an SSH host, in an interactive zsh so that the functions there are loaded.
 _cl_remote() {
+  emulate -L zsh
   local host=$1; shift
   [[ -n ${TMUX-} ]] && print -ru2 -- "cl: inside tmux, so the remote tmux nests in this one"
   local -a words=(cl "$@")

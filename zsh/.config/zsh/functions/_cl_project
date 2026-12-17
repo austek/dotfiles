@@ -6,6 +6,6 @@ _cl_project() {
   projects=(${projects#$root/})
   local -a named=(${(M)projects:#(|*/)$query})
   (( $#named == 1 )) && { print -r -- $named[1]; return }
-  (( $+commands[fzf] )) || { print -ru2 -- "cl: fzf is missing; install the fzf package (dfctl apply)"; return 127 }
+  _cl_need_fzf || return
   print -rl -- $projects | fzf --prompt 'project> ' ${query:+--query} ${query:+"$query"}
 }
