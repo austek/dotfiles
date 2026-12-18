@@ -15,22 +15,6 @@ def test_main_overlay_clone_clones_to_default_dest(tmp_path, monkeypatch):
     assert calls == [["git", "clone", "git@github.com:you/dotfiles-overlay.git", str(default_root)]]
 
 
-def test_the_private_command_still_clones_and_says_it_is_deprecated(tmp_path, monkeypatch, capsys):
-    default_root = tmp_path / "dotfiles-overlay"
-    monkeypatch.setattr("dotfiles_setup.overlay.DEFAULT_OVERLAY_ROOT", default_root)
-    calls = stub_subprocess(monkeypatch, stdout="")
-    assert main(["private", "clone", "--repo", "git@example.com/x.git"]) == 0
-    assert calls == [["git", "clone", "git@example.com/x.git", str(default_root)]]
-    assert "'dfctl private' is deprecated; use 'dfctl overlay'." in capsys.readouterr().err
-
-
-def test_the_overlay_command_prints_no_deprecation_notice(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr("dotfiles_setup.overlay.DEFAULT_OVERLAY_ROOT", tmp_path / "dotfiles-overlay")
-    stub_subprocess(monkeypatch, stdout="")
-    main(["overlay", "clone", "--repo", "git@example.com/x.git"])
-    assert "deprecated" not in capsys.readouterr().err
-
-
 def test_main_overlay_clone_honors_dest_override(tmp_path):
     dest = tmp_path / "custom-dest"
     calls = []

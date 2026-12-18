@@ -1,4 +1,0 @@
-#!/bin/sh
-# Deprecated entry point: dotfiles-setup is now dfctl. Remove one release after this lands.
-echo "'dotfiles-setup' is deprecated; use 'dfctl'." >&2
-exec "$(dirname -- "$(readlink -f -- "$0")")/dfctl" "$@"

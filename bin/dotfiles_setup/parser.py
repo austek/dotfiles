@@ -102,12 +102,12 @@ def _add_verbosity_flags(parser: argparse.ArgumentParser) -> None:
 
 
 def _build_install_parser(sub: Any) -> None:
-    apply_help = {"help": "make this machine match the repo: install, update and remove packages and config"}
-    for name, extra in {"apply": apply_help, "install": {}}.items():
-        command_p = sub.add_parser(name, **extra)
-        _add_install_flags(command_p)
-        _add_verbosity_flags(command_p)
-        command_p.set_defaults(verbosity=0)
+    command_p = sub.add_parser(
+        "apply", help="make this machine match the repo: install, update and remove packages and config"
+    )
+    _add_install_flags(command_p)
+    _add_verbosity_flags(command_p)
+    command_p.set_defaults(verbosity=0)
 
 
 def _build_clone_parser(overlay_sub: Any) -> None:
@@ -147,13 +147,6 @@ def _build_overlay_parser(sub: Any) -> None:
     overlay_sub = overlay_p.add_subparsers(dest="overlay_command", metavar="overlay-command", required=True)
     _build_clone_parser(overlay_sub)
     _build_forget_parser(overlay_sub)
-
-
-def _build_private_parser(sub: Any) -> None:
-    """The old name of `overlay`; it parses the same way and the command prints a deprecation notice."""
-    private_p = sub.add_parser("private")
-    private_sub = private_p.add_subparsers(dest="private_command", metavar="private-command", required=True)
-    _build_clone_parser(private_sub)
 
 
 _FOOTHOLD_COMMANDS = (
@@ -217,6 +210,5 @@ def build_arg_parser() -> argparse.ArgumentParser:
     _build_propose_parser(sub)
     _build_doctor_parser(sub)
     _build_overlay_parser(sub)
-    _build_private_parser(sub)
     _build_foothold_parser(sub)
     return parser

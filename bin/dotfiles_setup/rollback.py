@@ -285,21 +285,6 @@ def _deb_removed(ctx: RollbackContext, data: str) -> None:
     ctx.t.logger.warn(f"Removed {data} is not in apt; reinstall {data} manually.")
 
 
-def _overlay_moved(ctx: RollbackContext, data: str) -> None:
-    """The entry is `old|new`. Moves the overlay back and relinks it from the old path."""
-    # Imported here because overlay_migrate imports this module.
-    from dotfiles_setup import overlay_migrate
-
-    old_text, _, new_text = data.partition("|")
-    old, new = Path(old_text), Path(new_text)
-    if old.exists() or not new.is_dir():
-        ctx.t.logger.warn(f"Failed to move {new} back to {old}")
-        return
-    ctx.t.logger.info(f"Moving the overlay back: {new} to {old}")
-    if overlay_migrate.relocate(ctx.t, new, old) is not overlay_migrate.Relocation.MOVED:
-        ctx.t.logger.warn(f"Failed to move {new} back to {old}")
-
-
 def _flatpak_removed(ctx: RollbackContext, data: str) -> None:
     ctx.t.logger.info(f"Reinstalling removed Flatpak app: {data}")
     argv = ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", data]
@@ -340,7 +325,6 @@ _UNDO_HANDLERS: dict[str, Callable[[RollbackContext, str], None]] = {
     "STOW_HOME": _stow_home,
     "STOW_PRIVATE": _stow_overlay,
     "UNSTOW_PRIVATE": _restow_overlay,
-    "OVERLAY_MOVED": _overlay_moved,
     "STOW_ROOT": _stow_root,
     "DOCKER_GROUP": _docker_group,
     "FILE_BACKUP": _restore_backup,

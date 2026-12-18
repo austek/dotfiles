@@ -27,25 +27,11 @@ DEFAULT_BRANCH = "main"
 COMMIT_MESSAGE = "chore: update configs and package lists NO_ISSUE"
 VALIDATE_SCRIPT = Path("scripts") / "validate-no-machine-paths.sh"
 UNTRACKED_LIST_CAP = 50
-LEGACY_NOTICE = "'dotfiles-backup' is deprecated; use 'dfctl propose'."
-LEGACY_USAGE = "usage: dotfiles-backup [save]"
-__all__ = ["DEFAULT_BRANCH", "RunFn", "claude_settings_changed", "legacy_main", "run_propose"]
+__all__ = ["DEFAULT_BRANCH", "RunFn", "claude_settings_changed", "run_propose"]
 
 
 def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
-
-
-def legacy_main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
-    if args in (["-h"], ["--help"]):
-        print(LEGACY_USAGE)
-        return 0
-    if args != ["save"]:
-        print(LEGACY_USAGE, file=sys.stderr)
-        return 1 if not args else 2
-    print(LEGACY_NOTICE, file=sys.stderr)
-    return run_propose()
 
 
 def _abort(message: str) -> int:

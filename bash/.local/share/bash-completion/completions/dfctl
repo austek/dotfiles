@@ -27,7 +27,7 @@ _dfctl_completions() {
     [[ "$cur" == "=" ]] && cur=""
 
     case "${COMP_WORDS[1]}" in
-        apply|install)
+        apply)
             if [[ "$prev" == "--preset" ]]; then
                 COMPREPLY=($(compgen -W "$(_dfctl_presets)" -- "$cur"))
             elif [[ "$cur" == --preset=* ]]; then

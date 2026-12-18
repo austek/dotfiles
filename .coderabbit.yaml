@@ -21,8 +21,8 @@ reviews:
         Stdlib-first. A PATH-installed Python command is a thin executable
         wrapper (no .py extension, sys.path.insert + call main()) beside an
         importable, pytest-tested module (see local/.local/bin/coderabbitFullAudit
-        and coderabbit_full_audit.py, or bin/dotfiles-backup and
-        dotfiles_setup/propose.py). Tests are plain pytest functions using tmp_path
+        and coderabbit_full_audit.py, or bin/dfctl and
+        dotfiles_setup/cli.py). Tests are plain pytest functions using tmp_path
         and monkeypatch, not unittest classes.
     - path: "**/*.sh"
       instructions: >

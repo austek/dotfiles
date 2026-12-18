@@ -10,15 +10,13 @@ path=( ${^path}(N-/) )
 
 # Mirrors overlay.find_overlay_root: a set variable wins even when its directory is missing (no overlay).
 _dotfiles_overlay_root() {
-    local variable candidate
-    for variable in DOTFILES_OVERLAY_ROOT DOTFILES_PRIVATE_ROOT; do
-        if [[ -n ${(P)variable} ]]; then
-            [[ -d ${(P)variable} ]] && REPLY=${(P)variable} || REPLY=''
-            return
-        fi
-    done
+    local candidate
+    if [[ -n $DOTFILES_OVERLAY_ROOT ]]; then
+        [[ -d $DOTFILES_OVERLAY_ROOT ]] && REPLY=$DOTFILES_OVERLAY_ROOT || REPLY=''
+        return
+    fi
     REPLY=''
-    for candidate in "$HOME/.dotfiles-overlay" "$HOME/.dotfiles-private" "$HOME/.config/dotfiles/local-overlay"; do
+    for candidate in "$HOME/.dotfiles-overlay" "$HOME/.config/dotfiles/local-overlay"; do
         [[ -d $candidate ]] && { REPLY=$candidate; return }
     done
 }

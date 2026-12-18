@@ -577,17 +577,11 @@ def test_claude_with_saves_the_selection_and_a_bare_with_reuses_it(tmp_path):
     assert "claude -p hi" in _log(tmp_path)
 
 
-def test_the_deprecated_with_flag_still_enables_entries_and_prints_a_notice(tmp_path):
+def test_the_removed_with_flag_enables_nothing_and_reaches_claude_code(tmp_path):
     _claude_stub(tmp_path)
-    result = _run(tmp_path, "claude --with sonarqube")
-    assert _adds(tmp_path) == ["sonarqube"]
-    assert "claude: --with is deprecated; use --mcps" in result.stderr
-
-
-def test_the_mcps_flag_prints_no_deprecation_notice(tmp_path):
-    _claude_stub(tmp_path)
-    result = _run(tmp_path, "claude --mcps sonarqube")
-    assert "deprecated" not in result.stderr
+    _run(tmp_path, "claude --with sonarqube")
+    assert _adds(tmp_path) == []
+    assert "claude --with sonarqube" in _log(tmp_path)
 
 
 def _saved_with(tmp_path: Path, account: str = "main") -> str:

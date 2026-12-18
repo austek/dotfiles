@@ -103,9 +103,7 @@ def main(argv: list[str] | None = None, env: Env | None = None) -> int:
         parser.print_help()
         return 1
 
-    if args.command == "install":
-        print("'dfctl install' is deprecated; use 'dfctl apply'.", file=sys.stderr)
-    if args.command in ("apply", "install"):
+    if args.command == "apply":
         return _run_install(args, env)
 
     if args.command == "propose":
@@ -121,10 +119,6 @@ def main(argv: list[str] | None = None, env: Env | None = None) -> int:
 
     if args.command == "overlay" and args.overlay_command == "forget":
         return _run_overlay_forget(args, env)
-
-    if args.command == "private" and args.private_command == "clone":
-        print("'dfctl private' is deprecated; use 'dfctl overlay'.", file=sys.stderr)
-        return _run_overlay_clone(args, env)
 
     if args.command == "foothold":
         return _run_foothold(args, env)

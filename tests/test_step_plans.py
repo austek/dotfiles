@@ -165,7 +165,7 @@ def test_every_apply_step_maps_to_a_plan_row(tmp_path, monkeypatch):
         )
         names |= {name for name, _ in install_flow.build_steps(inputs, frozenset(), RollbackLog(tmp_path / "log"))}
     assert names == set(STEP_ROWS)
-    rows = set(_plans(tmp_path, set(), system="always", upgrade=True)) | {"overlay"}
+    rows = set(_plans(tmp_path, set(), system="always", upgrade=True))
     assert set(STEP_ROWS.values()) <= rows
 
 
@@ -246,41 +246,6 @@ def test_upgrade_is_a_change_even_when_the_local_cache_lists_nothing(tmp_path, m
 def test_no_upgrade_means_no_upgrade_change(tmp_path, monkeypatch):
     _machine(monkeypatch, apt=("zsh",))
     assert _plans(tmp_path, {"zsh"})["apt"].change == ()
-
-
-def _legacy_overlay_with_packages(overlay):
-    overlay.LEGACY_OVERLAY_ROOT.mkdir()
-    (overlay.LEGACY_OVERLAY_ROOT / ".stow-packages").write_text("git\n")
-    (overlay.LEGACY_OVERLAY_ROOT / "git").mkdir()
-
-
-def test_a_pending_overlay_move_is_not_a_change_while_stow_is_missing_and_packages_are_stowed(tmp_path, monkeypatch):
-    from dotfiles_setup import overlay
-
-    _machine(monkeypatch)
-    _legacy_overlay_with_packages(overlay)
-    monkeypatch.setattr("dotfiles_setup.step_plans.shutil.which", lambda name: None)
-    plan = _plans(tmp_path, set())["overlay"]
-    assert plan.change == ()
-    assert "stow" in plan.note
-
-
-def test_a_pending_overlay_move_with_no_stow_packages_is_a_change_even_without_stow(tmp_path, monkeypatch):
-    from dotfiles_setup import overlay
-
-    _machine(monkeypatch)
-    overlay.LEGACY_OVERLAY_ROOT.mkdir()
-    monkeypatch.setattr("dotfiles_setup.step_plans.shutil.which", lambda name: None)
-    assert _plans(tmp_path, set())["overlay"].change
-
-
-def test_a_pending_overlay_move_is_a_change_when_stow_is_installed(tmp_path, monkeypatch):
-    from dotfiles_setup import overlay
-
-    _machine(monkeypatch)
-    overlay.LEGACY_OVERLAY_ROOT.mkdir()
-    monkeypatch.setattr("dotfiles_setup.step_plans.shutil.which", lambda name: "/usr/bin/" + name)
-    assert _plans(tmp_path, set())["overlay"].change
 
 
 def _list_uninstall(tmp_path, text):

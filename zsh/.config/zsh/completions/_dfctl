@@ -21,7 +21,7 @@ case $state in
     ;;
   args)
     case ${words[1]} in
-      apply|install)
+      apply)
         _arguments \
           '--preset[machine profile to set up]:preset:($presets)' \
           '--dry-run[show what would be done without executing commands]' \

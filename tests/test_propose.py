@@ -9,7 +9,7 @@ from dotfiles_setup.propose import run_propose
 
 @pytest.fixture(autouse=True)
 def no_overlay(monkeypatch, tmp_path):
-    monkeypatch.setenv("DOTFILES_PRIVATE_ROOT", str(tmp_path / "absent"))
+    monkeypatch.setenv("DOTFILES_OVERLAY_ROOT", str(tmp_path / "absent"))
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +30,7 @@ def git_dirless(monkeypatch):
 def private_repo(monkeypatch, tmp_path):
     root = tmp_path / "private"
     (root / ".git").mkdir(parents=True)
-    monkeypatch.setenv("DOTFILES_PRIVATE_ROOT", str(root))
+    monkeypatch.setenv("DOTFILES_OVERLAY_ROOT", str(root))
     return root
 
 
@@ -88,7 +88,7 @@ def test_git_status_failure_aborts_instead_of_reporting_clean(capsys):
 def test_overlay_without_git_dir_is_skipped(monkeypatch, tmp_path):
     root = tmp_path / "bare"
     root.mkdir()
-    monkeypatch.setenv("DOTFILES_PRIVATE_ROOT", str(root))
+    monkeypatch.setenv("DOTFILES_OVERLAY_ROOT", str(root))
     cwds = []
 
     def run(argv, cwd=None, **kwargs):
@@ -327,28 +327,3 @@ def test_aborts_when_claude_settings_have_uncommitted_changes(capsys):
 def test_proceeds_when_claude_settings_are_clean(capsys):
     assert run_propose(run=fake_run(), now=fixed_now) == 0
     assert "Dotfiles backup complete." in capsys.readouterr().out
-
-
-def test_legacy_dotfiles_backup_save_warns_and_runs_propose(monkeypatch, capsys):
-    monkeypatch.setattr(propose, "run_propose", lambda: 7)
-    assert propose.legacy_main(["save"]) == 7
-    assert "'dotfiles-backup' is deprecated; use 'dfctl propose'." in capsys.readouterr().err
-
-
-def test_bare_legacy_dotfiles_backup_prints_usage_and_never_runs_propose(monkeypatch, capsys):
-    monkeypatch.setattr(propose, "run_propose", lambda: pytest.fail("must not run"))
-    assert propose.legacy_main([]) == 1
-    assert "usage: dotfiles-backup [save]" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("flag", ["-h", "--help"])
-def test_legacy_dotfiles_backup_help_exits_zero(flag, monkeypatch, capsys):
-    monkeypatch.setattr(propose, "run_propose", lambda: pytest.fail("must not run"))
-    assert propose.legacy_main([flag]) == 0
-    assert "usage: dotfiles-backup [save]" in capsys.readouterr().out
-
-
-def test_legacy_dotfiles_backup_rejects_unknown_arguments(monkeypatch, capsys):
-    monkeypatch.setattr(propose, "run_propose", lambda: pytest.fail("must not run"))
-    assert propose.legacy_main(["bogus"]) == 2
-    assert "usage: dotfiles-backup [save]" in capsys.readouterr().err

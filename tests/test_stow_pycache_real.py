@@ -3,7 +3,7 @@ import shutil
 from pathlib import Path
 
 import pytest
-from dotfiles_setup import overlay_migrate, rollback, stow
+from dotfiles_setup import rollback, stow
 from dotfiles_setup.log import Logger
 from dotfiles_setup.rollback import RollbackLog
 from dotfiles_setup.tooling import Tooling
@@ -86,19 +86,10 @@ def test_cache_files_do_not_count_toward_the_unfold_limit(tmp_path, monkeypatch)
     assert stow.stow_common_to_home(plan, [])
 
 
-def _migration_restow(plan: stow.StowPlan) -> None:
-    overlay_migrate._restow(plan.t, plan.overlay_root, ["p"])
-
-
-def _rollback_restow(plan: stow.StowPlan) -> None:
-    context = rollback.RollbackContext(plan.t, plan.changes, plan.dotfiles_dir, plan.overlay_root)
-    rollback._restow_overlay(context, "p")
-
-
-@pytest.mark.parametrize("restow", [_migration_restow, _rollback_restow], ids=["migration", "rollback"])
-def test_the_other_restows_skip_cache_files(tmp_path, monkeypatch, restow):
+def test_the_rollback_restow_skips_cache_files(tmp_path, monkeypatch):
     plan = _plan(tmp_path, monkeypatch, overlay=True)
     foreign = _foreign_cache_link(plan.t.home, tmp_path)
-    restow(plan)
+    context = rollback.RollbackContext(plan.t, plan.changes, plan.dotfiles_dir, plan.overlay_root)
+    rollback._restow_overlay(context, "p")
     assert (plan.t.home / SCRIPT).is_symlink()
     assert os.readlink(foreign) == str(tmp_path / "another-checkout.pyc")

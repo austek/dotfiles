@@ -1,5 +1,4 @@
 import io
-import shutil
 
 import pytest
 from cli_support import _save_applied, machine
@@ -126,73 +125,6 @@ def test_upgrade_lists_the_upgradable_packages_in_the_plan(isolated_dotfiles, mo
     monkeypatch.setattr("dotfiles_setup.tooling.subprocess.run", run)
     assert main(["apply", "--preset", "homelab", "--upgrade", "--dry-run"]) == 0
     assert "to upgrade (from local apt cache): openssl" in capsys.readouterr().out
-
-
-def _legacy_overlay(monkeypatch, worktree=False):
-    from dotfiles_setup import overlay
-
-    monkeypatch.setattr(
-        overlay, "find_overlay_root",
-        lambda: next((r for r in (overlay.DEFAULT_OVERLAY_ROOT, overlay.LEGACY_OVERLAY_ROOT) if r.exists()), None),
-    )
-    real_which = shutil.which
-    monkeypatch.setattr("dotfiles_setup.step_plans.shutil.which", lambda name: "/usr/bin/stow" if name == "stow" else real_which(name))
-    overlay.LEGACY_OVERLAY_ROOT.mkdir()
-    (overlay.LEGACY_OVERLAY_ROOT / "marker").write_text("kept")
-    if worktree:
-        (overlay.LEGACY_OVERLAY_ROOT / ".git").write_text("gitdir: /elsewhere/.git/worktrees/wt")
-    return overlay
-
-
-def test_the_plan_lists_the_pending_overlay_move(isolated_dotfiles, monkeypatch, capsys):
-    machine(monkeypatch, apt=("zsh", "curl"))
-    _legacy_overlay(monkeypatch)
-    assert main(["apply", "--preset", "homelab", "--dry-run"]) == 0
-    assert "to change: move" in capsys.readouterr().out
-
-
-def test_a_pending_overlay_move_makes_the_plan_need_confirmation(isolated_dotfiles, flow_calls, monkeypatch):
-    machine(monkeypatch, apt=("zsh", "curl"))
-    overlay = _legacy_overlay(monkeypatch)
-    assert main(["apply", "--preset", "homelab"]) == 5
-    assert overlay.LEGACY_OVERLAY_ROOT.is_dir()
-    assert not overlay.DEFAULT_OVERLAY_ROOT.exists()
-    assert flow_calls == []
-
-
-def test_declining_leaves_the_overlay_where_it_is(isolated_dotfiles, flow_calls, monkeypatch):
-    machine(monkeypatch, apt=("zsh", "curl"))
-    overlay = _legacy_overlay(monkeypatch)
-    _tty(monkeypatch, "n")
-    assert main(["apply", "--preset", "homelab"]) == 6
-    assert (overlay.LEGACY_OVERLAY_ROOT / "marker").read_text() == "kept"
-    assert not overlay.DEFAULT_OVERLAY_ROOT.exists()
-
-
-def test_confirming_moves_the_overlay_and_hands_the_flow_the_new_path(isolated_dotfiles, flow_calls, monkeypatch):
-    machine(monkeypatch, apt=("zsh", "curl"))
-    overlay = _legacy_overlay(monkeypatch)
-    assert main(["apply", "--preset", "homelab", "--yes"]) == 0
-    assert not overlay.LEGACY_OVERLAY_ROOT.exists()
-    assert (overlay.DEFAULT_OVERLAY_ROOT / "marker").read_text() == "kept"
-    assert flow_calls[0].overlay_root == overlay.DEFAULT_OVERLAY_ROOT
-    assert state.load_state().overlay_root == str(overlay.DEFAULT_OVERLAY_ROOT)
-
-
-def test_a_linked_worktree_overlay_stops_with_exit_1_before_any_prompt(isolated_dotfiles, flow_calls, monkeypatch):
-    machine(monkeypatch)
-    overlay = _legacy_overlay(monkeypatch, worktree=True)
-    assert main(["apply", "--preset", "homelab"]) == 1
-    assert flow_calls == []
-    assert overlay.LEGACY_OVERLAY_ROOT.is_dir()
-
-
-def test_a_leftover_legacy_overlay_does_not_need_confirmation(isolated_dotfiles, converged, flow_calls, monkeypatch):
-    machine(monkeypatch, apt=("zsh", "curl"))
-    overlay = _legacy_overlay(monkeypatch)
-    overlay.DEFAULT_OVERLAY_ROOT.mkdir()
-    assert main(["apply", "--preset", "homelab"]) == 0
-    assert len(flow_calls) == 1
 
 
 @pytest.fixture

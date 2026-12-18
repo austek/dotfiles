@@ -62,7 +62,7 @@ def pull_if_behind(repo: Path, logger: Logger, run=subprocess.run, label: str = 
 
 
 RESTARTED_VAR = "DFCTL_RESTARTED_AFTER_PULL"
-_ENTRY_NAMES = ("dfctl", "dotfiles-setup")
+_ENTRY_NAMES = ("dfctl",)
 
 
 def restart_if_updated(pulled: bool, logger: Logger, argv: list[str] | None = None, execv=os.execv) -> None:

@@ -1,24 +1,17 @@
-"""Find Claude Code sessions by keyword and print the command that resumes each.
-
-    claude-session-find [-n LIMIT] [--root DIR] [KEYWORD ...]
+"""Loads Claude Code sessions from their transcripts and matches them against keywords, for `cl-helper`.
 
 A session matches when every keyword appears, case-insensitively, in its title, directory, branch, linked PR URLs
-or the prompts typed into it. Sessions with no recorded directory are skipped. No keywords lists the most recent sessions.
+or the prompts typed into it. Sessions with no recorded directory are skipped.
 """
 from __future__ import annotations
 
-import argparse
 import json
 import re
-import shlex
-import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 
 DEFAULT_ROOT = Path.home() / ".claude" / "projects"
-DEFAULT_LIMIT = 20
 TITLE_KEYS = {"custom-title": "customTitle", "ai-title": "aiTitle"}
 NEEDED_RECORD = re.compile(rb'"type":\s*"(?:user|custom-title|ai-title|pr-link)"')
 TOOL_RESULT = re.compile(rb'"type":\s*"tool_result"')
@@ -37,10 +30,6 @@ class Session:
 
     def haystack(self) -> str:
         return "\n".join((self.title, self.cwd, self.branch, *self.prs, *self.prompts)).lower()
-
-    def resume_command(self, config_dir: Path | None = None) -> str:
-        env = f"CLAUDE_CONFIG_DIR={shlex.quote(str(config_dir))} " if config_dir else ""
-        return f"cd {shlex.quote(self.cwd)} && {env}claude --resume {self.id}"
 
 
 @dataclass
@@ -133,33 +122,3 @@ def load_sessions(root: Path, load: Loader = load_each) -> Iterator[Session]:
 def matches(session: Session, keywords: Sequence[str]) -> bool:
     haystack = session.haystack()
     return all(keyword.lower() in haystack for keyword in keywords)
-
-
-def search(root: Path, keywords: Sequence[str], limit: int) -> list[Session]:
-    found = (s for s in load_sessions(root) if matches(s, keywords))
-    return sorted(found, key=lambda s: s.modified, reverse=True)[:limit]
-
-
-def format_session(session: Session, root: Path = DEFAULT_ROOT) -> str:
-    when = datetime.fromtimestamp(session.modified).strftime("%Y-%m-%d %H:%M")
-    head = f"{when}  {session.title or '(untitled)'}  [{session.branch or '-'}]"
-    config_dir = None if root == DEFAULT_ROOT else root.parent
-    return f"{head}\n    {session.resume_command(config_dir)}"
-
-
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="claude-session-find", description=__doc__.splitlines()[0])
-    parser.add_argument("keywords", nargs="*", help="every keyword must match")
-    parser.add_argument("-n", "--limit", type=int, default=DEFAULT_LIMIT, help="most recent sessions to show")
-    parser.add_argument("--root", type=Path, default=DEFAULT_ROOT, help="Claude projects directory")
-    return parser
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
-    if not args.root.is_dir():
-        print(f"claude-session-find: no such directory: {args.root}", file=sys.stderr)
-        return 2
-    sessions = search(args.root, args.keywords, args.limit)
-    print("\n".join(format_session(s, args.root) for s in sessions))
-    return 0 if sessions else 1

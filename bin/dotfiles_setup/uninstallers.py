@@ -47,6 +47,13 @@ class HomePath:
             raise ValueError(f"HomePath needs a non-empty relative path without '..': {self.relative!r}")
 
 
+@dataclass(frozen=True)
+class StaleLink:
+    """A symlink under `$HOME` whose target is gone, such as the stow link of a file the repo deleted."""
+
+    link: HomePath
+
+
 def _require_bare_name(kind: str, name: str) -> None:
     if not name or PurePosixPath(name).name != name or name in (".", ".."):
         raise ValueError(f"{kind} needs a bare file name: {name!r}")
@@ -90,7 +97,7 @@ class MarkedInstall:
     files: tuple[SystemPath, ...]
 
 
-type Action = UvTool | PipxTool | ClaudeMcp | HomePath | UserBinary | CacheDir | SystemPath | MarkedInstall
+type Action = UvTool | PipxTool | ClaudeMcp | HomePath | StaleLink | UserBinary | CacheDir | SystemPath | MarkedInstall
 
 REGISTRY: dict[str, tuple[Action, ...]] = {
     "serena": (UvTool("serena-agent"), PipxTool("serena-agent"), ClaudeMcp("serena"), HomePath(".serena")),
@@ -111,6 +118,12 @@ REGISTRY: dict[str, tuple[Action, ...]] = {
         )),
         CacheDir("antigravity-ide"),
     ),
+    "deprecated-commands": tuple(StaleLink(HomePath(relative)) for relative in (
+        ".config/zsh/functions/claude-account",
+        ".config/zsh/completions/_dotfiles-backup",
+        ".local/share/bash-completion/completions/dotfiles-backup",
+        ".oh-my-zsh/custom/completions/_claude-account",
+    )),
 }
 
 
@@ -166,6 +179,9 @@ def is_present(t: Tooling, action: Action) -> bool:
         case HomePath(relative=relative):
             path = t.home / relative
             return path.exists() or path.is_symlink()
+        case StaleLink(link=link):
+            path = t.home / link.relative
+            return path.is_symlink() and not path.exists()
         case UserBinary(name=name):
             path = user_bin_dir(t) / name
             return path.exists() or path.is_symlink()
@@ -244,6 +260,8 @@ def remove_action(t: Tooling, action: Action) -> bool:
             return t.run(["claude", "mcp", "remove", name, "--scope", "user"], capture_output=True, env=main_config).returncode == 0
         case HomePath(relative=relative):
             return _remove_path(t.home, t.home / relative)
+        case StaleLink(link=link):
+            return not is_present(t, action) or _remove_path(t.home, t.home / link.relative)
         case UserBinary(name=name):
             return _remove_path(t.home, user_bin_dir(t) / name)
         case CacheDir(tool=tool):

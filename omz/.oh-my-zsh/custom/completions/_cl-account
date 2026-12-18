@@ -1,7 +1,7 @@
-#compdef claude-account
+#autoload
 
-# Completes claude-account subcommands, account names (from ~/.claude-*) and the create/update options.
-function _claude-account {
+# Completes cl account subcommands, account names (from ~/.claude-*) and the create/update options.
+function _cl-account {
     local -a subs=(create update rename remove ls) accounts=(main)
     local dir
     for dir in ~/.claude-*(N/); do

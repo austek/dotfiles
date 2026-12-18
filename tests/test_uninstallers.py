@@ -120,6 +120,39 @@ def test_home_path_is_present_for_a_directory_and_for_a_symlink(tmp_path):
     assert un.is_present(t, un.HomePath(".serena"))
 
 
+def test_a_stale_link_is_present_only_while_it_dangles(tmp_path):
+    t, link = make(tmp_path), un.StaleLink(un.HomePath(".config/zsh/functions/old"))
+    path = tmp_path / ".config/zsh/functions/old"
+    path.parent.mkdir(parents=True)
+    assert not un.is_present(t, link)
+    path.symlink_to(tmp_path / "gone")
+    assert un.is_present(t, link)
+    (tmp_path / "gone").write_text("x")
+    assert not un.is_present(t, link)
+
+
+def test_removing_a_stale_link_unlinks_a_dangling_link_and_keeps_anything_live(tmp_path):
+    t = make(tmp_path)
+    (tmp_path / "dangling").symlink_to(tmp_path / "gone")
+    (tmp_path / "live").write_text("mine")
+    assert un.remove_action(t, un.StaleLink(un.HomePath("dangling"))) is True
+    assert un.remove_action(t, un.StaleLink(un.HomePath("live"))) is True
+    assert not (tmp_path / "dangling").is_symlink()
+    assert (tmp_path / "live").read_text() == "mine"
+
+
+def test_the_deprecated_commands_entry_unlinks_the_links_of_the_removed_files(tmp_path):
+    t = make(tmp_path)
+    links = [action.link.relative for action in un.REGISTRY["deprecated-commands"]]
+    for relative in links:
+        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / relative).symlink_to(tmp_path / "removed" / relative)
+    assert un.pending(t, ["deprecated-commands"]) == ("deprecated-commands",)
+    assert un.remove(t, "deprecated-commands") is True
+    assert not any((tmp_path / relative).is_symlink() for relative in links)
+    assert un.pending(t, ["deprecated-commands"]) == ()
+
+
 def test_pending_lists_only_registered_names_with_something_present(tmp_path):
     t = make(tmp_path, Machine({("uv", "tool", "list"): (0, "")}))
     assert un.pending(t, ["serena", "nope"]) == ()
