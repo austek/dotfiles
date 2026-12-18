@@ -143,6 +143,12 @@ def test_a_credential_inside_a_value_of_another_key_is_redacted(tmp_path):
     assert SECRET not in diff
 
 
+def test_a_hyphenated_api_key_is_redacted(tmp_path):
+    diff = _drift(tmp_path, {"env": {"api-key": "old-value-1"}}, json.dumps({"env": {"api-key": SECRET}}))
+    assert SECRET not in diff
+    assert "old-value-1" not in diff
+
+
 def test_a_plain_value_of_another_key_still_prints(tmp_path):
     diff = _drift(tmp_path, {"hooks": []}, json.dumps({"hooks": [{"command": "echo hello"}]}))
     assert '"command": "echo hello"' in diff

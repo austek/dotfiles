@@ -15,7 +15,7 @@ from dotfiles_setup import fsutil
 
 BASELINE_NAME = "settings.last-generated.json"
 BASELINE_MODE = 0o600
-SECRET_KEY = re.compile(r"token|secret|passw|api_?key|_key$|^key$|auth|credential|cookie", re.IGNORECASE)
+SECRET_KEY = re.compile(r"token|secret|passw|api[_-]?key|_key$|^key$|auth|credential|cookie", re.IGNORECASE)
 _SECRET_WORD = re.compile(r"token|secret|passw|key|auth|credential|cookie", re.IGNORECASE)
 _INLINE_SECRET = re.compile(
     r"\b(bearer|basic)\s+\S|\b(authorization|token|secret|passw\w*|api[_-]?key|cookie)\s*[:=]", re.IGNORECASE,

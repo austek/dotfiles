@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import stat
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -226,23 +228,28 @@ def _dangles(path: Path) -> bool:
 def _unlink_stale(home: Path, path: Path) -> bool:
     """Removes `path` only when it is a dangling symlink and its parent resolves under `home`.
 
-    Returns False when refused, when the removal fails, or when a live file renamed aside cannot be restored (it
-    then stays at `.<name>.dfctl-stale-<pid>`); True otherwise, including when `path` is absent.
-    The path is first renamed aside, so a file that replaces the link after the check is never deleted."""
+    Returns False when refused, when the removal fails, or when a live object moved aside cannot be restored (it
+    then stays in a `.<name>.dfctl-stale-*` directory beside `path`); True otherwise, including when `path` is absent.
+    The path is first moved into a new private directory, so a file that replaces the link after the check is kept."""
     if not path.parent.resolve().is_relative_to(home.resolve()):
         return False
     if not _dangles(path):
         return True
-    aside = path.with_name(f".{path.name}.dfctl-stale-{os.getpid()}")
     try:
-        os.rename(path, aside)
-    except FileNotFoundError:
-        return True
+        held_dir = Path(tempfile.mkdtemp(dir=path.parent, prefix=f".{path.name}.dfctl-stale-"))
     except OSError:
         return False
-    if _dangles(aside):
-        return _unlinked(aside)
-    return _put_back(aside, path)
+    held = held_dir / path.name
+    try:
+        os.rename(path, held)
+    except FileNotFoundError:
+        return _cleared(held_dir)
+    except OSError:
+        _cleared(held_dir)
+        return False
+    if _dangles(held):
+        return _unlinked(held) and _cleared(held_dir)
+    return _put_back(held, path) and _cleared(held_dir)
 
 
 def _unlinked(path: Path) -> bool:
@@ -253,12 +260,24 @@ def _unlinked(path: Path) -> bool:
     return True
 
 
-def _put_back(aside: Path, path: Path) -> bool:
-    """Restores what was renamed aside; it stays at `aside` when something new now holds `path`."""
+def _cleared(held_dir: Path) -> bool:
     try:
-        if path.exists() or path.is_symlink():
-            return False
-        os.rename(aside, path)
+        held_dir.rmdir()
+    except OSError:
+        return False
+    return True
+
+
+def _put_back(held: Path, path: Path) -> bool:
+    """Restores `held` to `path` without replacing anything that now holds `path`; False leaves it at `held`."""
+    try:
+        if stat.S_ISDIR(held.lstat().st_mode):
+            if path.exists() or path.is_symlink():
+                return False
+            os.rename(held, path)
+        else:
+            os.link(held, path, follow_symlinks=False)
+            held.unlink()
     except OSError:
         return False
     return True

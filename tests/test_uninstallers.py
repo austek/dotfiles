@@ -183,6 +183,41 @@ def test_a_file_that_replaces_the_link_after_the_check_is_kept(tmp_path, monkeyp
     assert [p.name for p in tmp_path.iterdir()] == ["raced"]
 
 
+def test_a_held_file_never_replaces_a_newer_file_at_the_path(tmp_path, monkeypatch):
+    t = make(tmp_path)
+    path = tmp_path / "raced"
+    path.symlink_to(tmp_path / "gone")
+    checks = iter([True, False])
+    monkeypatch.setattr(un, "_dangles", lambda _p: next(checks))
+    real_rename = un.os.rename
+
+    def swap_twice(src, dst):
+        if src == path:
+            path.unlink()
+            path.write_text("first")
+            real_rename(src, dst)
+            path.write_text("second")
+            return
+        real_rename(src, dst)
+
+    monkeypatch.setattr(un.os, "rename", swap_twice)
+    assert un.remove_action(t, un.StaleLink(un.HomePath("raced"))) is False
+    assert path.read_text() == "second"
+    held = [p for p in tmp_path.iterdir() if p.name.startswith(".raced.dfctl-stale-")]
+    assert [(h / "raced").read_text() for h in held] == ["first"]
+
+
+def test_a_file_left_by_an_earlier_run_is_never_reused_as_the_holding_place(tmp_path):
+    t = make(tmp_path)
+    earlier = tmp_path / ".raced.dfctl-stale-old"
+    earlier.mkdir()
+    (earlier / "raced").write_text("kept from before")
+    (tmp_path / "raced").symlink_to(tmp_path / "gone")
+    assert un.remove_action(t, un.StaleLink(un.HomePath("raced"))) is True
+    assert (earlier / "raced").read_text() == "kept from before"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [".raced.dfctl-stale-old"]
+
+
 def test_a_link_whose_target_cannot_be_checked_counts_as_live(tmp_path, monkeypatch):
     t = make(tmp_path)
     (tmp_path / "locked").symlink_to(tmp_path / "gone")
