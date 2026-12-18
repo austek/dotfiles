@@ -101,7 +101,7 @@ def test_an_interrupt_at_the_prompt_exits_130_before_any_step(isolated_dotfiles,
     machine(monkeypatch, apt=("htop",))
     _save_applied(("curl", "htop", "zsh"))
     monkeypatch.setattr("sys.stdin", InterruptedTty(""))
-    assert main(["install", "--preset", "homelab"]) == 130
+    assert main(["apply", "--preset", "homelab"]) == 130
     assert flow_calls == []
     assert state.load_state().applied_package_names == ("curl", "htop", "zsh")
 
@@ -119,7 +119,7 @@ def test_an_interrupt_at_the_prompt_leaves_the_claude_settings_unwritten(isolate
     machine(monkeypatch, apt=("htop",))
     _save_applied(("curl", "htop", "zsh"))
     monkeypatch.setattr("sys.stdin", InterruptedTty(""))
-    assert main(["install", "--preset", "homelab"]) == 130
+    assert main(["apply", "--preset", "homelab"]) == 130
     assert not (tmp_path / "claude-home" / "settings.json").exists()
     assert not settings_drift.baseline_path(tmp_path / "state").exists()
 
@@ -164,14 +164,14 @@ def test_applied_keeps_flatpaks_with_their_prefix(tmp_path, monkeypatch):
 def test_prune_applies_non_interactively(isolated_dotfiles, flow_calls, monkeypatch):
     machine(monkeypatch, apt=("htop",))
     _save_applied(("curl", "htop", "zsh"))
-    assert main(["install", "--preset", "homelab", "--prune"]) == 0
+    assert main(["apply", "--preset", "homelab", "--prune"]) == 0
     assert flow_calls[0].removals == ("htop",)
 
 
 def test_rule009_declined_removals_stay_in_applied_state(isolated_dotfiles, flow_calls, monkeypatch):
     machine(monkeypatch, apt=("htop",))
     _save_applied(("curl", "htop", "zsh"))
-    assert main(["install", "--preset", "homelab"]) == 0
+    assert main(["apply", "--preset", "homelab"]) == 0
     assert flow_calls[0].removals == ()
     assert state.load_state().applied_package_names == ("curl", "htop", "zsh")
 
@@ -185,7 +185,7 @@ def test_rule009_completed_removals_leave_applied_state(isolated_dotfiles, monke
         return InstallResult(True, 0, "")
 
     monkeypatch.setattr("dotfiles_setup.install_flow.run_install", run_install)
-    assert main(["install", "--preset", "homelab", "--prune"]) == 0
+    assert main(["apply", "--preset", "homelab", "--prune"]) == 0
     assert state.load_state().applied_package_names == ("curl", "zsh")
 
 
@@ -197,7 +197,7 @@ def test_interactive_yes_approves_removals(isolated_dotfiles, flow_calls, monkey
     machine(monkeypatch, apt=("htop",))
     _save_applied(("curl", "htop", "zsh"))
     monkeypatch.setattr("sys.stdin", Tty("y\n"))
-    assert main(["install", "--preset", "homelab"]) == 0
+    assert main(["apply", "--preset", "homelab"]) == 0
     assert flow_calls[0].removals == ("htop",)
 
 
@@ -206,14 +206,14 @@ def test_migration_offers_installed_fork_only_packages(isolated_dotfiles, flow_c
     machine(monkeypatch, apt=("curl", "slack-desktop", "zsh"))
     _write_optouts(tmp_path, "zsh\ncurl\nslack-desktop\nnever-installed\n")
     _save_applied(("curl", "zsh"))
-    assert main(["install", "--preset", "homelab", "--prune"]) == 0
+    assert main(["apply", "--preset", "homelab", "--prune"]) == 0
     assert flow_calls[0].removals == ("slack-desktop",)
 
 
 def test_prompt_lists_only_installed_removals(isolated_dotfiles, flow_calls, monkeypatch, capsys):
     machine(monkeypatch, apt=("htop",))
     _save_applied(("curl", "htop", "vim", "zsh"))
-    assert main(["install", "--preset", "homelab", "--prune"]) == 0
+    assert main(["apply", "--preset", "homelab", "--prune"]) == 0
     assert flow_calls[0].removals == ("htop",)
     assert "vim" not in capsys.readouterr().out
 
@@ -227,7 +227,7 @@ def test_no_prompt_when_no_removal_is_installed(isolated_dotfiles, flow_calls, m
     _save_applied(("curl", "sdkman", "vim", "zsh"))
     monkeypatch.setattr("sys.stdin", Tty("y\n"))
     monkeypatch.setattr("builtins.input", lambda prompt="": pytest.fail("no prompt expected"))
-    assert main(["install", "--preset", "homelab"]) == 0
+    assert main(["apply", "--preset", "homelab"]) == 0
     assert flow_calls[0].removals == ()
     out = capsys.readouterr().out
     assert "vim" not in out
@@ -238,6 +238,6 @@ def test_rule007_dry_run_lists_removals_and_does_not_prompt(isolated_dotfiles, f
     machine(monkeypatch, apt=("htop",))
     _save_applied(("curl", "htop", "zsh"))
     monkeypatch.setattr("builtins.input", lambda prompt="": pytest.fail("no prompt expected"))
-    assert main(["install", "--preset", "homelab", "--dry-run", "--prune"]) == 0
+    assert main(["apply", "--preset", "homelab", "--dry-run", "--prune"]) == 0
     assert flow_calls[0].removals == ()
     assert "htop" in capsys.readouterr().out
