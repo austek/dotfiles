@@ -222,7 +222,7 @@ def test_entry_without_revert_is_skipped_and_reported(tmp_path):
     ext = "restore_argv_norev=(claude mcp add norev)\n"
     result = _run(tmp_path, "_claude_with norev sonarqube", _setup(tmp_path, ext))
     assert "no revert entry for 'norev'" in result.stderr
-    assert "claude --mcps: running WITHOUT: norev" in result.stderr
+    assert "cl start --mcps: running WITHOUT: norev" in result.stderr
     assert not any(call[1:4] == ["mcp", "add", "norev"] for call in _calls(tmp_path))
     assert any(call[1:4] == ["mcp", "add", "sonarqube"] for call in _calls(tmp_path))
 
@@ -231,7 +231,7 @@ def test_partial_skip_warns_before_launching_claude(tmp_path):
     env = _setup(tmp_path, EXTENSION)
     result = _run(tmp_path, "_claude_with sonarqube tricky nope -- go", env)
     assert result.returncode == 0
-    assert "claude --mcps: running WITHOUT: tricky nope" in result.stderr
+    assert "cl start --mcps: running WITHOUT: tricky nope" in result.stderr
     assert _calls(tmp_path)[1] == ["claude", "go"]
 
 
@@ -258,7 +258,7 @@ def test_failed_revert_tells_the_user_how_to_clean_up(tmp_path):
     )
     result = _run(tmp_path, "_claude_with sonarqube", env)
     assert (
-        "claude --mcps: failed to revert sonarqube; run: claude mcp remove sonarqube -s local"
+        "cl start --mcps: failed to revert sonarqube; run: claude mcp remove sonarqube -s local"
         in result.stderr
     )
 

@@ -123,9 +123,11 @@ REGISTRY: dict[str, tuple[Action, ...]] = {
         CacheDir("antigravity-ide"),
     ),
     "deprecated-commands": tuple(StaleLink(HomePath(relative)) for relative in (
+        ".config/zsh/functions/claude",
         ".config/zsh/functions/claude-account",
         ".config/zsh/completions/_dotfiles-backup",
         ".local/share/bash-completion/completions/dotfiles-backup",
+        ".oh-my-zsh/custom/completions/_claude",
         ".oh-my-zsh/custom/completions/_claude-account",
     )),
 }

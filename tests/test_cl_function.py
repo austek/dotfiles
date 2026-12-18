@@ -34,7 +34,7 @@ def _run(tmp_path, script, path=None, **env):
     log = shlex.quote(str(tmp_path / "claude"))
     setup = (
         f"fpath=({FUNCTIONS} $fpath); autoload -Uz {FUNCTIONS}/*(:t)\n"
-        f'claude() {{ print -r -- "$PWD|${{DOTFILES_CLAUDE_TMUX_NEW-}}|$*" >>{log} }}\n'
+        f'_cl_launch() {{ print -r -- "$PWD|${{DOTFILES_CLAUDE_TMUX_NEW-}}|$*" >>{log} }}\n'
     )
     base = {k: v for k, v in os.environ.items() if not k.startswith("TMUX")}
     search = path or f"{tmp_path / 'stubs'}:{os.environ['PATH']}"
@@ -360,6 +360,26 @@ def test_a_warning_row_is_a_header_that_cannot_be_picked(tmp_path):
     assert "--header-lines=1" in _log(tmp_path, "fzf")[0]
 
 
+@pytest.mark.parametrize(("command", "passed"), [
+    ("cl start", ""),
+    ("cl start -H box --resume abc", "-H box --resume abc"),
+    ("cl start account -- --burst", "account -- --burst"),
+    ("cl --burst start hi", "--burst hi"),
+    ("cl start hi --account team", "hi --account team"),
+    ("cl --burst start a -- --burst b", "--burst a -- --burst b"),
+    ("cl --account team start -H x", "--account team -H x"),
+    ("cl --account=team --burst start", "--account=team --burst"),
+])
+def test_start_hands_its_arguments_to_the_launcher(tmp_path, command, passed):
+    result = _run(tmp_path, command)
+    assert result.returncode == 0, result.stderr
+    assert _log(tmp_path, "claude") == [f"{tmp_path}||{passed}"]
+
+
+def test_claude_is_not_shadowed_by_a_function(tmp_path):
+    assert _run(tmp_path, "print -r -- ${+functions[claude]}").stdout.strip() == "0"
+
+
 @pytest.mark.parametrize(("args", "new"), [
     ("--resume abc", "1"), ("-r abc", "1"), ("--resume=abc", "1"), ("--continue", "1"), ("-c", "1"),
     ("--session-id abc", "1"), ("--from-pr 7", "1"), ("", ""), ("--model x", ""), ("-- --resume", ""),
@@ -368,9 +388,9 @@ def test_asking_for_a_conversation_never_reattaches_another(tmp_path, args, new)
     _stub(tmp_path, "claude", "exit 0")
     _stub(tmp_path, "claude-otel-env", "exit 0")
     script = (
-        "unfunction claude; autoload -Uz claude\n"
+        "unfunction _cl_launch; autoload -Uz _cl_launch\n"
         '_claude_tmux() { print -r -- "new=${DOTFILES_CLAUDE_TMUX_NEW-}" }\n'
-        f"claude {args}"
+        f"cl start {args}"
     )
     result = _run(tmp_path, script, DOTFILES_CLAUDE_TMUX_NEW="", CLAUDE_CONFIG_DIR="")
     assert result.stdout.splitlines() == [f"new={new}"], result.stderr

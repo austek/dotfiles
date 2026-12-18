@@ -9,7 +9,7 @@ _claude_parse_args() {
       --account|--account=*)
         local name=${${1#--account}#=}
         if [[ -z $name ]] && (( $# > 1 )) && [[ $2 != -- ]]; then name=$2; shift; fi
-        [[ -n $name ]] || { print -ru2 -- "claude: --account needs a name"; return 2 }
+        [[ -n $name ]] || { print -ru2 -- "cl start: --account needs a name"; return 2 }
         accounts+=($name) ;;
       --mcps|--mcps=*)
         local val=${${1#--mcps}#=}
@@ -18,7 +18,7 @@ _claude_parse_args() {
       --plugins|--plugins=*)
         local list=${${1#--plugins}#=}
         if [[ -z $list ]] && (( $# > 1 )) && [[ $2 != -* ]]; then list=$2; shift; fi
-        [[ -n ${list//,/} ]] || { print -ru2 -- "claude: --plugins needs a name"; return 2 }
+        [[ -n ${list//,/} ]] || { print -ru2 -- "cl start: --plugins needs a name"; return 2 }
         plugin_names+=(${(s:,:)list}) ;;
       *) rest+=("$1") ;;
     esac

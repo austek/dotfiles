@@ -2,7 +2,7 @@
 _cl_local() {
   local -a flags=() words=()
   _cl_flags "$@" || return
-  local usage="usage: cl [-H <host>] [--account <name> | --burst] [ls | attach [<name>] | find [<word>...] | new [<project> [<name>]] | account ...]"
+  local usage="usage: cl [-H <host>] [--account <name> | --burst] [ls | attach [<name>] | find [<word>...] | new [<project> [<name>]] | start ... | account ...]"
   [[ ${words[1]-} == new ]] && (( ${words[(I)-*]} )) && { print -ru2 -- "$usage"; return 2 }
   case ${words[1]-} in
     '') _cl_pick "" ;;

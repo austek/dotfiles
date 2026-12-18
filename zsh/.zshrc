@@ -15,7 +15,7 @@ setopt HIST_SAVE_NO_DUPS
 setopt HIST_FIND_NO_DUPS
 
 # The trailing (| *) makes each entry match bare or with arguments, but not prefixes: ls is ignored, lsof is saved.
-HISTORY_IGNORE='(git reset*|git status|git log|git diff|git branch|reboot|shutdown|cat|cd|cp|echo|exit|export|history|less|ll|ln|ls|man|mkdir|mv|ps|pwd|rm|tail|head|multitail|tar|tree|touch|unzip|wc|wget|whence|where|which|zip|apt|apt-get|dpkg|pacman|clear|df|du|free|ping|dig|nslookup|ip|ifconfig|netstat|ss|nmap|lsusb|lsmod|lspci|dmidecode|glxinfo|kill|killall|source|deactivate|claude --resume*|claude-burst --resume*|chmod *|..|~)(| *)'
+HISTORY_IGNORE='(git reset*|git status|git log|git diff|git branch|reboot|shutdown|cat|cd|cp|echo|exit|export|history|less|ll|ln|ls|man|mkdir|mv|ps|pwd|rm|tail|head|multitail|tar|tree|touch|unzip|wc|wget|whence|where|which|zip|apt|apt-get|dpkg|pacman|clear|df|du|free|ping|dig|nslookup|ip|ifconfig|netstat|ss|nmap|lsusb|lsmod|lspci|dmidecode|glxinfo|kill|killall|source|deactivate|claude --resume*|cl start --resume*|claude-burst --resume*|chmod *|..|~)(| *)'
 
 plugins=(
   1password
