@@ -3,7 +3,7 @@
 # Runs it directly when already in tmux, without a TTY, for -p/--print, or without tmux.
 # Usage: _claude_tmux <label> <command> [args...]
 _claude_tmux() {
-  local label=$1 new=${DOTFILES_CLAUDE_TMUX_NEW-} session=
+  local label=$1 new=${DOTFILES_CLAUDE_TMUX_NEW-} found=
   unset DOTFILES_CLAUDE_TMUX_NEW
   shift
   if [[ -n $TMUX || ! -t 0 || ! -t 1 ]] || (( ! $+commands[tmux] )) || (( ${+argv[(r)(-p|--print)]} )); then
@@ -11,8 +11,10 @@ _claude_tmux() {
     return
   fi
   local account=${DOTFILES_CLAUDE_ACCOUNT:-${label%%-(with|plugins)-*}}
-  [[ -n $new ]] || session=$(_claude_tmux_detached "$label" "$account")
-  local attach=${session:+-A}
-  [[ -n $session ]] || session=$(_claude_tmux_free_name "$account")
-  _claude_tmux_open "$session" "$label" "$account" "$attach" "$@"
+  [[ -n $new ]] || found=$(_claude_tmux_detached "$label" "$account")
+  if [[ -n $found ]]; then
+    _claude_tmux_show "$(_claude_tmux_out "${found#*:}")" "${found%%:*}" attach-session -t "${found%%:*}"
+    return
+  fi
+  _claude_tmux_create "$(_claude_tmux_free_name "$account")" "$label" "$account" "$@"
 }

@@ -287,6 +287,36 @@ def test_a_name_taken_during_the_launch_is_not_attached(tmp_path):
     assert seen.read_text().split() == ["1", "/elsewhere"]
 
 
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_a_session_replaced_during_a_reattach_is_not_attached(tmp_path):
+    seen = tmp_path / "seen"
+    script = "tmux new-session -d -s keep sleep 30\n" + _start_and_detach("main", "work") + (
+        "tmux() {\n"
+        "  if (( ${+argv[(r)attach-session]} || ${+argv[(r)-A]} )); then\n"
+        "    command tmux kill-session -t '=work'\n"
+        "    command tmux new-session -d -s work sleep 30\n"
+        "    command tmux set-option -t '=work:' @claude_cwd /elsewhere\n"
+        "  fi\n"
+        '  command tmux "$@"\n'
+        "}\n"
+        "( repeat 50 { [[ $(command tmux list-clients -t '=work' 2>/dev/null) ]] && break; sleep 0.1 }\n"
+        "  command tmux detach-client -s '=work' 2>/dev/null ) &\n"
+        "_claude_tmux main sleep 30\n"
+        f"print -r -- $? $(command tmux show-options -qv -t '=work:' @claude_cwd) >{seen}\nwait\n"
+    )
+    _session_names(tmp_path, script)
+    assert seen.read_text().split() == ["1", "/elsewhere"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_the_exit_output_is_printed_after_a_reattach(tmp_path):
+    env = _tmux_env(tmp_path)
+    detach = _start_and_detach("main", tmp_path.name).replace("sleep 30", "sh -c 'sleep 3; echo EXIT-MARKER'")
+    returncode, output = _claude_tmux_on_pty(tmp_path, detach + "_claude_tmux main true\n", env)
+    assert returncode == 0
+    assert "EXIT-MARKER" in _after_restore(output)
+
+
 def _claude_home(tmp_path: Path) -> Path:
     claude = tmp_path / "home" / ".claude"
     (claude / "projects").mkdir(parents=True)
