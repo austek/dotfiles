@@ -313,6 +313,23 @@ def test_a_holding_place_swapped_for_a_symlink_is_never_entered(tmp_path, monkey
     assert (home / "raced").is_symlink()
 
 
+def test_a_holding_place_replaced_before_the_move_is_never_reported_as_a_removal(tmp_path, monkeypatch):
+    t = make(tmp_path)
+    (tmp_path / "raced").symlink_to(tmp_path / "gone")
+    real_rename = un.os.rename
+
+    def replace_hold_then_rename(src, dst, **fds):
+        if src == "raced":
+            hold = next(p for p in tmp_path.iterdir() if p.name.startswith(".raced.dfctl-stale-"))
+            hold.rmdir()
+            hold.mkdir()
+        real_rename(src, dst, **fds)
+
+    monkeypatch.setattr(un.os, "rename", replace_hold_then_rename)
+    assert un.remove_action(t, un.StaleLink(un.HomePath("raced"))) is False
+    assert (tmp_path / "raced").is_symlink()
+
+
 def test_a_parent_opened_while_swapped_outside_home_is_refused(tmp_path, monkeypatch):
     home, outside = tmp_path / "home", tmp_path / "outside"
     (home / "dir").mkdir(parents=True)

@@ -297,11 +297,12 @@ def _unlink_held(parent: int, name: str) -> tuple[bool, str | None]:
 
 
 def _unlink_through(parent: int, holder: int, name: str) -> bool:
-    """Moves `name` from `parent` into `holder`, then unlinks it if it still dangles or puts it back."""
+    """Moves `name` from `parent` into `holder`, then unlinks it if it still dangles or puts it back; True without
+    a move only when `name` is already gone, not when the holding directory was removed."""
     try:
         os.rename(name, name, src_dir_fd=parent, dst_dir_fd=holder)
     except FileNotFoundError:
-        return True
+        return _missing(lambda: os.stat(name, dir_fd=parent, follow_symlinks=False))
     except OSError:
         return False
     if _held_dangles(parent, holder, name):
