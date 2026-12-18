@@ -1,6 +1,7 @@
 """Removes the tools `packages/uninstall.txt` names, through a fixed registry of tested actions; the file never names a command or path."""
 from __future__ import annotations
 
+import errno
 import json
 import os
 import secrets
@@ -328,7 +329,7 @@ def _owned(descriptor: int) -> bool:
 
 def _held_dangles(parent: int, holder: int, name: str) -> bool:
     """True only for a symlink held as `name` whose target, resolved from `parent` (the link's original
-    directory), is gone; a target that cannot be checked counts as live."""
+    directory), is gone or loops, as `Path.exists` judges it; a target that cannot be checked counts as live."""
     try:
         target = os.readlink(name, dir_fd=holder)
     except OSError:
@@ -337,8 +338,8 @@ def _held_dangles(parent: int, holder: int, name: str) -> bool:
         os.stat(target, dir_fd=parent)
     except (FileNotFoundError, NotADirectoryError):
         return True
-    except OSError:
-        return False
+    except OSError as error:
+        return error.errno == errno.ELOOP
     return False
 
 

@@ -16,10 +16,9 @@ from dotfiles_setup import fsutil
 BASELINE_NAME = "settings.last-generated.json"
 BASELINE_MODE = 0o600
 SECRET_KEY = re.compile(r"token|secret|passw|api[_-]?key|_key$|^key$|auth|credential|cookie", re.IGNORECASE)
-_SECRET_WORD = re.compile(r"token|secret|passw|key|auth|credential|cookie", re.IGNORECASE)
 _AUTH_SCHEME = re.compile(r"\b(bearer|basic)\s+\S", re.IGNORECASE)
 _ASSIGNED_NAME = re.compile(r"(?<![\w-])-*([A-Za-z_][\w-]*)\s*[:=]")
-SECRETS_CHANGED = "secret values changed (redacted)\n"
+REDACTED_CHANGE = "secret values changed (redacted)\n"
 _RUN_KEY = os.urandom(32)
 
 
@@ -62,10 +61,8 @@ def _holds_credential(text: str) -> bool:
 
 
 def _redacted_text(text: str) -> str:
-    """Returns the text unchanged when `_SECRET_WORD` does not match it, else one line with a fingerprint of the
-    whole text, since a broken value cannot be isolated."""
-    if not _SECRET_WORD.search(text):
-        return text
+    """One line with a fingerprint of the whole text: a key in broken JSON can be escaped (`\\u0074oken`), so no
+    part of it is known to be free of secrets."""
     return f"<unparsable settings with secrets redacted, {_fingerprint(text)}>\n"
 
 
@@ -99,7 +96,7 @@ def drift_diff(target: Path, state_dir: Path) -> str:
     """Unified diff of the last generated settings against `target`, with secret values redacted.
 
     Returns an empty string when the real values match, or when there is nothing to compare (no baseline,
-    target missing, or target a symlink). Returns `SECRETS_CHANGED` when the values differ but the redacted
+    target missing, or target a symlink). Returns `REDACTED_CHANGE` when the values differ but the redacted
     diff is empty."""
     baseline = baseline_path(state_dir)
     if target.is_symlink() or not target.is_file() or not baseline.is_file():
@@ -114,4 +111,4 @@ def drift_diff(target: Path, state_dir: Path) -> str:
         fromfile="last generated",
         tofile=str(target),
     ))
-    return diff or SECRETS_CHANGED
+    return diff or REDACTED_CHANGE

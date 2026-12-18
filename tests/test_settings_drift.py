@@ -63,11 +63,13 @@ def test_non_utf8_target_is_reported_as_drift_instead_of_raising(tmp_path):
     assert settings_drift.drift_diff(target, tmp_path / "state") != ""
 
 
-def test_invalid_json_in_target_is_reported_as_drift(tmp_path):
+def test_invalid_json_in_target_is_reported_as_drift_without_its_text(tmp_path):
     _record(tmp_path / "state", {"a": 1})
     target = tmp_path / "settings.json"
     target.write_text("{not json")
-    assert "{not json" in settings_drift.drift_diff(target, tmp_path / "state")
+    diff = settings_drift.drift_diff(target, tmp_path / "state")
+    assert "<unparsable settings with secrets redacted, <redacted sha256:" in diff
+    assert "{not json" not in diff
 
 SECRET = "sk-live-0123456789abcdef"
 
@@ -117,6 +119,12 @@ def test_an_unterminated_secret_string_is_never_printed(tmp_path):
     assert SECRET not in diff
 
 
+def test_an_escaped_secret_key_in_invalid_json_is_never_printed(tmp_path):
+    diff = _drift(tmp_path, {"a": 1}, '{"\\u0074oken": "hunter2')
+    assert diff != ""
+    assert "hunter2" not in diff
+
+
 def test_a_non_string_secret_in_invalid_json_is_never_printed(tmp_path):
     diff = _drift(tmp_path, {"a": 1}, '{"api_key": 123456789, ')
     assert "123456789" not in diff
@@ -125,7 +133,7 @@ def test_a_non_string_secret_in_invalid_json_is_never_printed(tmp_path):
 def test_a_fingerprint_collision_still_reports_drift(tmp_path, monkeypatch):
     monkeypatch.setattr(settings_drift, "_fingerprint", lambda _value: "<redacted sha256:same>")
     diff = _drift(tmp_path, {"env": {"API_KEY": "old-value-1"}}, json.dumps({"env": {"API_KEY": SECRET}}))
-    assert diff == settings_drift.SECRETS_CHANGED
+    assert diff == settings_drift.REDACTED_CHANGE
 
 
 def test_a_boolean_replacing_an_equal_number_is_drift(tmp_path):

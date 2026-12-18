@@ -278,6 +278,16 @@ def test_a_link_through_a_regular_file_counts_as_dangling(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == ["blocker"]
 
 
+def test_a_link_in_a_loop_counts_as_dangling(tmp_path):
+    t = make(tmp_path)
+    (tmp_path / "ping").symlink_to("pong")
+    (tmp_path / "pong").symlink_to("ping")
+    (tmp_path / "into-loop").symlink_to("ping")
+    assert un.is_present(t, un.StaleLink(un.HomePath("into-loop")))
+    assert un.remove_action(t, un.StaleLink(un.HomePath("into-loop"))) is True
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["ping", "pong"]
+
+
 def test_a_holding_place_swapped_for_a_symlink_is_never_entered(tmp_path, monkeypatch):
     home, outside = tmp_path / "home", tmp_path / "outside"
     home.mkdir()
