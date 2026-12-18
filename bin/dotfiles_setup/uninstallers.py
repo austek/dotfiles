@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import shutil
 import stat
-import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -17,6 +17,7 @@ from dotfiles_setup.tooling import Tooling
 BASE_FILE = Path("packages") / "uninstall.txt"
 EXTRAS_FILE = Path("packages") / "uninstall_extra.txt"
 SYSTEM_ROOT = Path("/")
+HOLD_ATTEMPTS = 100
 APPLICATIONS_DIR = "usr/share/applications"
 ICON_THEME = "usr/share/icons/hicolor"
 ICON_DIR = f"{ICON_THEME}/512x512/apps"
@@ -230,57 +231,125 @@ def _unlink_stale(home: Path, path: Path) -> bool:
 
     Returns False when refused, when the removal fails, or when a live object moved aside cannot be restored (it
     then stays in a `.<name>.dfctl-stale-*` directory beside `path`); True otherwise, including when `path` is absent.
-    The path is first moved into a new private directory, so a file that replaces the link after the check is kept."""
-    if not path.parent.resolve().is_relative_to(home.resolve()):
-        return False
+    Once the parent is opened and checked, every step works through that one descriptor, so a parent swapped later
+    cannot redirect them; the path is first moved into a new private directory, so a file that replaces the link after the check is kept."""
     if not _dangles(path):
         return True
+    parent = _open_parent(home, path)
+    if parent is None:
+        return False
     try:
-        held_dir = Path(tempfile.mkdtemp(dir=path.parent, prefix=f".{path.name}.dfctl-stale-"))
+        return _unlink_held(parent, path.name)
+    finally:
+        os.close(parent)
+
+
+def _open_parent(home: Path, path: Path) -> int | None:
+    """A descriptor of `path.parent`, or None unless it is the directory that resolves under `home`."""
+    try:
+        parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return None
+    if _resolves_under(home, path.parent, parent):
+        return parent
+    os.close(parent)
+    return None
+
+
+def _resolves_under(home: Path, directory: Path, opened: int) -> bool:
+    try:
+        resolved = directory.resolve()
+        return resolved.is_relative_to(home.resolve()) and os.path.samestat(os.fstat(opened), os.stat(resolved))
     except OSError:
         return False
-    held = held_dir / path.name
+
+
+def _unlink_held(parent: int, name: str) -> bool:
+    hold = _new_hold(parent, name)
+    if hold is None:
+        return False
+    held = f"{hold}/{name}"
     try:
-        os.rename(path, held)
+        os.rename(name, held, src_dir_fd=parent, dst_dir_fd=parent)
     except FileNotFoundError:
-        return _cleared(held_dir)
+        return _cleared(parent, hold)
     except OSError:
-        _cleared(held_dir)
+        _cleared(parent, hold)
         return False
-    if _dangles(held):
-        return _unlinked(held) and _cleared(held_dir)
-    return _put_back(held, path) and _cleared(held_dir)
+    if _dangles_from(parent, held):
+        return _unlinked(parent, held) and _cleared(parent, hold)
+    return _put_back(parent, held, name) and _cleared(parent, hold)
 
 
-def _unlinked(path: Path) -> bool:
+def _new_hold(parent: int, name: str) -> str | None:
+    """Creates a new private directory in `parent` and returns its name, or None when none can be created; never
+    reuses one left by an earlier run."""
+    for _ in range(HOLD_ATTEMPTS):
+        hold = f".{name}.dfctl-stale-{secrets.token_hex(4)}"
+        try:
+            os.mkdir(hold, 0o700, dir_fd=parent)
+        except FileExistsError:
+            continue
+        except OSError:
+            return None
+        return hold
+    return None
+
+
+def _dangles_from(parent: int, link: str) -> bool:
+    """True only for a symlink at `link` whose target, resolved from `parent` (the link's original directory), is
+    gone; a target that cannot be checked counts as live."""
     try:
-        path.unlink()
+        target = os.readlink(link, dir_fd=parent)
+    except OSError:
+        return False
+    try:
+        os.stat(target, dir_fd=parent)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def _unlinked(parent: int, entry: str) -> bool:
+    try:
+        os.unlink(entry, dir_fd=parent)
     except OSError:
         return False
     return True
 
 
-def _cleared(held_dir: Path) -> bool:
+def _cleared(parent: int, hold: str) -> bool:
     try:
-        held_dir.rmdir()
+        os.rmdir(hold, dir_fd=parent)
     except OSError:
         return False
     return True
 
 
-def _put_back(held: Path, path: Path) -> bool:
-    """Restores `held` to `path` without replacing anything that now holds `path`; False leaves it at `held`."""
+def _put_back(parent: int, held: str, name: str) -> bool:
+    """Restores `held` to `name` without replacing anything that now holds `name`; False leaves `held` in place, and
+    a file may then also be linked at `name`."""
     try:
-        if stat.S_ISDIR(held.lstat().st_mode):
-            if path.exists() or path.is_symlink():
-                return False
-            os.rename(held, path)
-        else:
-            os.link(held, path, follow_symlinks=False)
-            held.unlink()
+        if stat.S_ISDIR(os.stat(held, dir_fd=parent, follow_symlinks=False).st_mode):
+            return _renamed_if_free(parent, held, name)
+        os.link(held, name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
+        os.unlink(held, dir_fd=parent)
     except OSError:
         return False
     return True
+
+
+def _renamed_if_free(parent: int, held: str, name: str) -> bool:
+    """Renames a held directory back to `name` when nothing is there; a directory cannot be hard-linked, and a
+    rename can only replace an empty directory created after the check, so no content is lost."""
+    try:
+        os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        os.rename(held, name, src_dir_fd=parent, dst_dir_fd=parent)
+        return True
+    return False
 
 
 def _cache_refresh(parent: str) -> list[str] | None:

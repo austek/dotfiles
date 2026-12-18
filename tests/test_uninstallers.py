@@ -167,15 +167,13 @@ def test_a_file_that_replaces_the_link_after_the_check_is_kept(tmp_path, monkeyp
     t = make(tmp_path)
     path = tmp_path / "raced"
     path.symlink_to(tmp_path / "gone")
-    checks = iter([True, False])
-    monkeypatch.setattr(un, "_dangles", lambda _p: next(checks))
     real_rename = un.os.rename
 
-    def swap_then_rename(src, dst):
-        if src == path:
+    def swap_then_rename(src, dst, **fds):
+        if src == "raced":
             path.unlink()
             path.write_text("mine")
-        real_rename(src, dst)
+        real_rename(src, dst, **fds)
 
     monkeypatch.setattr(un.os, "rename", swap_then_rename)
     assert un.remove_action(t, un.StaleLink(un.HomePath("raced"))) is True
@@ -187,18 +185,16 @@ def test_a_held_file_never_replaces_a_newer_file_at_the_path(tmp_path, monkeypat
     t = make(tmp_path)
     path = tmp_path / "raced"
     path.symlink_to(tmp_path / "gone")
-    checks = iter([True, False])
-    monkeypatch.setattr(un, "_dangles", lambda _p: next(checks))
     real_rename = un.os.rename
 
-    def swap_twice(src, dst):
-        if src == path:
-            path.unlink()
-            path.write_text("first")
-            real_rename(src, dst)
-            path.write_text("second")
+    def swap_twice(src, dst, **fds):
+        if src != "raced":
+            real_rename(src, dst, **fds)
             return
-        real_rename(src, dst)
+        path.unlink()
+        path.write_text("first")
+        real_rename(src, dst, **fds)
+        path.write_text("second")
 
     monkeypatch.setattr(un.os, "rename", swap_twice)
     assert un.remove_action(t, un.StaleLink(un.HomePath("raced"))) is False
@@ -229,6 +225,72 @@ def test_a_link_whose_target_cannot_be_checked_counts_as_live(tmp_path, monkeypa
     assert not un.is_present(t, un.StaleLink(un.HomePath("locked")))
     assert un.remove_action(t, un.StaleLink(un.HomePath("locked"))) is True
     assert (tmp_path / "locked").is_symlink()
+
+
+def test_a_held_link_whose_target_cannot_be_checked_is_put_back(tmp_path, monkeypatch):
+    t = make(tmp_path)
+    (tmp_path / "locked").symlink_to(tmp_path / "gone")
+    real_stat = un.os.stat
+
+    def denied_from_parent(target, **kwargs):
+        if target == str(tmp_path / "gone") and "dir_fd" in kwargs:
+            raise PermissionError("denied")
+        return real_stat(target, **kwargs)
+
+    monkeypatch.setattr(un.os, "stat", denied_from_parent)
+    assert un.remove_action(t, un.StaleLink(un.HomePath("locked"))) is True
+    assert (tmp_path / "locked").is_symlink()
+    assert [p.name for p in tmp_path.iterdir()] == ["locked"]
+
+
+def test_a_relative_link_that_dangles_only_from_its_own_directory_is_removed(tmp_path):
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "dangling").symlink_to("../dangling.target")
+    (home / "dangling.target").write_text("reachable only from the holding place")
+    assert un.remove_action(make(home), un.StaleLink(un.HomePath("dangling"))) is True
+    assert not (home / "dangling").is_symlink()
+
+
+def test_a_relative_link_that_replaces_the_stale_link_and_is_live_is_kept(tmp_path, monkeypatch):
+    t = make(tmp_path)
+    (tmp_path / "sibling").write_text("x")
+    (tmp_path / "raced").symlink_to(tmp_path / "gone")
+    real_rename = un.os.rename
+
+    def swap_then_rename(src, dst, **fds):
+        if src == "raced":
+            (tmp_path / "raced").unlink()
+            (tmp_path / "raced").symlink_to("sibling")
+        real_rename(src, dst, **fds)
+
+    monkeypatch.setattr(un.os, "rename", swap_then_rename)
+    assert un.remove_action(t, un.StaleLink(un.HomePath("raced"))) is True
+    assert (tmp_path / "raced").read_text() == "x"
+
+
+def test_a_parent_opened_while_swapped_outside_home_is_refused(tmp_path, monkeypatch):
+    home, outside = tmp_path / "home", tmp_path / "outside"
+    (home / "dir").mkdir(parents=True)
+    outside.mkdir()
+    (home / "dir" / "dangling").symlink_to(home / "gone")
+    (outside / "dangling").symlink_to(outside / "gone")
+    real_open = un.os.open
+
+    def open_while_swapped(target, flags, *args, **kwargs):
+        if Path(target) != home / "dir":
+            return real_open(target, flags, *args, **kwargs)
+        (home / "dir").rename(home / "moved")
+        (home / "dir").symlink_to(outside)
+        opened = real_open(target, flags, *args, **kwargs)
+        (home / "dir").unlink()
+        (home / "moved").rename(home / "dir")
+        return opened
+
+    monkeypatch.setattr(un.os, "open", open_while_swapped)
+    assert un.remove_action(make(home), un.StaleLink(un.HomePath("dir/dangling"))) is False
+    assert (outside / "dangling").is_symlink()
+    assert sorted(p.name for p in outside.iterdir()) == ["dangling"]
 
 
 def test_the_deprecated_commands_entry_unlinks_the_links_of_the_removed_files(tmp_path):

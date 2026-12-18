@@ -6,8 +6,8 @@ import difflib
 import hashlib
 import hmac
 import json
+import os
 import re
-import secrets
 from pathlib import Path
 from typing import Any
 
@@ -17,11 +17,10 @@ BASELINE_NAME = "settings.last-generated.json"
 BASELINE_MODE = 0o600
 SECRET_KEY = re.compile(r"token|secret|passw|api[_-]?key|_key$|^key$|auth|credential|cookie", re.IGNORECASE)
 _SECRET_WORD = re.compile(r"token|secret|passw|key|auth|credential|cookie", re.IGNORECASE)
-_INLINE_SECRET = re.compile(
-    r"\b(bearer|basic)\s+\S|\b(authorization|token|secret|passw\w*|api[_-]?key|cookie)\s*[:=]", re.IGNORECASE,
-)
+_AUTH_SCHEME = re.compile(r"\b(bearer|basic)\s+\S", re.IGNORECASE)
+_ASSIGNED_NAME = re.compile(r"(?<![\w-])-*([A-Za-z_][\w-]*)\s*[:=]")
 SECRETS_CHANGED = "secret values changed (redacted)\n"
-_RUN_KEY = secrets.token_bytes(32)
+_RUN_KEY = os.urandom(32)
 
 
 def render(settings: dict[str, Any]) -> str:
@@ -50,9 +49,16 @@ def _redacted(value: Any) -> Any:
         return {k: _fingerprint(v) if SECRET_KEY.search(k) else _redacted(v) for k, v in value.items()}
     if isinstance(value, list):
         return [_redacted(item) for item in value]
-    if isinstance(value, str) and _INLINE_SECRET.search(value):
+    if isinstance(value, str) and _holds_credential(value):
         return _fingerprint(value)
     return value
+
+
+def _holds_credential(text: str) -> bool:
+    """True for a `Bearer` or `Basic` scheme, or a `NAME=value` / `name: value` pair whose name `SECRET_KEY` matches."""
+    if _AUTH_SCHEME.search(text):
+        return True
+    return any(SECRET_KEY.search(match.group(1)) for match in _ASSIGNED_NAME.finditer(text))
 
 
 def _redacted_text(text: str) -> str:

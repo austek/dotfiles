@@ -1,6 +1,7 @@
 import json
 import re
 
+import pytest
 from dotfiles_setup import settings_drift
 
 
@@ -147,6 +148,23 @@ def test_a_hyphenated_api_key_is_redacted(tmp_path):
     diff = _drift(tmp_path, {"env": {"api-key": "old-value-1"}}, json.dumps({"env": {"api-key": SECRET}}))
     assert SECRET not in diff
     assert "old-value-1" not in diff
+
+
+@pytest.mark.parametrize("command", [
+    f"ANTHROPIC_AUTH_TOKEN={SECRET} claude",
+    f"OPENAI_API_KEY={SECRET} run",
+    f"tool --api-key={SECRET}",
+    f"password: {SECRET}",
+])
+def test_a_credential_assigned_to_a_secret_name_inside_a_command_is_redacted(tmp_path, command):
+    diff = _drift(tmp_path, {"hooks": []}, json.dumps({"hooks": [{"command": command}]}))
+    assert SECRET not in diff
+
+
+def test_a_url_or_a_plain_assignment_inside_a_command_still_prints(tmp_path):
+    command = "LANG=C curl https://example.test"
+    diff = _drift(tmp_path, {"hooks": []}, json.dumps({"hooks": [{"command": command}]}))
+    assert f'"command": "{command}"' in diff
 
 
 def test_a_plain_value_of_another_key_still_prints(tmp_path):
