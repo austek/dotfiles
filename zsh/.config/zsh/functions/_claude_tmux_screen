@@ -1,0 +1,14 @@
+# Runs a command that attaches to a tmux session, then prints the last screen of a session that ended.
+# Usage: _claude_tmux_screen <screen file|""> <socket|""> <session target> <command> [args...]
+_claude_tmux_screen() {
+  local out=$1 socket=$2 target=$3
+  shift 3
+  [[ -n $out ]] && rm -f -- "$out"
+  "$@"
+  local rc=$?
+  if [[ -s $out ]] && ! tmux ${socket:+-S} $socket has-session -t "$target" 2>/dev/null; then
+    print -r -- "$(<$out)"
+  fi
+  [[ -n $out ]] && rm -f -- "$out"
+  return $rc
+}

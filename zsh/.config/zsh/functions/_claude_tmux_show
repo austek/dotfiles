@@ -5,12 +5,5 @@ _claude_tmux_show() {
   shift 2
   local -a reply
   _claude_tmux_env
-  [[ -n $out ]] && rm -f -- "$out"
-  tmux $reply \; "$@"
-  local rc=$?
-  if [[ -s $out ]] && ! tmux has-session -t "$target" 2>/dev/null; then
-    print -r -- "$(<$out)"
-  fi
-  [[ -n $out ]] && rm -f -- "$out"
-  return $rc
+  _claude_tmux_screen "$out" "" "$target" tmux $reply \; "$@"
 }

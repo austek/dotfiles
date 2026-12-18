@@ -317,6 +317,43 @@ def test_the_exit_output_is_printed_after_a_reattach(tmp_path):
     assert "EXIT-MARKER" in _after_restore(output)
 
 
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_a_launch_that_loses_its_name_takes_the_next_one(tmp_path):
+    script = (
+        "tmux new-session -d -s work sleep 30\n"
+        "tmux() {\n"
+        "  if [[ $1 == has-session && ! -e lied ]]; then : >lied; return 1; fi\n"
+        '  command tmux "$@"\n'
+        "}\n"
+    ) + _start_and_detach("main", "work-2")
+    assert _session_names(tmp_path, script) == ["work", "work-2"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_a_lost_client_does_not_start_the_command_twice(tmp_path):
+    script = (
+        "tmux() {\n"
+        '  command tmux "$@"\n'
+        "  local rc=$?\n"
+        "  (( ${+argv[(r)new-session]} )) && return 1\n"
+        "  return $rc\n"
+        "}\n"
+    ) + _start_and_detach("main", "work")
+    assert _session_names(tmp_path, script) == ["work"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_the_exit_output_is_printed_after_cl_attaches(tmp_path):
+    env = _tmux_env(tmp_path)
+    name = tmp_path.name
+    detach = _start_and_detach("main", name).replace("sleep 30", "sh -c 'sleep 3; echo EXIT-MARKER'")
+    pane = f"$(tmux list-panes -t '={name}:' -F '#S:#{{window_id}}.#{{pane_id}}')"
+    returncode, output = _claude_tmux_on_pty(tmp_path, detach + f'_cl_attach "|{pane}"\n', env)
+    assert returncode == 0
+    assert "EXIT-MARKER" in _after_restore(output)
+    assert list((tmp_path / "run").iterdir()) == []
+
+
 def _claude_home(tmp_path: Path) -> Path:
     claude = tmp_path / "home" / ".claude"
     (claude / "projects").mkdir(parents=True)

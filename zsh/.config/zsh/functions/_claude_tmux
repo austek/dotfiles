@@ -16,5 +16,5 @@ _claude_tmux() {
     _claude_tmux_show "$(_claude_tmux_out "${found#*:}")" "${found%%:*}" attach-session -t "${found%%:*}"
     return
   fi
-  _claude_tmux_create "$(_claude_tmux_free_name "$account")" "$label" "$account" "$@"
+  _claude_tmux_create "$label" "$account" "$@"
 }

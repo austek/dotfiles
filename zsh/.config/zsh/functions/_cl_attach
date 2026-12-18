@@ -8,6 +8,8 @@ _cl_attach() {
   if [[ ${TMUX%%,*} == $socket ]]; then
     tmux -S $socket switch-client -t $pane
   else
-    ( unset TMUX; tmux -S $socket attach-session -t $pane )
+    local session=${pane%%:*}
+    ( unset TMUX
+      _claude_tmux_screen "$(_claude_tmux_out "$session")" $socket "=$session" tmux -S $socket attach-session -t $pane )
   fi
 }
