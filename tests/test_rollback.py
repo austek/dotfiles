@@ -599,6 +599,17 @@ def test_an_unknown_action_is_reported_and_skipped(tmp_path):
     assert machine.commands == []
 
 
+def test_an_overlay_move_from_the_retired_migration_is_named_but_not_undone(tmp_path, capsys):
+    machine = Machine()
+    ctx = context(tmp_path, machine)
+    ctx.log.track("OVERLAY_MOVED:/old/overlay|/new/overlay", dry_run=False)
+    rollback.perform_rollback(ctx)
+    assert machine.commands == []
+    output = "".join(capsys.readouterr())
+    assert "moved from /old/overlay to /new/overlay" in output
+    assert "Unknown rollback action" not in output
+
+
 def test_rolling_back_an_empty_log_does_nothing(tmp_path):
     machine = Machine()
     rollback.perform_rollback(context(tmp_path, machine))

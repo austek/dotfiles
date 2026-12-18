@@ -180,8 +180,7 @@ def is_present(t: Tooling, action: Action) -> bool:
             path = t.home / relative
             return path.exists() or path.is_symlink()
         case StaleLink(link=link):
-            path = t.home / link.relative
-            return path.is_symlink() and not path.exists()
+            return _dangles(t.home / link.relative)
         case UserBinary(name=name):
             path = user_bin_dir(t) / name
             return path.exists() or path.is_symlink()
@@ -211,6 +210,55 @@ def _remove_path(home: Path, path: Path) -> bool:
         return False
     try:
         path.unlink() if path.is_symlink() or path.is_file() else shutil.rmtree(path)
+    except OSError:
+        return False
+    return True
+
+
+def _dangles(path: Path) -> bool:
+    """True only for a symlink whose target is gone; a target that cannot be checked counts as live."""
+    try:
+        return path.is_symlink() and not path.exists()
+    except OSError:
+        return False
+
+
+def _unlink_stale(home: Path, path: Path) -> bool:
+    """Removes `path` only when it is a dangling symlink and its parent resolves under `home`.
+
+    Returns False when refused, when the removal fails, or when a live file renamed aside cannot be restored (it
+    then stays at `.<name>.dfctl-stale-<pid>`); True otherwise, including when `path` is absent.
+    The path is first renamed aside, so a file that replaces the link after the check is never deleted."""
+    if not path.parent.resolve().is_relative_to(home.resolve()):
+        return False
+    if not _dangles(path):
+        return True
+    aside = path.with_name(f".{path.name}.dfctl-stale-{os.getpid()}")
+    try:
+        os.rename(path, aside)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    if _dangles(aside):
+        return _unlinked(aside)
+    return _put_back(aside, path)
+
+
+def _unlinked(path: Path) -> bool:
+    try:
+        path.unlink()
+    except OSError:
+        return False
+    return True
+
+
+def _put_back(aside: Path, path: Path) -> bool:
+    """Restores what was renamed aside; it stays at `aside` when something new now holds `path`."""
+    try:
+        if path.exists() or path.is_symlink():
+            return False
+        os.rename(aside, path)
     except OSError:
         return False
     return True
@@ -261,7 +309,7 @@ def remove_action(t: Tooling, action: Action) -> bool:
         case HomePath(relative=relative):
             return _remove_path(t.home, t.home / relative)
         case StaleLink(link=link):
-            return not is_present(t, action) or _remove_path(t.home, t.home / link.relative)
+            return _unlink_stale(t.home, t.home / link.relative)
         case UserBinary(name=name):
             return _remove_path(t.home, user_bin_dir(t) / name)
         case CacheDir(tool=tool):

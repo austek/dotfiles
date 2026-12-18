@@ -69,8 +69,9 @@ def test_apply_parses_install_flags():
 
 @pytest.mark.parametrize("command", ["install", "private"])
 def test_the_removed_aliases_do_not_parse(command):
+    parser = build_arg_parser()
     with pytest.raises(SystemExit):
-        build_arg_parser().parse_args([command])
+        parser.parse_args([command])
 
 
 def test_overlay_clone_requires_subcommand():

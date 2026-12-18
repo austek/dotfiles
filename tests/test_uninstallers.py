@@ -141,6 +141,61 @@ def test_removing_a_stale_link_unlinks_a_dangling_link_and_keeps_anything_live(t
     assert (tmp_path / "live").read_text() == "mine"
 
 
+def test_removing_a_stale_link_keeps_a_directory_and_a_link_to_a_live_directory(tmp_path):
+    t = make(tmp_path)
+    (tmp_path / "tree").mkdir()
+    (tmp_path / "tree" / "keep").write_text("mine")
+    (tmp_path / "target").mkdir()
+    (tmp_path / "live-link").symlink_to(tmp_path / "target")
+    assert un.remove_action(t, un.StaleLink(un.HomePath("tree"))) is True
+    assert un.remove_action(t, un.StaleLink(un.HomePath("live-link"))) is True
+    assert (tmp_path / "tree" / "keep").read_text() == "mine"
+    assert (tmp_path / "live-link").is_symlink()
+
+
+def test_removing_a_stale_link_refuses_a_parent_outside_home(tmp_path):
+    home, outside = tmp_path / "home", tmp_path / "outside"
+    home.mkdir()
+    outside.mkdir()
+    (outside / "dangling").symlink_to(outside / "gone")
+    (home / "escape").symlink_to(outside)
+    assert un.remove_action(make(home), un.StaleLink(un.HomePath("escape/dangling"))) is False
+    assert (outside / "dangling").is_symlink()
+
+
+def test_a_file_that_replaces_the_link_after_the_check_is_kept(tmp_path, monkeypatch):
+    t = make(tmp_path)
+    path = tmp_path / "raced"
+    path.symlink_to(tmp_path / "gone")
+    checks = iter([True, False])
+    monkeypatch.setattr(un, "_dangles", lambda _p: next(checks))
+    real_rename = un.os.rename
+
+    def swap_then_rename(src, dst):
+        if src == path:
+            path.unlink()
+            path.write_text("mine")
+        real_rename(src, dst)
+
+    monkeypatch.setattr(un.os, "rename", swap_then_rename)
+    assert un.remove_action(t, un.StaleLink(un.HomePath("raced"))) is True
+    assert path.read_text() == "mine"
+    assert [p.name for p in tmp_path.iterdir()] == ["raced"]
+
+
+def test_a_link_whose_target_cannot_be_checked_counts_as_live(tmp_path, monkeypatch):
+    t = make(tmp_path)
+    (tmp_path / "locked").symlink_to(tmp_path / "gone")
+
+    def denied(_self, **_kwargs):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(un.Path, "exists", denied)
+    assert not un.is_present(t, un.StaleLink(un.HomePath("locked")))
+    assert un.remove_action(t, un.StaleLink(un.HomePath("locked"))) is True
+    assert (tmp_path / "locked").is_symlink()
+
+
 def test_the_deprecated_commands_entry_unlinks_the_links_of_the_removed_files(tmp_path):
     t = make(tmp_path)
     links = [action.link.relative for action in un.REGISTRY["deprecated-commands"]]

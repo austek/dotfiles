@@ -8,6 +8,7 @@ from dotfiles_setup.overlay import (
     load_preset_settings,
     merge_settings,
     overlay_package_names,
+    retired_overlay_left,
 )
 
 
@@ -54,6 +55,21 @@ def test_find_overlay_root_falls_back_to_default_sibling(roots):
 def test_a_legacy_private_checkout_is_not_an_overlay(roots):
     (Path.home() / ".dotfiles-private").mkdir()
     assert find_overlay_root() is None
+
+
+def test_a_left_over_retired_checkout_is_reported(roots):
+    retired = Path.home() / ".dotfiles-private"
+    assert retired_overlay_left(None) is None
+    retired.mkdir()
+    assert retired_overlay_left(None) == retired
+    roots["overlay"].mkdir()
+    assert retired_overlay_left(roots["overlay"]) == retired
+
+
+def test_a_retired_checkout_in_use_through_the_override_is_not_reported(roots):
+    retired = Path.home() / ".dotfiles-private"
+    retired.mkdir()
+    assert retired_overlay_left(retired) is None
 
 
 def test_the_local_overlay_is_the_last_resort(roots):

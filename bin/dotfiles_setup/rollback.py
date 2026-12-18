@@ -285,6 +285,12 @@ def _deb_removed(ctx: RollbackContext, data: str) -> None:
     ctx.t.logger.warn(f"Removed {data} is not in apt; reinstall {data} manually.")
 
 
+def _overlay_moved(ctx: RollbackContext, data: str) -> None:
+    """Undo entry `OVERLAY_MOVED`, written as `old|new`. Warns the user and does not move the directory back."""
+    old, _, new = data.partition("|")
+    ctx.t.logger.warn(f"The overlay was moved from {old} to {new}; move it back by hand if you need the old path.")
+
+
 def _flatpak_removed(ctx: RollbackContext, data: str) -> None:
     ctx.t.logger.info(f"Reinstalling removed Flatpak app: {data}")
     argv = ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", data]
@@ -325,6 +331,7 @@ _UNDO_HANDLERS: dict[str, Callable[[RollbackContext, str], None]] = {
     "STOW_HOME": _stow_home,
     "STOW_PRIVATE": _stow_overlay,
     "UNSTOW_PRIVATE": _restow_overlay,
+    "OVERLAY_MOVED": _overlay_moved,
     "STOW_ROOT": _stow_root,
     "DOCKER_GROUP": _docker_group,
     "FILE_BACKUP": _restore_backup,

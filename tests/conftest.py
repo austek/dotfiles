@@ -21,6 +21,7 @@ def isolated_home(tmp_path_factory, monkeypatch):
     monkeypatch.delenv(overlay.OVERLAY_ROOT_VARIABLE, raising=False)
     monkeypatch.setattr(overlay, "DEFAULT_OVERLAY_ROOT", home / ".dotfiles-overlay")
     monkeypatch.setattr(overlay, "LOCAL_OVERLAY_ROOT", home / ".config" / "dotfiles" / "local-overlay")
+    monkeypatch.setattr(overlay, "RETIRED_OVERLAY_ROOT", home / ".dotfiles-private")
 
 
 @pytest.fixture(autouse=True)

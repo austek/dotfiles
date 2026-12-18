@@ -16,6 +16,7 @@ from dotfiles_setup.presets import package_names
 DEFAULT_OVERLAY_ROOT = Path.home() / ".dotfiles-overlay"
 LOCAL_OVERLAY_ROOT = Path.home() / ".config" / "dotfiles" / "local-overlay"
 OVERLAY_ROOT_VARIABLE = "DOTFILES_OVERLAY_ROOT"
+RETIRED_OVERLAY_ROOT = Path.home() / ".dotfiles-private"
 
 
 def find_overlay_root() -> Path | None:
@@ -25,6 +26,13 @@ def find_overlay_root() -> Path | None:
         candidate = Path(override)
         return candidate if candidate.is_dir() else None
     return next((root for root in (DEFAULT_OVERLAY_ROOT, LOCAL_OVERLAY_ROOT) if root.is_dir()), None)
+
+
+def retired_overlay_left(overlay_root: Path | None) -> Path | None:
+    """Returns `RETIRED_OVERLAY_ROOT` when it is a directory and differs from `overlay_root`, else `None`."""
+    retired = RETIRED_OVERLAY_ROOT
+    in_use = overlay_root is not None and overlay_root.resolve() == retired.resolve()
+    return retired if retired.is_dir() and not in_use else None
 
 
 def overlay_package_names(overlay_root: Path | None, preset_name: str) -> tuple[str, ...]:

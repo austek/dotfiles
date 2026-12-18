@@ -74,11 +74,12 @@ def test_install_passes_no_overlay_root_when_there_is_none(isolated_dotfiles, fl
     assert flow_calls[0].overlay_root is None
 
 
-def test_apply_leaves_a_legacy_private_checkout_alone_and_runs_without_an_overlay(isolated_dotfiles, flow_calls):
+def test_apply_leaves_a_legacy_private_checkout_alone_and_runs_without_an_overlay(isolated_dotfiles, flow_calls, capsys):
     legacy = Path.home() / ".dotfiles-private"
     legacy.mkdir()
     (legacy / "marker").write_text("kept")
     assert main(["apply", "--preset", "homelab"]) == 0
+    assert f"{legacy} is no longer read as the overlay" in capsys.readouterr().out
     assert (legacy / "marker").read_text() == "kept"
     assert not overlay.DEFAULT_OVERLAY_ROOT.exists()
     assert flow_calls[0].overlay_root is None

@@ -1,4 +1,5 @@
 import json
+import re
 
 from dotfiles_setup import settings_drift
 
@@ -105,5 +106,63 @@ def test_values_of_other_keys_are_still_shown(tmp_path):
 
 def test_a_secret_in_invalid_json_is_redacted_too(tmp_path):
     diff = _drift(tmp_path, {"a": 1}, '{"ANTHROPIC_AUTH_TOKEN": "' + SECRET + '",')
-    assert '"ANTHROPIC_AUTH_TOKEN"' in diff
+    assert "<unparsable settings with secrets redacted, <redacted sha256:" in diff
     assert SECRET not in diff
+
+
+def test_an_unterminated_secret_string_is_never_printed(tmp_path):
+    diff = _drift(tmp_path, {"a": 1}, '{"ANTHROPIC_AUTH_TOKEN": "' + SECRET + '\n}')
+    assert diff != ""
+    assert SECRET not in diff
+
+
+def test_a_non_string_secret_in_invalid_json_is_never_printed(tmp_path):
+    diff = _drift(tmp_path, {"a": 1}, '{"api_key": 123456789, ')
+    assert "123456789" not in diff
+
+
+def test_a_fingerprint_collision_still_reports_drift(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings_drift, "_fingerprint", lambda _value: "<redacted sha256:same>")
+    diff = _drift(tmp_path, {"env": {"API_KEY": "old-value-1"}}, json.dumps({"env": {"API_KEY": SECRET}}))
+    assert diff == settings_drift.SECRETS_CHANGED
+
+
+def test_a_boolean_replacing_an_equal_number_is_drift(tmp_path):
+    assert _drift(tmp_path, {"a": 1}, json.dumps({"a": True})) != ""
+
+
+def test_a_matching_target_with_a_secret_is_not_drift(tmp_path):
+    settings = {"env": {"ANTHROPIC_AUTH_TOKEN": SECRET}}
+    assert _drift(tmp_path, settings, json.dumps(settings, indent=4)) == ""
+
+
+def test_a_credential_inside_a_value_of_another_key_is_redacted(tmp_path):
+    command = f"curl -H 'Authorization: Bearer {SECRET}' https://example.test"
+    diff = _drift(tmp_path, {"hooks": []}, json.dumps({"hooks": [{"command": command}]}))
+    assert '"command": "<redacted ' in diff
+    assert SECRET not in diff
+
+
+def test_a_plain_value_of_another_key_still_prints(tmp_path):
+    diff = _drift(tmp_path, {"hooks": []}, json.dumps({"hooks": [{"command": "echo hello"}]}))
+    assert '"command": "echo hello"' in diff
+
+
+def test_a_repeated_key_is_drift_and_hides_both_values(tmp_path):
+    settings = {"env": {"API_KEY": SECRET}}
+    diff = _drift(tmp_path, settings, '{"env": {"API_KEY": "' + SECRET + '", "API_KEY": "other-value-2"}}')
+    assert diff != ""
+    assert SECRET not in diff
+    assert "other-value-2" not in diff
+
+
+def test_the_fingerprint_is_keyed_so_a_guessed_secret_cannot_be_checked(tmp_path):
+    import hashlib
+    diff = _drift(tmp_path, {"env": {}}, json.dumps({"env": {"API_KEY": SECRET}}))
+    plain = hashlib.sha256(json.dumps(SECRET).encode()).hexdigest()[:16]
+    assert plain not in diff
+
+
+def test_the_fingerprint_keeps_sixteen_hex_digits(tmp_path):
+    diff = _drift(tmp_path, {"env": {}}, json.dumps({"env": {"API_KEY": SECRET}}))
+    assert re.search(r"<redacted sha256:[0-9a-f]{16}>", diff)
