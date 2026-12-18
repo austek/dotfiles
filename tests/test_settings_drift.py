@@ -66,3 +66,44 @@ def test_invalid_json_in_target_is_reported_as_drift(tmp_path):
     target = tmp_path / "settings.json"
     target.write_text("{not json")
     assert "{not json" in settings_drift.drift_diff(target, tmp_path / "state")
+
+SECRET = "sk-live-0123456789abcdef"
+
+
+def _drift(tmp_path, before, after_text):
+    _record(tmp_path / "state", before)
+    target = tmp_path / "settings.json"
+    target.write_text(after_text)
+    return settings_drift.drift_diff(target, tmp_path / "state")
+
+
+def test_a_changed_secret_is_drift_but_its_value_is_never_printed(tmp_path):
+    diff = _drift(tmp_path, {"env": {"ANTHROPIC_AUTH_TOKEN": "old-value-1"}},
+                  json.dumps({"env": {"ANTHROPIC_AUTH_TOKEN": SECRET}}))
+    assert '"ANTHROPIC_AUTH_TOKEN"' in diff
+    assert SECRET not in diff
+    assert "old-value-1" not in diff
+
+
+def test_an_added_secret_shows_its_key_with_a_redacted_value(tmp_path):
+    diff = _drift(tmp_path, {"env": {}}, json.dumps({"env": {"GITHUB_PERSONAL_ACCESS_TOKEN": SECRET}}))
+    assert '+    "GITHUB_PERSONAL_ACCESS_TOKEN": "<redacted ' in diff
+    assert SECRET not in diff
+
+
+def test_secrets_are_redacted_at_any_depth_and_in_lists(tmp_path):
+    after = {"mcpServers": {"x": {"env": {"API_KEY": SECRET}, "headers": {"Authorization": [SECRET]}}}}
+    diff = _drift(tmp_path, {"mcpServers": {}}, json.dumps(after))
+    assert SECRET not in diff
+    assert '"API_KEY"' in diff
+
+
+def test_values_of_other_keys_are_still_shown(tmp_path):
+    diff = _drift(tmp_path, {"model": "opus"}, json.dumps({"model": "opus[1m]"}))
+    assert '+  "model": "opus[1m]"' in diff
+
+
+def test_a_secret_in_invalid_json_is_redacted_too(tmp_path):
+    diff = _drift(tmp_path, {"a": 1}, '{"ANTHROPIC_AUTH_TOKEN": "' + SECRET + '",')
+    assert '"ANTHROPIC_AUTH_TOKEN"' in diff
+    assert SECRET not in diff
