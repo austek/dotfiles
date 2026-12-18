@@ -291,21 +291,43 @@ def test_a_session_started_while_the_picker_was_open_is_not_resumed_again(tmp_pa
 
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
 @pytest.mark.parametrize(
-    ("label", "account", "found"),
-    [("work", "work", True), ("work-with-idea-77", "work", True), ("work-plugins-12", "work", True),
-     ("work-dev", "work", False), ("dev-plugins-x", "dev-plugins-x", True),
-     ("team-with-me-plugins-99", "team-with-me", True), ("team-with-me-with-idea-77", "team-with-me", True)],
+    ("recorded", "account", "found"),
+    [("work", "work", True), ("work-dev", "work", False), ("team-with-idea-77", "team", False),
+     ("team-with-idea-77", "team-with-idea-77", True), ("dev-plugins-x", "dev-plugins-x", True)],
 )
-def test_a_session_is_found_by_its_label_without_an_environment_record(tmp_path, label, account, found):
+def test_a_session_is_found_by_its_recorded_account_without_an_environment_record(tmp_path, recorded, account, found):
     with tempfile.TemporaryDirectory(prefix="cl") as sockets:
         env = {"TMUX_TMPDIR": sockets, "DOTFILES_CLAUDE_ACCOUNT": ""}
         script = (
             "unset DOTFILES_CLAUDE_ACCOUNT; tmux -f /dev/null new-session -d -s proj-x sleep 30\n"
-            f"tmux set-option -t '=proj-x:' @claude_label {label}\n"
+            f"tmux set-option -t '=proj-x:' @claude_account {recorded}\n"
             f"_claude_account_has_session {account}; print $?; tmux kill-server"
         )
         result = _run(tmp_path, script, **env)
     assert result.stdout.strip() == ("0" if found else "1"), result.stderr
+
+
+@pytest.mark.parametrize(("reply", "started"), [("y", True), ("n", False)])
+def test_a_resume_asks_when_the_recheck_cannot_tell(tmp_path, reply, started):
+    _stubs(tmp_path, [_resume_row(tmp_path)], running=2)
+    result = _run(tmp_path, f"print -r -- {reply} | cl")
+    assert "may be running" in result.stderr
+    assert bool(_log(tmp_path, "claude")) is started
+
+
+def test_a_failing_helper_opens_no_picker(tmp_path):
+    _stubs(tmp_path, [])
+    _stub(tmp_path, "cl-helper", "exit 3")
+    assert _run(tmp_path, "cl").returncode == 3
+    assert _log(tmp_path, "fzf") == []
+
+
+def test_new_without_any_project_says_so(tmp_path):
+    _stubs(tmp_path, [])
+    result = _run(tmp_path, "cl new", WORKSPACE_ROOT=str(tmp_path / "empty"))
+    assert result.returncode == 1
+    assert "no project" in result.stderr
+    assert _log(tmp_path, "fzf") == []
 
 
 def test_remote_quoting_ignores_the_rcquotes_option(tmp_path):

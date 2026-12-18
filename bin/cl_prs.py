@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from collections.abc import Callable, Iterable
 from pathlib import Path
@@ -9,18 +10,25 @@ from pathlib import Path
 from cl_rows import NEEDS_YOU, READY, Row, label, slug
 from claude_session_find import Session
 
-QUERY = """
-query {
-  viewer { login }
-  search(query: "is:pr is:open author:@me", type: ISSUE, first: 50) {
-    nodes { ... on PullRequest {
-      url number title isDraft mergeable mergeStateStatus reviewDecision
-      repository { nameWithOwner }
-      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-      reviewThreads(first: 50) { nodes { isResolved comments(last: 1) { nodes { author { login } } } } }
-    } }
-  }
-}
+_THREADS = "pageInfo { hasNextPage endCursor } nodes { isResolved comments(last: 1) { nodes { author { login } } } }"
+QUERY = f"""
+query($cursor: String) {{
+  viewer {{ login }}
+  search(query: "is:pr is:open author:@me", type: ISSUE, first: 25, after: $cursor) {{
+    pageInfo {{ hasNextPage endCursor }}
+    nodes {{ ... on PullRequest {{
+      id url number title isDraft mergeable mergeStateStatus reviewDecision
+      repository {{ nameWithOwner }}
+      commits(last: 1) {{ nodes {{ commit {{ statusCheckRollup {{ state }} }} }} }}
+      reviewThreads(first: 50) {{ {_THREADS} }}
+    }} }}
+  }}
+}}
+"""
+THREADS_QUERY = f"""
+query($id: ID!, $cursor: String) {{
+  node(id: $id) {{ ... on PullRequest {{ reviewThreads(first: 50, after: $cursor) {{ {_THREADS} }} }} }}
+}}
 """
 _STATES = {"needs_you": (NEEDS_YOU, "PR"), "ready": (READY, "MERGE")}
 
@@ -87,20 +95,55 @@ def pr_rows(payload: dict, sessions: Iterable[Session], running: list[Row],
     return [row for node in nodes if (row := _row_of(node, viewer, *context))]
 
 
-def fetch(run=subprocess.run) -> dict | None:
-    command = ["gh", "api", "graphql", "-f", f"query={QUERY}"]
+def _request(run, query: str, variables: dict[str, str]) -> dict | None:
+    command = ["gh", "api", "graphql", "-f", f"query={query}"]
+    command += [part for name, value in variables.items() for part in ("-f", f"{name}={value}")]
     try:
         result = run(command, capture_output=True, text=True, timeout=20, check=False)
         payload = json.loads(result.stdout) if result.returncode == 0 else {}
     except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
         return None
-    return payload if payload.get("data") else None
+    return payload.get("data") or None
+
+
+def _graphql(run, query: str, **variables: str) -> dict | None:
+    """Tries twice, because one page that fails would discard the whole answer."""
+    return _request(run, query, variables) or _request(run, query, variables)
+
+
+def _drain(connection: dict, next_page: Callable[[str], dict]) -> None:
+    """Appends the remaining pages to the connection."""
+    while (info := connection.get("pageInfo") or {}).get("hasNextPage"):
+        page = next_page(info["endCursor"])
+        connection["nodes"] += page["nodes"]
+        connection["pageInfo"] = page["pageInfo"]
+
+
+def _complete(run, search: dict) -> None:
+    _drain(search, lambda cursor: _graphql(run, QUERY, cursor=cursor)["search"])
+    for node in search.get("nodes", []):
+        if threads := node.get("reviewThreads"):
+            _drain(threads, lambda cursor, pr=node: _graphql(
+                run, THREADS_QUERY, id=pr["id"], cursor=cursor)["node"]["reviewThreads"])
+
+
+def fetch(run=subprocess.run) -> dict | None:
+    """Returns the whole answer, or None when any page of it cannot be read."""
+    if not (data := _graphql(run, QUERY)):
+        return None
+    try:
+        _complete(run, data.get("search") or {})
+    except (AttributeError, KeyError, TypeError):
+        return None
+    return {"data": data}
 
 
 def read_cache(path: Path, now: float, ttl: float = 300, max_age: float = 86400) -> tuple[dict, bool]:
     """Returns the cached answer and whether to refresh it. An answer older than `max_age` is dropped."""
     try:
-        payload, age = json.loads(path.read_text()), now - path.stat().st_mtime
+        with path.open(encoding="utf-8") as handle:
+            age = now - os.fstat(handle.fileno()).st_mtime
+            payload = json.loads(handle.read())
     except (OSError, ValueError):
         return {}, True
     if age > max_age or not isinstance(payload, dict):
@@ -110,7 +153,10 @@ def read_cache(path: Path, now: float, ttl: float = 300, max_age: float = 86400)
 
 def _remote_urls(repo: Path) -> str:
     command = ["git", "-C", str(repo), "config", "--get-regexp", r"^remote\.(origin|upstream)\.url$"]
-    return subprocess.run(command, capture_output=True, text=True, check=False, timeout=10).stdout
+    try:
+        return subprocess.run(command, capture_output=True, text=True, check=False, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
 
 
 def clone_of(name_with_owner: str, root: Path) -> str | None:

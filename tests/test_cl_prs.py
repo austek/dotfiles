@@ -70,6 +70,69 @@ def test_fetch_returns_none_on_a_failed_or_unreadable_answer(code, out):
     assert fetch(lambda *_, **__: subprocess.CompletedProcess([], code, out, "")) is None
 
 
+def _page(nodes, cursor=None):
+    return {"pageInfo": {"hasNextPage": bool(cursor), "endCursor": cursor}, "nodes": nodes}
+
+
+def _gh(*answers):
+    queue = iter(answers)
+
+    def run(*_, **__):
+        return subprocess.CompletedProcess([], 0, json.dumps({"data": next(queue)}), "")
+
+    return run
+
+
+def _search_page(nodes, cursor=None):
+    return {"viewer": {"login": "me"}, "search": _page(nodes, cursor)}
+
+
+def test_fetch_reads_every_page_of_pull_requests():
+    payload = fetch(_gh(_search_page([{"number": 1}], "c1"), _search_page([{"number": 2}])))
+    assert [node["number"] for node in payload["data"]["search"]["nodes"]] == [1, 2]
+
+
+def test_fetch_reads_every_page_of_review_threads():
+    node = {"id": "PR_1", "reviewThreads": _page([{"n": 1}], "t1")}
+    payload = fetch(_gh(_search_page([node]), {"node": {"reviewThreads": _page([{"n": 2}])}}))
+    assert payload["data"]["search"]["nodes"][0]["reviewThreads"]["nodes"] == [{"n": 1}, {"n": 2}]
+
+
+def test_fetch_returns_none_when_a_later_page_fails():
+    assert fetch(_gh(_search_page([], "c1"), None, None)) is None
+
+
+def test_fetch_tries_a_failed_page_once_more():
+    payload = fetch(_gh(_search_page([{"number": 1}], "c1"), None, _search_page([{"number": 2}])))
+    assert [node["number"] for node in payload["data"]["search"]["nodes"]] == [1, 2]
+
+
+def test_a_slow_git_lookup_means_no_clone(tmp_path, monkeypatch):
+    (tmp_path / "g" / "r").mkdir(parents=True)
+
+    def slow(*_, **__):
+        raise subprocess.TimeoutExpired("git", 10)
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    assert clone_of("o/r", tmp_path) is None
+
+
+def test_a_cache_replaced_while_read_keeps_the_age_of_what_was_read(tmp_path, monkeypatch):
+    path, fresh = tmp_path / "prs.json", tmp_path / "fresh.json"
+    path.write_text('{"data": 1}')
+    fresh.write_text('{"data": 2}')
+    os.utime(path, (0, 0))
+    os.utime(fresh, (100_000, 100_000))
+    parse = json.loads
+
+    def replace_then_parse(text):
+        fresh.replace(path)
+        return parse(text)
+
+    monkeypatch.setattr(json, "loads", replace_then_parse)
+    assert read_cache(path, now=100_000) == ({}, True)
+
+
 def test_unreadable_cache_is_empty_and_stale(tmp_path):
     assert read_cache(tmp_path / "none.json", now=0) == ({}, True)
 

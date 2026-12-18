@@ -11,7 +11,7 @@ _cl_pick() {
     local load="reload(cl-helper rows --header ${(qq)hint}"
     views=(--bind "ctrl-r:$load)" --bind "ctrl-f:$load --stopped --all)" --bind "ctrl-a:$load --with-stopped --all)")
   fi
-  rows=$(cl-helper rows --header $hint "$@")
+  rows=$(cl-helper rows --header $hint "$@") || return
   line=$(print -r -- "$rows" | fzf --layout=reverse --header-lines=1 --delimiter '\t' --with-nth 1 $views ${query:+--query} ${query:+"$query"})
   local -i rc=$?
   # fzf exits 1 on enter with nothing to pick, which an empty view makes normal.

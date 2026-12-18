@@ -6,10 +6,7 @@ _cl_run() {
   local action=$field[2] name=$field[3] dir=$field[4] target=$field[5]
   case $action in
     attach) _cl_attach "$target" ;;
-    resume|ask)
-      cl-helper running "$target" && { print -ru2 -- "cl: '$name' is running now; run cl again to attach"; return 1 }
-      [[ $action == resume ]] || _cl_confirm "$name" || return 1
-      _cl_start "$dir" "$@" --resume "$target" ;;
+    resume|ask) _cl_resume "$action" "$name" "$dir" "$target" "$@" ;;
     land) _cl_start "$dir" "$@" "/land-pr-oss $target" ;;
     *)
       if [[ $target == http* ]]; then

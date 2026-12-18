@@ -22,6 +22,7 @@ DEFAULT_LIMIT = 20
 TITLE_KEYS = {"custom-title": "customTitle", "ai-title": "aiTitle"}
 NEEDED_RECORD = re.compile(rb'"type":\s*"(?:user|custom-title|ai-title|pr-link)"')
 TOOL_RESULT = re.compile(rb'"type":\s*"tool_result"')
+TEXT_BLOCK = re.compile(rb'"type":\s*"text"')
 
 
 @dataclass(frozen=True)
@@ -88,10 +89,10 @@ def absorb(draft: _Draft, record: dict) -> None:
 
 
 def _may_matter(line: bytes, draft: _Draft) -> bool:
-    """Once cwd and branch are known, skips lines such as tool results."""
+    """Once cwd and branch are known, skips lines such as tool-result lines that hold no text block."""
     if not (draft.cwd and draft.branch):
         return True
-    return bool(NEEDED_RECORD.search(line)) and not TOOL_RESULT.search(line)
+    return bool(NEEDED_RECORD.search(line)) and bool(TEXT_BLOCK.search(line) or not TOOL_RESULT.search(line))
 
 
 def load_session(path: Path) -> Session:

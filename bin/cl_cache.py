@@ -8,6 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from claude_session_find import Session, load_session
+from dotfiles_setup.log import Logger
 
 POOL_FROM = 8
 
@@ -15,9 +16,12 @@ POOL_FROM = 8
 def write_private(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(f"{path.name}.{os.getpid()}")
-    with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as handle:
-        handle.write(text)
-    partial.replace(path)
+    try:
+        with os.fdopen(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as handle:
+            handle.write(text)
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def _read(cache: Path) -> dict:
@@ -68,7 +72,10 @@ def load_all(paths: list[Path], cache: Path) -> list[Session | None]:
     stale = [path for path in paths if found[path] is None and stamps[path]]
     found.update(zip(stale, _parse(stale)))
     if stale or len(known) != len(paths):
-        _save(cache, stamps, found)
+        try:
+            _save(cache, stamps, found)
+        except OSError as error:
+            Logger(dry_run=False).error(f"cannot save the session cache: {error}")
     return [found[path] for path in paths]
 
 

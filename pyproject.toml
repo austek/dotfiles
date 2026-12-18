@@ -3,6 +3,11 @@ name = "dotfiles"
 version = "0.1.0"
 requires-python = ">=3.13"
 
+[tool.coverage.run]
+# Tests run the `bin/` helpers as subprocesses; without this their lines count as uncovered.
+patch = ["subprocess"]
+omit = ["*/pytest-of-*/*"]
+
 [tool.ruff.lint]
 # G010 assumes any .warn() call is stdlib logging.Logger.warn() (deprecated
 # alias for .warning()). This codebase's Logger (bin/dotfiles_setup/log.py)

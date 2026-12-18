@@ -33,7 +33,8 @@ def test_repeated_names_get_a_suffix_by_start_time():
 
 def test_odd_characters_keep_one_line_of_five_fields():
     line = running_rows([_agent(11, "idle", name='a\tb\nc.d:e"')], PANES, PARENT)[0].line()
-    assert "\n" not in line and len(line.split("\t")) == 5
+    assert "\n" not in line
+    assert len(line.split("\t")) == 5
 
 
 def test_running_sessions_are_not_listed_as_stopped():

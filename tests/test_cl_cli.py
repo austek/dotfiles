@@ -212,6 +212,20 @@ def test_running_tells_whether_a_session_has_a_process(tmp_path, session, code):
     assert (result.returncode, result.stdout) == (code, ""), result.stderr
 
 
+def test_running_says_when_it_cannot_tell(tmp_path):
+    _stub(tmp_path, "claude", "exit 1")
+    assert _run(tmp_path, "running", "s-run").returncode == 2
+
+
+def test_a_session_cache_that_cannot_be_written_still_lists(tmp_path):
+    _transcript(tmp_path)
+    (tmp_path / "cache" / "dotfiles" / "cl" / "sessions.json").mkdir(parents=True)
+    _claude(tmp_path)
+    result = _run(tmp_path, "rows", "--stopped")
+    assert result.returncode == 0, result.stderr
+    assert [row[4] for row in _rows(result)] == ["s-old"]
+
+
 def test_control_characters_never_reach_the_terminal(tmp_path):
     _transcript(tmp_path, title="a\u001b]0;x\u0007\u009bb")
     _claude(tmp_path)

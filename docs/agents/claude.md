@@ -36,7 +36,7 @@
 - A session with a running process is attached, never resumed, so no second copy starts. A resume pick checks again, in case the session started while the picker was open. When `claude agents --json` gives no list, the picker shows a warning header, and each resume is marked "may be running" and asks first.
 - A PR cache older than a day is dropped, so a failing `gh` never leaves old PR rows.
 - Parsed transcripts are cached in `~/.cache/dotfiles/cl/sessions.json` (mode 0600, it holds prompts), so only changed transcripts are read again.
-- `claude` names a tmux session `<folder>[-<account>][-N]` and finds it again through the `@claude_cwd` and `@claude_label` session options. `cl account rename` and `remove` read `@claude_label` to find an account's running sessions.
+- `claude` names a tmux session `<folder>[-<account>][-N]` and finds it again through the `@claude_cwd`, `@claude_label` and `@claude_account` session options. `cl account rename` and `remove` read `@claude_account` to find an account's running sessions.
 - `zsh/.zshrc` hides the helper executables that units call from command completion.
 
 ## Finding sessions

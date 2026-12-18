@@ -147,7 +147,10 @@ def _refresh_prs(_: argparse.Namespace) -> int:
 
 
 def _is_running(args: argparse.Namespace) -> int:
-    return 0 if any(agent.get("sessionId") == args.session for agent in _agents() or []) else 1
+    agents = _agents()
+    if agents is None:
+        return 2
+    return 0 if any(agent.get("sessionId") == args.session for agent in agents) else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -159,7 +162,7 @@ def build_parser() -> argparse.ArgumentParser:
     rows.add_argument("--header", help="print this text first, as a row that cannot be picked")
     rows.add_argument("words", nargs="*")
     rows.set_defaults(handler=_print_rows)
-    running = commands.add_parser("running", help="succeed when the session has a running process")
+    running = commands.add_parser("running", help="exit 0 if the session is running, 1 if not, 2 if unknown")
     running.add_argument("session")
     running.set_defaults(handler=_is_running)
     commands.add_parser("refresh-prs",help="rewrite the pull request cache").set_defaults(handler=_refresh_prs)

@@ -135,6 +135,7 @@ def _tmux_env(tmp_path: Path, runtime: bool = True) -> dict[str, str]:
         (tmp_path / name).mkdir(mode=0o700, exist_ok=True)
     env = {**os.environ, "HOME": str(tmp_path / "home"), "TMUX_TMPDIR": str(tmp_path / "tmux"), "TERM": "xterm"}
     env.pop("TMUX", None)
+    env.pop("DOTFILES_CLAUDE_ACCOUNT", None)
     env.pop("XDG_RUNTIME_DIR", None)
     if runtime:
         env["XDG_RUNTIME_DIR"] = str(tmp_path / "run")
@@ -251,6 +252,39 @@ def test_detached_session_is_reattached_only_for_the_same_folder_and_label(tmp_p
 def test_new_flag_starts_a_second_session_beside_a_detached_one(tmp_path):
     second = _start_and_detach("main", "work-2", "DOTFILES_CLAUDE_TMUX_NEW=1 ")
     assert _session_names(tmp_path, _start_and_detach("main", "work") + second) == ["work", "work-2"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_a_detached_session_of_another_account_is_not_reattached(tmp_path):
+    script = _start_and_detach("team-with-idea-7", "work-team")
+    script += _start_and_detach("team-with-idea-7", "work-team-with-idea-7", "DOTFILES_CLAUDE_ACCOUNT=team-with-idea-7 ")
+    assert _session_names(tmp_path, script) == ["work-team", "work-team-with-idea-7"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_session_records_its_exact_account(tmp_path):
+    record = tmp_path / "account"
+    script = _start_and_detach("team-plugins-9", "work-team", "DOTFILES_CLAUDE_ACCOUNT=team-plugins-9 ")
+    script = script.replace("work-team", "work-team-plugins-9")
+    script += f"tmux show-options -qv -t '=work-team-plugins-9:' @claude_account >{record}\n"
+    _session_names(tmp_path, script)
+    assert record.read_text().strip() == "team-plugins-9"
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_a_name_taken_during_the_launch_is_not_attached(tmp_path):
+    seen = tmp_path / "seen"
+    script = (
+        "tmux new-session -d -s work sleep 30\n"
+        "tmux set-option -t '=work:' @claude_cwd /elsewhere\n"
+        'tmux() { [[ $1 == has-session ]] && return 1; command tmux "$@" }\n'
+        "( repeat 50 { [[ $(command tmux list-clients -t =work) ]] && break; sleep 0.1 }\n"
+        "  command tmux detach-client -s =work 2>/dev/null ) &\n"
+        "_claude_tmux main sleep 30\n"
+        f"print -r -- $? $(command tmux show-options -qv -t '=work:' @claude_cwd) >{seen}\nwait\n"
+    )
+    _session_names(tmp_path, script)
+    assert seen.read_text().split() == ["1", "/elsewhere"]
 
 
 def _claude_home(tmp_path: Path) -> Path:

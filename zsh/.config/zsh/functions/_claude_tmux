@@ -1,52 +1,18 @@
 # Runs a claude command in a tmux session named <dir>[-<account>][-N] so it survives closing the terminal.
-# Reattaches a detached session with the same directory and label, unless DOTFILES_CLAUDE_TMUX_NEW is set.
+# Reattaches a detached session with the same directory, label and account, unless DOTFILES_CLAUDE_TMUX_NEW is set.
 # Runs it directly when already in tmux, without a TTY, for -p/--print, or without tmux.
 # Usage: _claude_tmux <label> <command> [args...]
 _claude_tmux() {
-  local label=$1 new=${DOTFILES_CLAUDE_TMUX_NEW-}
+  local label=$1 new=${DOTFILES_CLAUDE_TMUX_NEW-} session=
   unset DOTFILES_CLAUDE_TMUX_NEW
   shift
   if [[ -n $TMUX || ! -t 0 || ! -t 1 ]] || (( ! $+commands[tmux] )) || (( ${+argv[(r)(-p|--print)]} )); then
     "$@"
     return
   fi
-  # A running tmux server hands new sessions its own environment; update-environment makes it copy
-  # ours instead, keeping values off the command line. Names stay listed so later unsets propagate.
-  local -a names=(${(k)parameters[(R)scalar*export*]:#(TMUX|TMUX_PANE|_)})
-  local -aU watched=(${(f)"$(tmux start-server \; show-options -gv update-environment 2>/dev/null)"} $names CLAUDE_CONFIG_DIR ANTHROPIC_API_KEY DOTFILES_CLAUDE_API_KEY)
-  local -a setup=(set-option -gu update-environment)
-  local name
-  for name in $watched; do setup+=(\; set-option -ga update-environment $name); done
-  local session= candidate
-  if [[ -z $new ]]; then
-    for candidate in ${(f)"$(tmux -u list-sessions -F '#S' 2>/dev/null)"}; do
-      [[ $(tmux -u display-message -p -t "=$candidate:" '#{session_attached}') == 0 &&
-         $(tmux -u show-options -qv -t "=$candidate:" @claude_label) == "$label" &&
-         $(tmux -u show-options -qv -t "=$candidate:" @claude_cwd) == "$PWD" ]] || continue
-      session=$candidate
-      break
-    done
-  fi
-  if [[ -z $session ]]; then
-    local account=${label%%-(with|plugins)-*}
-    local base=${${PWD:t}:-root}
-    [[ $account == main ]] || base+=-$account
-    base=${base//[.:]/_}
-    local -i n=1
-    session=$base
-    while tmux has-session -t "=$session" 2>/dev/null; do session=$base-$((++n)); done
-  fi
-  # tmux restores the old screen when the session ends, so the pane's last screen is captured
-  # while a client is attached and printed here. Without XDG_RUNTIME_DIR nothing is captured.
-  local out=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/claude-tmux-$session.out}
-  [[ -n $out ]] && rm -f -- "$out"
-  tmux $setup \; new-session -A -s "$session" -- sh -c \
-    'out=$1; shift; "$@"; rc=$?; [ -n "$out" ] && [ "$(tmux display-message -p -t "$TMUX_PANE" "#{session_attached}")" != 0 ] && (umask 077; tmux capture-pane -p -t "$TMUX_PANE" >"$out"); exit $rc' sh "$out" "$@" \
-    \; set-option -t "=$session:" @claude_cwd "$PWD" \; set-option -t "=$session:" @claude_label "$label"
-  local rc=$?
-  if [[ -s $out ]] && ! tmux has-session -t "=$session" 2>/dev/null; then
-    print -r -- "$(<$out)"
-  fi
-  [[ -n $out ]] && rm -f -- "$out"
-  return $rc
+  local account=${DOTFILES_CLAUDE_ACCOUNT:-${label%%-(with|plugins)-*}}
+  [[ -n $new ]] || session=$(_claude_tmux_detached "$label" "$account")
+  local attach=${session:+-A}
+  [[ -n $session ]] || session=$(_claude_tmux_free_name "$account")
+  _claude_tmux_open "$session" "$label" "$account" "$attach" "$@"
 }

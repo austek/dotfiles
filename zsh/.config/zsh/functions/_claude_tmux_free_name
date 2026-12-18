@@ -1,0 +1,11 @@
+# Prints the first free tmux session name <dir>[-<account>][-N].
+# Usage: _claude_tmux_free_name <account>
+_claude_tmux_free_name() {
+  local base=${${PWD:t}:-root}
+  [[ $1 == main ]] || base+=-$1
+  base=${base//[.:]/_}
+  local session=$base
+  local -i n=1
+  while tmux has-session -t "=$session" 2>/dev/null; do session=$base-$((++n)); done
+  print -r -- $session
+}

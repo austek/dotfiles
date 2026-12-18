@@ -1,0 +1,23 @@
+# Attaches to the tmux session, records what runs in it, and prints the command's last screen once it ends.
+# Without -A, a name that another launch took first fails instead of attaching to that session.
+# Usage: _claude_tmux_open <session> <label> <account> <-A|""> <command> [args...]
+_claude_tmux_open() {
+  local session=$1 label=$2 account=$3
+  local -a attach=($4) reply
+  shift 4
+  _claude_tmux_env
+  # tmux restores the old screen when the session ends, so the pane's last screen is captured
+  # while a client is attached and printed here. Without XDG_RUNTIME_DIR nothing is captured.
+  local out=${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/claude-tmux-$session.out}
+  [[ -n $out ]] && rm -f -- "$out"
+  tmux $reply \; new-session $attach -s "$session" -- sh -c \
+    'out=$1; shift; "$@"; rc=$?; [ -n "$out" ] && [ "$(tmux display-message -p -t "$TMUX_PANE" "#{session_attached}")" != 0 ] && (umask 077; tmux capture-pane -p -t "$TMUX_PANE" >"$out"); exit $rc' sh "$out" "$@" \
+    \; set-option -t "=$session:" @claude_cwd "$PWD" \; set-option -t "=$session:" @claude_label "$label" \
+    \; set-option -t "=$session:" @claude_account "$account"
+  local rc=$?
+  if [[ -s $out ]] && ! tmux has-session -t "=$session" 2>/dev/null; then
+    print -r -- "$(<$out)"
+  fi
+  [[ -n $out ]] && rm -f -- "$out"
+  return $rc
+}

@@ -55,6 +55,13 @@ def test_content_blocks_count_but_tool_results_sidechains_and_meta_do_not(tmp_pa
     assert not any(_search(tmp_path, word) for word in ("secretoutput", "sidechainword", "metaword"))
 
 
+def test_typed_text_beside_a_tool_result_counts_in_a_later_record(tmp_path):
+    blocks = _user([{"type": "text", "text": "typed words"}, {"type": "tool_result", "content": "secretoutput"}])
+    _write(tmp_path, "p", "s1", [_user("first"), blocks])
+    assert _search(tmp_path, "typed")
+    assert not _search(tmp_path, "secretoutput")
+
+
 def test_meta_and_sidechain_records_supply_no_directory_or_branch(tmp_path):
     noise = [_user("m", cwd="/meta/dir", branch="meta-branch", isMeta=True),
              _user("s", cwd="/side/dir", branch="side-branch", isSidechain=True)]
