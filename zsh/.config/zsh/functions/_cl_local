@@ -4,11 +4,11 @@ _cl_local() {
   _cl_flags "$@" || return
   case ${words[1]-} in
     '') _cl_pick "" ;;
-    ls) cl-helper rows | cut -f1 ;;
+    ls|list) cl-helper rows | cut -f1 ;;
     attach) _cl_named "${words[2]-}" ;;
     find) _cl_pick "" --stopped --all -- "${(@)words[2,-1]}" ;;
-    new) _cl_new "${words[2]-}" $flags ;;
+    new) _cl_new "${words[2]-}" "${(j: :)words[3,-1]}" $flags ;;
     account) _cl_account "${(@)words[2,-1]}" ;;
-    *) print -ru2 -- "usage: cl [-H <host>] [--account <name> | --burst] [ls | attach [<name>] | find [<word>...] | new [<project>] | account ...]"; return 2 ;;
+    *) print -ru2 -- "usage: cl [-H <host>] [--account <name> | --burst] [ls | attach [<name>] | find [<word>...] | new [<project> [<name>]] | account ...]"; return 2 ;;
   esac
 }

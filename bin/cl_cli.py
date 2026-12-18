@@ -107,14 +107,15 @@ def _no_list_warning() -> Row:
 
 
 def _rows(args: argparse.Namespace) -> list[Row]:
-    everything = not (args.running or args.stopped)
+    active = not (args.running or args.stopped)
+    old = args.stopped or args.with_stopped
     agents = _agents()
     running = running_rows(agents or [], _panes(), _parent_of)
-    sessions = _sessions() if args.stopped or everything else []
-    live = running if args.running or everything else []
-    prs = _pr_rows(sessions, running) if everything else []
+    sessions = _sessions() if old or active else []
+    live = running if args.running or active else []
+    prs = _pr_rows(sessions, running) if active else []
     rows = [row for row in (*live, *prs) if _has_words(row, args.words)]
-    if args.stopped or everything:
+    if old:
         found = [s for s in sessions if matches(s, args.words)]
         rows += stopped_rows(found, {row.session for row in running}, None if args.all else 20)
     if agents is None:
@@ -122,8 +123,18 @@ def _rows(args: argparse.Namespace) -> list[Row]:
     return sorted(rows, key=lambda row: row.rank)
 
 
+def _with_header(rows: list[Row], hint: str) -> list[Row]:
+    """Puts one unpickable row first, holding any warning and the hint."""
+    warnings = [row.label for row in rows if row.rank == WARNING]
+    header = Row(WARNING, "  ".join([*warnings, hint]), "warn", "", "", "")
+    return [header, *rows[len(warnings):]]
+
+
 def _print_rows(args: argparse.Namespace) -> int:
-    sys.stdout.write("".join(f"{row.line()}\n" for row in _rows(args)))
+    rows = _rows(args)
+    if args.header is not None:
+        rows = _with_header(rows, args.header)
+    sys.stdout.write("".join(f"{row.line()}\n" for row in rows))
     return 0
 
 
@@ -139,8 +150,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="cl-helper", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     rows = commands.add_parser("rows", help="print picker rows")
-    for flag in ("--running", "--stopped", "--all"):
+    for flag in ("--running", "--stopped", "--with-stopped", "--all"):
         rows.add_argument(flag, action="store_true")
+    rows.add_argument("--header", help="print this text first, as a row that cannot be picked")
     rows.add_argument("words", nargs="*")
     rows.set_defaults(handler=_print_rows)
     commands.add_parser("refresh-prs", help="rewrite the pull request cache").set_defaults(handler=_refresh_prs)

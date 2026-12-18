@@ -68,7 +68,7 @@ def test_rows_are_ordered_by_rank(tmp_path):
     _cache(tmp_path, age=0)
     _claude(tmp_path, _agent(status="busy"), _agent(sessionId="s-ask", status="waiting", startedAt=0))
     _stub(tmp_path, "tmux", f"echo '{os.getppid()} main:@1.%1'")
-    rows = _rows(_run(tmp_path, "rows"))
+    rows = _rows(_run(tmp_path, "rows", "--with-stopped"))
     assert [row[0].split()[0] for row in rows] == ["ASKS", "PR", "busy", "old"]
     assert rows[0][1:5:3] == ["attach", "|main:@1.%1"]
 
@@ -78,7 +78,7 @@ def test_bad_agents_output_still_lists_stopped_sessions(tmp_path):
     _stub(tmp_path, "claude", "echo junk")
     _stub(tmp_path, "tmux", "exit 1")
     _stub(tmp_path, "gh", "exit 1")
-    result = _run(tmp_path, "rows")
+    result = _run(tmp_path, "rows", "--with-stopped")
     assert result.returncode == 0
     assert [row[4] for row in _rows(result)] == ["", "s-old"]
     assert "claude agents" in result.stderr
@@ -182,7 +182,7 @@ def test_unknown_running_state_never_offers_a_plain_resume(tmp_path, agents):
     _stub(tmp_path, "claude", agents)
     _stub(tmp_path, "tmux", "exit 1")
     _stub(tmp_path, "gh", "exit 1")
-    row = _rows(_run(tmp_path, "rows"))[1]
+    row = _rows(_run(tmp_path, "rows", "--with-stopped"))[1]
     assert row[1] == "ask"
     assert "may be running" in row[0]
 
@@ -221,3 +221,25 @@ def test_unknown_running_state_is_listed_as_a_warning(tmp_path, args):
     first = _rows(_run(tmp_path, "rows", *args))[0]
     assert first[1] == "warn"
     assert "running sessions" in first[0]
+
+
+def test_old_sessions_are_listed_only_on_request(tmp_path):
+    _transcript(tmp_path)
+    _claude(tmp_path, _agent(status="busy"))
+    _stub(tmp_path, "tmux", "exit 1")
+    _stub(tmp_path, "gh", "exit 1")
+    assert [row[0].split()[0] for row in _rows(_run(tmp_path, "rows"))] == ["busy"]
+    assert [row[0].split()[0] for row in _rows(_run(tmp_path, "rows", "--stopped"))] == ["old"]
+    assert [row[0].split()[0] for row in _rows(_run(tmp_path, "rows", "--with-stopped"))] == ["busy", "old"]
+
+
+@pytest.mark.parametrize(("reply", "warned"), [("echo []", False), ("exit 1", True)])
+def test_the_header_is_one_row_that_carries_any_warning(tmp_path, reply, warned):
+    _stub(tmp_path, "claude", reply)
+    _stub(tmp_path, "tmux", "exit 1")
+    _stub(tmp_path, "gh", "exit 1")
+    rows = _rows(_run(tmp_path, "rows", "--header", "keys here"))
+    assert len(rows) == 1
+    assert rows[0][1] == "warn"
+    assert rows[0][0].endswith("keys here")
+    assert ("running sessions" in rows[0][0]) is warned

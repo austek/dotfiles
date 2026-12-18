@@ -3,7 +3,7 @@
 _cl_named() {
   local name=$1
   local -a source=(--running --stopped --all)
-  [[ -n $name ]] || { _cl_pick "" $source; return }
+  [[ -n $name ]] || { _cl_pick ""; return }
   local -a found=()
   local line
   for line in ${(f)"$(cl-helper rows $source)"}; do

@@ -22,10 +22,10 @@
 
 | Command | Does |
 |---|---|
-| `cl` | Picks from the rows in `fzf`: asking, finished, PRs that need you, ready to merge, busy, stopped. |
-| `cl ls` | Prints the same rows without picking. |
-| `cl attach [<name>]` | Attaches the tmux pane of a running session, or resumes a PR's stopped one. |
-| `cl new [<project>]` | Picks a project, an opening skill and a session name, then starts `claude` in a new tmux session. |
+| `cl` | Picks in `fzf` from the active rows: asking, finished, PRs that need you, ready to merge, busy. `ctrl-f` lists the stopped sessions, `ctrl-a` lists both, `ctrl-r` goes back. |
+| `cl ls` (`cl list`) | Prints the active rows without picking. |
+| `cl attach [<name>]` | Attaches or resumes the session with this name; without one, opens the `cl` picker. |
+| `cl new [<project> [<name>]]` | Picks a project, an opening skill and, unless given, a session name, then starts `claude` in a new tmux session. |
 | `cl find <word>...` | Searches stopped sessions and resumes the pick. |
 | `cl account <sub>` | Manages accounts (`claude-account` is the deprecated name). |
 | `cl -H <host> ...` | Runs the rest of the line as `cl` on an SSH host that has these dotfiles. |

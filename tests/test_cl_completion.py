@@ -39,3 +39,8 @@ def test_cl_completes(tmp_path, line, completed):
 def test_wildcard_hosts_are_not_offered(tmp_path):
     out = tab(tmp_path, "cl -H ")
     assert "pi-box" in out and "nas-box" in out and "*" not in out, out
+
+
+def test_the_session_name_is_not_completed_as_a_project(tmp_path):
+    out = tab(tmp_path, "cl new proj oss/")
+    assert "oss/zsh-thing" not in out, out

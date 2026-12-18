@@ -150,7 +150,7 @@ def test_ls_prints_labels_only(tmp_path):
 def test_find_searches_all_stopped_sessions(tmp_path):
     _stubs(tmp_path, [_resume_row(tmp_path)])
     _run(tmp_path, "cl find old work")
-    assert _log(tmp_path, "helper") == ["rows --stopped --all -- old work"]
+    assert _log(tmp_path, "helper") == ["rows --header enter: open --stopped --all -- old work"]
 
 
 def _new(tmp_path, typed, skill="echo /next-issue", project="echo g/proj", command="cl new"):
@@ -355,3 +355,36 @@ def test_asking_for_a_conversation_never_reattaches_another(tmp_path, args, new)
     )
     result = _run(tmp_path, script, DOTFILES_CLAUDE_TMUX_NEW="", CLAUDE_CONFIG_DIR="")
     assert result.stdout.splitlines() == [f"new={new}"], result.stderr
+
+
+@pytest.mark.parametrize("command", ["cl", "cl attach"])
+def test_the_picker_lists_top_down_and_switches_views_with_keys(tmp_path, command):
+    _stubs(tmp_path, [_resume_row(tmp_path)])
+    _run(tmp_path, command)
+    fzf = _log(tmp_path, "fzf")[0]
+    assert "--layout=reverse" in fzf
+    assert "--header-lines=1" in fzf
+    for key, flags in [("ctrl-r", ""), ("ctrl-f", " --stopped --all"), ("ctrl-a", " --with-stopped --all")]:
+        assert f"{key}:reload(cl-helper rows --header 'ctrl-r active  ctrl-f finished  ctrl-a all'{flags})" in fzf
+
+
+def test_a_search_has_no_view_keys(tmp_path):
+    _stubs(tmp_path, [_resume_row(tmp_path)])
+    _run(tmp_path, "cl find old")
+    assert "--bind" not in _log(tmp_path, "fzf")[0]
+
+
+def test_enter_on_an_empty_list_is_not_an_error(tmp_path):
+    _stubs(tmp_path, [], pick="exit 1")
+    assert _run(tmp_path, "cl").returncode == 0
+
+
+def test_list_is_the_same_as_ls(tmp_path):
+    _stubs(tmp_path, [_resume_row(tmp_path)])
+    assert _run(tmp_path, "cl list").stdout == "old  old work\n"
+
+
+def test_new_takes_the_session_name_from_the_command_line(tmp_path):
+    result = _new(tmp_path, "typed", command="cl new proj my fix")
+    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|1|--name my fix /next-issue"]
+    assert "name (" not in result.stderr
