@@ -7,7 +7,7 @@ import os
 import secrets
 import shutil
 import stat
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -220,29 +220,45 @@ def _remove_path(home: Path, path: Path) -> bool:
 
 
 def _dangles(path: Path) -> bool:
-    """True only for a symlink whose target is gone; a target that cannot be checked counts as live."""
+    """True only for a symlink whose target is gone or loops; a target that cannot be checked counts as live."""
     try:
-        return path.is_symlink() and not path.exists()
+        return path.is_symlink() and _missing(lambda: os.stat(path))
     except OSError:
         return False
 
 
-def _unlink_stale(home: Path, path: Path) -> bool:
-    """Removes `path` only when it is a dangling symlink and its parent resolves under `home`.
+def _missing(check: Callable[[], object]) -> bool:
+    """True when `check` fails because a path component is gone, is not a directory, or loops; any other failure
+    counts as live, because the target cannot be shown to be gone."""
+    try:
+        check()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError as error:
+        return error.errno == errno.ELOOP
+    return False
 
-    Returns False when refused, when the removal fails, or when a live object moved aside cannot be restored (it
-    then stays in a `.<name>.dfctl-stale-*` directory beside `path`); True otherwise, including when `path` is absent.
-    Once the parent is opened and checked, every step works through that one descriptor, so a parent swapped later
-    cannot redirect them; the path is first moved into a new private directory, so a file that replaces the link after the check is kept."""
+
+def _unlink_stale(t: Tooling, path: Path) -> bool:
+    """Removes `path` only when it is a dangling symlink and its parent resolves under `t.home`.
+
+    Returns False when refused, when the removal fails, or when an object moved aside cannot be restored or
+    unlinked (it then stays in a `.<name>.dfctl-stale-*` directory beside `path`, which a warning names); True otherwise,
+    including when `path` is absent. Once the parent is opened and checked, every step works through that one
+    descriptor, so a parent swapped later cannot redirect them; the path is first moved into a new private
+    directory, so a file that replaces the link after the check is kept."""
     if not _dangles(path):
         return True
-    parent = _open_parent(home, path)
+    parent = _open_parent(t.home, path)
     if parent is None:
         return False
     try:
-        return _unlink_held(parent, path.name)
+        removed, left = _unlink_held(parent, path.name)
     finally:
         os.close(parent)
+    if left is not None:
+        t.logger.warn(f"Could not remove {path.parent / left}; move anything in it you want to keep back to {path} by hand.")
+    return removed and left is None
 
 
 def _open_parent(home: Path, path: Path) -> int | None:
@@ -265,10 +281,11 @@ def _resolves_under(home: Path, directory: Path, opened: int) -> bool:
         return False
 
 
-def _unlink_held(parent: int, name: str) -> bool:
+def _unlink_held(parent: int, name: str) -> tuple[bool, str | None]:
+    """Whether `name` was unlinked, put back, or already absent, and the holding directory's name when it is left in `parent`."""
     hold = _new_hold(parent, name)
     if hold is None:
-        return False
+        return False, None
     holder = _open_hold(parent, hold)
     removed = False
     if holder is not None:
@@ -276,8 +293,7 @@ def _unlink_held(parent: int, name: str) -> bool:
             removed = _unlink_through(parent, holder, name)
         finally:
             os.close(holder)
-    cleared = _cleared(parent, hold)
-    return removed and cleared
+    return removed, None if _cleared(parent, hold) else hold
 
 
 def _unlink_through(parent: int, holder: int, name: str) -> bool:
@@ -329,18 +345,12 @@ def _owned(descriptor: int) -> bool:
 
 def _held_dangles(parent: int, holder: int, name: str) -> bool:
     """True only for a symlink held as `name` whose target, resolved from `parent` (the link's original
-    directory), is gone or loops, as `Path.exists` judges it; a target that cannot be checked counts as live."""
+    directory), is gone or loops, as `_dangles` judges it; a target that cannot be checked counts as live."""
     try:
         target = os.readlink(name, dir_fd=holder)
     except OSError:
         return False
-    try:
-        os.stat(target, dir_fd=parent)
-    except (FileNotFoundError, NotADirectoryError):
-        return True
-    except OSError as error:
-        return error.errno == errno.ELOOP
-    return False
+    return _missing(lambda: os.stat(target, dir_fd=parent))
 
 
 def _unlinked(directory: int, name: str) -> bool:
@@ -428,7 +438,7 @@ def remove_action(t: Tooling, action: Action) -> bool:
         case HomePath(relative=relative):
             return _remove_path(t.home, t.home / relative)
         case StaleLink(link=link):
-            return _unlink_stale(t.home, t.home / link.relative)
+            return _unlink_stale(t, t.home / link.relative)
         case UserBinary(name=name):
             return _remove_path(t.home, user_bin_dir(t) / name)
         case CacheDir(tool=tool):

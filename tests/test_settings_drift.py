@@ -163,6 +163,8 @@ def test_a_hyphenated_api_key_is_redacted(tmp_path):
     f"OPENAI_API_KEY={SECRET} run",
     f"tool --api-key={SECRET}",
     f"password: {SECRET}",
+    f"env 'API_KEY'={SECRET} command",
+    f"""curl -d '{{"api_key":"{SECRET}"}}' https://example.test""",
 ])
 def test_a_credential_assigned_to_a_secret_name_inside_a_command_is_redacted(tmp_path, command):
     diff = _drift(tmp_path, {"hooks": []}, json.dumps({"hooks": [{"command": command}]}))

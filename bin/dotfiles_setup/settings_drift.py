@@ -17,7 +17,7 @@ BASELINE_NAME = "settings.last-generated.json"
 BASELINE_MODE = 0o600
 SECRET_KEY = re.compile(r"token|secret|passw|api[_-]?key|_key$|^key$|auth|credential|cookie", re.IGNORECASE)
 _AUTH_SCHEME = re.compile(r"\b(bearer|basic)\s+\S", re.IGNORECASE)
-_ASSIGNED_NAME = re.compile(r"(?<![\w-])-*([A-Za-z_][\w-]*)\s*[:=]")
+_ASSIGNED_NAME = re.compile(r"(?<![\w-])-*([A-Za-z_][\w-]*)[\"']?\s*[:=]")
 REDACTED_CHANGE = "secret values changed (redacted)\n"
 _RUN_KEY = os.urandom(32)
 

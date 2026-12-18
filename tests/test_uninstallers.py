@@ -181,7 +181,7 @@ def test_a_file_that_replaces_the_link_after_the_check_is_kept(tmp_path, monkeyp
     assert [p.name for p in tmp_path.iterdir()] == ["raced"]
 
 
-def test_a_held_file_never_replaces_a_newer_file_at_the_path(tmp_path, monkeypatch):
+def test_a_held_file_never_replaces_a_newer_file_at_the_path(tmp_path, monkeypatch, capsys):
     t = make(tmp_path)
     path = tmp_path / "raced"
     path.symlink_to(tmp_path / "gone")
@@ -201,6 +201,8 @@ def test_a_held_file_never_replaces_a_newer_file_at_the_path(tmp_path, monkeypat
     assert path.read_text() == "second"
     held = [p for p in tmp_path.iterdir() if p.name.startswith(".raced.dfctl-stale-")]
     assert [(h / "raced").read_text() for h in held] == ["first"]
+    captured = capsys.readouterr()
+    assert f"Could not remove {held[0]}; move anything in it you want to keep back to {path} by hand." in captured.out + captured.err
 
 
 def test_a_file_left_by_an_earlier_run_is_never_reused_as_the_holding_place(tmp_path):
@@ -217,11 +219,14 @@ def test_a_file_left_by_an_earlier_run_is_never_reused_as_the_holding_place(tmp_
 def test_a_link_whose_target_cannot_be_checked_counts_as_live(tmp_path, monkeypatch):
     t = make(tmp_path)
     (tmp_path / "locked").symlink_to(tmp_path / "gone")
+    real_stat = un.os.stat
 
-    def denied(_self, **_kwargs):
-        raise PermissionError("denied")
+    def denied(target, **kwargs):
+        if Path(target) == tmp_path / "locked" and kwargs.get("follow_symlinks", True):
+            raise PermissionError("denied")
+        return real_stat(target, **kwargs)
 
-    monkeypatch.setattr(un.Path, "exists", denied)
+    monkeypatch.setattr(un.os, "stat", denied)
     assert not un.is_present(t, un.StaleLink(un.HomePath("locked")))
     assert un.remove_action(t, un.StaleLink(un.HomePath("locked"))) is True
     assert (tmp_path / "locked").is_symlink()
