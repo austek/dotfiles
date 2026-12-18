@@ -268,17 +268,28 @@ def _unlink_held(parent: int, name: str) -> bool:
     hold = _new_hold(parent, name)
     if hold is None:
         return False
-    held = f"{hold}/{name}"
+    holder = _open_hold(parent, hold)
+    removed = False
+    if holder is not None:
+        try:
+            removed = _unlink_through(parent, holder, name)
+        finally:
+            os.close(holder)
+    cleared = _cleared(parent, hold)
+    return removed and cleared
+
+
+def _unlink_through(parent: int, holder: int, name: str) -> bool:
+    """Moves `name` from `parent` into `holder`, then unlinks it if it still dangles or puts it back."""
     try:
-        os.rename(name, held, src_dir_fd=parent, dst_dir_fd=parent)
+        os.rename(name, name, src_dir_fd=parent, dst_dir_fd=holder)
     except FileNotFoundError:
-        return _cleared(parent, hold)
+        return True
     except OSError:
-        _cleared(parent, hold)
         return False
-    if _dangles_from(parent, held):
-        return _unlinked(parent, held) and _cleared(parent, hold)
-    return _put_back(parent, held, name) and _cleared(parent, hold)
+    if _held_dangles(parent, holder, name):
+        return _unlinked(holder, name)
+    return _put_back(parent, holder, name)
 
 
 def _new_hold(parent: int, name: str) -> str | None:
@@ -296,25 +307,44 @@ def _new_hold(parent: int, name: str) -> str | None:
     return None
 
 
-def _dangles_from(parent: int, link: str) -> bool:
-    """True only for a symlink at `link` whose target, resolved from `parent` (the link's original directory), is
-    gone; a target that cannot be checked counts as live."""
+def _open_hold(parent: int, hold: str) -> int | None:
+    """A descriptor of the new holding directory, or None when `hold` is now a symlink or not owned by this user."""
     try:
-        target = os.readlink(link, dir_fd=parent)
+        holder = os.open(hold, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    except OSError:
+        return None
+    if _owned(holder):
+        return holder
+    os.close(holder)
+    return None
+
+
+def _owned(descriptor: int) -> bool:
+    try:
+        return os.fstat(descriptor).st_uid == os.getuid()
+    except OSError:
+        return False
+
+
+def _held_dangles(parent: int, holder: int, name: str) -> bool:
+    """True only for a symlink held as `name` whose target, resolved from `parent` (the link's original
+    directory), is gone; a target that cannot be checked counts as live."""
+    try:
+        target = os.readlink(name, dir_fd=holder)
     except OSError:
         return False
     try:
         os.stat(target, dir_fd=parent)
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return True
     except OSError:
         return False
     return False
 
 
-def _unlinked(parent: int, entry: str) -> bool:
+def _unlinked(directory: int, name: str) -> bool:
     try:
-        os.unlink(entry, dir_fd=parent)
+        os.unlink(name, dir_fd=directory)
     except OSError:
         return False
     return True
@@ -328,26 +358,26 @@ def _cleared(parent: int, hold: str) -> bool:
     return True
 
 
-def _put_back(parent: int, held: str, name: str) -> bool:
-    """Restores `held` to `name` without replacing anything that now holds `name`; False leaves `held` in place, and
-    a file may then also be linked at `name`."""
+def _put_back(parent: int, holder: int, name: str) -> bool:
+    """Restores the held `name` to `parent` without replacing anything that now holds `name`; False leaves it held,
+    and a file may then also be linked in `parent`."""
     try:
-        if stat.S_ISDIR(os.stat(held, dir_fd=parent, follow_symlinks=False).st_mode):
-            return _renamed_if_free(parent, held, name)
-        os.link(held, name, src_dir_fd=parent, dst_dir_fd=parent, follow_symlinks=False)
-        os.unlink(held, dir_fd=parent)
+        if stat.S_ISDIR(os.stat(name, dir_fd=holder, follow_symlinks=False).st_mode):
+            return _renamed_if_free(parent, holder, name)
+        os.link(name, name, src_dir_fd=holder, dst_dir_fd=parent, follow_symlinks=False)
+        os.unlink(name, dir_fd=holder)
     except OSError:
         return False
     return True
 
 
-def _renamed_if_free(parent: int, held: str, name: str) -> bool:
+def _renamed_if_free(parent: int, holder: int, name: str) -> bool:
     """Renames a held directory back to `name` when nothing is there; a directory cannot be hard-linked, and a
     rename can only replace an empty directory created after the check, so no content is lost."""
     try:
         os.stat(name, dir_fd=parent, follow_symlinks=False)
     except FileNotFoundError:
-        os.rename(held, name, src_dir_fd=parent, dst_dir_fd=parent)
+        os.rename(name, name, src_dir_fd=holder, dst_dir_fd=parent)
         return True
     return False
 

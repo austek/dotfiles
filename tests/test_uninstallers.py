@@ -269,6 +269,35 @@ def test_a_relative_link_that_replaces_the_stale_link_and_is_live_is_kept(tmp_pa
     assert (tmp_path / "raced").read_text() == "x"
 
 
+def test_a_link_through_a_regular_file_counts_as_dangling(tmp_path):
+    t = make(tmp_path)
+    (tmp_path / "blocker").write_text("x")
+    (tmp_path / "broken").symlink_to("blocker/child")
+    assert un.is_present(t, un.StaleLink(un.HomePath("broken")))
+    assert un.remove_action(t, un.StaleLink(un.HomePath("broken"))) is True
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["blocker"]
+
+
+def test_a_holding_place_swapped_for_a_symlink_is_never_entered(tmp_path, monkeypatch):
+    home, outside = tmp_path / "home", tmp_path / "outside"
+    home.mkdir()
+    outside.mkdir()
+    (home / "raced").symlink_to(home / "gone")
+    (outside / "raced").write_text("never checked")
+    real_open = un.os.open
+
+    def swap_hold_then_open(target, flags, *args, **kwargs):
+        if str(target).startswith(".raced.dfctl-stale-"):
+            (home / target).rmdir()
+            (home / target).symlink_to(outside)
+        return real_open(target, flags, *args, **kwargs)
+
+    monkeypatch.setattr(un.os, "open", swap_hold_then_open)
+    assert un.remove_action(make(home), un.StaleLink(un.HomePath("raced"))) is False
+    assert (outside / "raced").read_text() == "never checked"
+    assert (home / "raced").is_symlink()
+
+
 def test_a_parent_opened_while_swapped_outside_home_is_refused(tmp_path, monkeypatch):
     home, outside = tmp_path / "home", tmp_path / "outside"
     (home / "dir").mkdir(parents=True)
