@@ -2,6 +2,8 @@
 _cl_local() {
   local -a flags=() words=()
   _cl_flags "$@" || return
+  local usage="usage: cl [-H <host>] [--account <name> | --burst] [ls | attach [<name>] | find [<word>...] | new [<project> [<name>]] | account ...]"
+  [[ ${words[1]-} == new ]] && (( ${words[(I)-*]} )) && { print -ru2 -- "$usage"; return 2 }
   case ${words[1]-} in
     '') _cl_pick "" ;;
     ls|list) cl-helper rows | cut -f1 ;;
@@ -9,6 +11,6 @@ _cl_local() {
     find) _cl_pick "" --stopped --all -- "${(@)words[2,-1]}" ;;
     new) _cl_new "${words[2]-}" "${(j: :)words[3,-1]}" $flags ;;
     account) _cl_account "${(@)words[2,-1]}" ;;
-    *) print -ru2 -- "usage: cl [-H <host>] [--account <name> | --burst] [ls | attach [<name>] | find [<word>...] | new [<project> [<name>]] | account ...]"; return 2 ;;
+    *) print -ru2 -- "$usage"; return 2 ;;
   esac
 }

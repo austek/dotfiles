@@ -1,5 +1,5 @@
 # Starts new work: asks for a project under $WORKSPACE_ROOT, an opening skill and, unless given, a session name.
-# The skills offered are the lines of dotfiles/cl-skills.txt in the config directory, when that file exists.
+# The skills offered are the lines of dotfiles/cl-skills.txt in the config directory, else a built-in list.
 # Usage: _cl_new <project|""> <name|""> [<account-flag>...]
 _cl_new() {
   local project skill name=$2

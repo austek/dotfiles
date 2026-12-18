@@ -28,12 +28,12 @@
 | `cl new [<project> [<name>]]` | Picks a project, an opening skill and, unless given, a session name, then starts `claude` in a new tmux session. |
 | `cl find <word>...` | Searches stopped sessions and resumes the pick. |
 | `cl account <sub>` | Manages accounts (`claude-account` is the deprecated name). |
-| `cl -H <host> ...` | Runs the rest of the line as `cl` on an SSH host that has these dotfiles. |
+| `cl -H <host> ...` | Runs the other arguments as `cl` on an SSH host that has these dotfiles. |
 
 - `--account <name>` and `--burst` apply to new and resumed sessions.
 - The skills `cl new` offers come from `~/.config/dotfiles/cl-skills.txt`, one per line, when that file exists.
 - PR rows come from a cache (`~/.cache/dotfiles/cl/prs.json`, refreshed in the background), so a slow GitHub never delays the picker.
-- A session with a running process is attached, never resumed, so no second copy starts. When `claude agents --json` gives no list, the picker shows a warning header, and each resume is marked "may be running" and asks first.
+- A session with a running process is attached, never resumed, so no second copy starts. A resume pick checks again, in case the session started while the picker was open. When `claude agents --json` gives no list, the picker shows a warning header, and each resume is marked "may be running" and asks first.
 - A PR cache older than a day is dropped, so a failing `gh` never leaves old PR rows.
 - Parsed transcripts are cached in `~/.cache/dotfiles/cl/sessions.json` (mode 0600, it holds prompts), so only changed transcripts are read again.
 - `claude` names a tmux session `<folder>[-<account>][-N]` and finds it again through the `@claude_cwd` and `@claude_label` session options. `cl account rename` and `remove` read `@claude_label` to find an account's running sessions.

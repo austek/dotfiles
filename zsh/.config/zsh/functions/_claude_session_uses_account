@@ -3,7 +3,7 @@
 _claude_session_uses_account() {
   local session=$1 name=$2 label recorded
   label=$(tmux show-options -qv -t "=$session:" @claude_label 2>/dev/null)
-  [[ -n $label ]] && { [[ ${label%%-(with|plugins)-*} == $name ]]; return }
+  [[ -n $label ]] && { [[ $label == $name || $label == $name-plugins-<-> || $label == $name-with-*-<-> ]]; return }
   recorded=$(tmux show-environment -t "=$session" DOTFILES_CLAUDE_ACCOUNT 2>/dev/null)
   if [[ $recorded == DOTFILES_CLAUDE_ACCOUNT=* ]]; then
     [[ ${recorded#*=} == $name ]]

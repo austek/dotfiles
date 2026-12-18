@@ -3,7 +3,7 @@
 # Completes cl subcommands, running session names, projects, accounts and the hosts in ~/.ssh/config.
 local context state state_descr line ret=1
 typeset -A opt_args
-local -a names hosts fields subs=(ls attach find new account)
+local -a names hosts fields subs=(ls list attach find new account)
 
 _arguments -C \
   '-H[run on an SSH host]:host:->host' \

@@ -21,10 +21,11 @@ def _line(label, action, name, cwd, target):
     return f"{label}\t{action}\t{name}\t{cwd}\t{target}"
 
 
-def _stubs(tmp_path, rows, pick="head -n 1", tmux_status=0):
+def _stubs(tmp_path, rows, pick="head -n 1", tmux_status=0, running=1):
     table = tmp_path / "rows"
     table.write_text("".join(f"{row}\n" for row in rows))
-    _stub(tmp_path, "cl-helper", f'echo "$*" >>{tmp_path}/helper; cat {table}')
+    helper = f'echo "$*" >>{tmp_path}/helper; [ "$1" = running ] && exit {running}; cat {table}'
+    _stub(tmp_path, "cl-helper", helper)
     _stub(tmp_path, "fzf", f'echo "$*" >>{tmp_path}/fzf; {pick}')
     _stub(tmp_path, "tmux", f'echo "$*" >>{tmp_path}/tmux; exit {tmux_status}')
 
@@ -133,7 +134,7 @@ def test_attach_by_unique_name_skips_the_picker(tmp_path):
     _run(tmp_path, "cl attach old-work")
     assert _log(tmp_path, "fzf") == []
     assert _log(tmp_path, "claude")[0].endswith("--resume abc")
-    assert _log(tmp_path, "helper") == ["rows --running --stopped --all"]
+    assert _log(tmp_path, "helper") == ["rows --running --stopped --all", "running abc"]
 
 
 def test_attach_by_a_shared_name_opens_the_filtered_picker(tmp_path):
@@ -150,7 +151,7 @@ def test_ls_prints_labels_only(tmp_path):
 def test_find_searches_all_stopped_sessions(tmp_path):
     _stubs(tmp_path, [_resume_row(tmp_path)])
     _run(tmp_path, "cl find old work")
-    assert _log(tmp_path, "helper") == ["rows --header enter: open --stopped --all -- old work"]
+    assert _log(tmp_path, "helper") == ["rows --header enter: open --stopped --all -- old work", "running abc"]
 
 
 def _new(tmp_path, typed, skill="echo /next-issue", project="echo g/proj", command="cl new"):
@@ -279,11 +280,21 @@ def test_a_session_that_may_be_running_is_resumed_only_on_yes(tmp_path, reply, s
     assert _log(tmp_path, "claude") == ([f"{work}|1|--resume abc"] if started else [])
 
 
+def test_a_session_started_while_the_picker_was_open_is_not_resumed_again(tmp_path):
+    _stubs(tmp_path, [_resume_row(tmp_path)], running=0)
+    result = _run(tmp_path, "cl")
+    assert result.returncode == 1
+    assert "is running now" in result.stderr
+    assert _log(tmp_path, "helper")[-1] == "running abc"
+    assert _log(tmp_path, "claude") == []
+
+
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
 @pytest.mark.parametrize(
     ("label", "account", "found"),
     [("work", "work", True), ("work-with-idea-77", "work", True), ("work-plugins-12", "work", True),
-     ("work-dev", "work", False)],
+     ("work-dev", "work", False), ("dev-plugins-x", "dev-plugins-x", True),
+     ("team-with-me-plugins-99", "team-with-me", True), ("team-with-me-with-idea-77", "team-with-me", True)],
 )
 def test_a_session_is_found_by_its_label_without_an_environment_record(tmp_path, label, account, found):
     with tempfile.TemporaryDirectory(prefix="cl") as sockets:
@@ -382,6 +393,13 @@ def test_enter_on_an_empty_list_is_not_an_error(tmp_path):
 def test_list_is_the_same_as_ls(tmp_path):
     _stubs(tmp_path, [_resume_row(tmp_path)])
     assert _run(tmp_path, "cl list").stdout == "old  old work\n"
+
+
+def test_an_option_is_not_taken_as_the_session_name(tmp_path):
+    result = _new(tmp_path, "typed", command="cl new proj --model opus")
+    assert result.returncode == 2
+    assert "usage" in result.stderr
+    assert _started(tmp_path) == []
 
 
 def test_new_takes_the_session_name_from_the_command_line(tmp_path):

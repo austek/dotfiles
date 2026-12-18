@@ -88,6 +88,7 @@ def absorb(draft: _Draft, record: dict) -> None:
 
 
 def _may_matter(line: bytes, draft: _Draft) -> bool:
+    """Once cwd and branch are known, skips lines such as tool results."""
     if not (draft.cwd and draft.branch):
         return True
     return bool(NEEDED_RECORD.search(line)) and not TOOL_RESULT.search(line)

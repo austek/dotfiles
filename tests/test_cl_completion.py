@@ -23,6 +23,7 @@ def tab(tmp_path, line):
     ("line", "completed"),
     [
         ("cl att", "cl attach"),
+        ("cl li", "cl list"),
         ("cl attach dot", "cl attach dotfiles-work"),
         ("cl new oss/", "cl new oss/zsh-thing"),
         ("cl -H pi", "cl -H pi-box"),

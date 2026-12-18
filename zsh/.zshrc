@@ -61,6 +61,7 @@ fpath=( ~/.config/zsh/functions "${fpath[@]}" )
 autoload -Uz $fpath[1]/*(:t)
 # --- END NEW FUNCTION LOADING ---
 
+# Hides the helper executables that units call from command completion.
 zstyle ':completion:*:*:-command-:*' ignored-patterns 'claude-(account-link|account-seed|burst-link|env-load|foothold-launch|otel-env)' 'claude_session_find.py'
 
 # Base PATH is defined in .zshenv.

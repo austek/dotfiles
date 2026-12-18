@@ -205,6 +205,13 @@ def test_a_malformed_pull_request_cache_is_ignored(tmp_path, cached):
     assert (result.returncode, result.stdout) == (0, ""), result.stderr
 
 
+@pytest.mark.parametrize(("session", "code"), [("s-run", 0), ("s-old", 1)])
+def test_running_tells_whether_a_session_has_a_process(tmp_path, session, code):
+    _claude(tmp_path, _agent())
+    result = _run(tmp_path, "running", session)
+    assert (result.returncode, result.stdout) == (code, ""), result.stderr
+
+
 def test_control_characters_never_reach_the_terminal(tmp_path):
     _transcript(tmp_path, title="a\u001b]0;x\u0007\u009bb")
     _claude(tmp_path)

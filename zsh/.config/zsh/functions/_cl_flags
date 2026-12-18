@@ -1,4 +1,5 @@
-# Splits a cl line into the caller's flags array (account flags, which may stand anywhere) and words array.
+# Splits a cl line: appends account flags, which may stand anywhere, to flags and the rest to words.
+# The caller declares both arrays.
 _cl_flags() {
   while (( $# )); do
     case $1 in

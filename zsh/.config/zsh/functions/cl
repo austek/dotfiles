@@ -1,6 +1,6 @@
 # One command for Claude Code sessions: pick what needs you, attach or resume it (see _cl_run).
 # --account <name> and --burst choose the account for a resumed or new session.
-# -H <host> runs the rest of the line as cl on that SSH host.
+# -H <host> runs the other arguments as cl on that SSH host.
 # Usage: cl [-H <host>] [--account <name> | --burst] [ls | attach [<name>] | find [<word>...] | new [<project> [<name>]] | account ...]
 cl() {
   local at=${@[(ie)-H]}
