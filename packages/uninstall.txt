@@ -3,3 +3,4 @@ serena
 cozempic
 grafana
 antigravity
+deprecated-commands

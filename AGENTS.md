@@ -6,7 +6,7 @@ Guidance for coding agents working in this repository.
 - `CONTRIBUTING.md` holds the contributor workflow and the "Adding a package" decision guide; this file holds the rules for coding agents, and `docs/agents/` holds the architecture notes. `CLAUDE.md` imports this file; edit `AGENTS.md`.
 - This repository contains personal configuration files (dotfiles) for an Ubuntu-based development environment.
 - It is designed to be automated, preset-aware, and easily deployed on new machines.
-- The core architecture relies on **GNU Stow** to manage symlinks and the `dfctl` Python CLI (`bin/dfctl`, implemented by the `bin/dotfiles_setup/` package, which keeps its name because a package at `bin/dfctl/` would collide with the script) to orchestrate the installation. The old name `dotfiles-setup` is a deprecated shim (`bin/dotfiles-setup`) that prints a notice and runs `dfctl`; the on-disk names `~/.dotfiles-setup-rollback.log`, the `# dotfiles-setup opt-outs v1` header and the `~/.cache/dotfiles-setup` download cache keep the old spelling so existing machines are not orphaned. There is no installer shell script: every step lives in a Python module, and `install_flow.py` lists them in run order.
+- The core architecture relies on **GNU Stow** to manage symlinks and the `dfctl` Python CLI (`bin/dfctl`, implemented by the `bin/dotfiles_setup/` package, which keeps its name because a package at `bin/dfctl/` would collide with the script) to orchestrate the installation. The old name was `dotfiles-setup`; the on-disk names `~/.dotfiles-setup-rollback.log`, the `# dotfiles-setup opt-outs v1` header and the `~/.cache/dotfiles-setup` download cache keep the old spelling so existing machines are not orphaned. There is no installer shell script: every step lives in a Python module, and `install_flow.py` lists them in run order.
 
 ## Reference pages
 
@@ -39,7 +39,7 @@ Read the page for the area you touch before changing it.
 - **Never** hardcode an absolute home directory (`/home/<user>`, `/Users/<user>`). Use `$HOME` or `~`, so the file works on every machine.
 - Inside a JSON hook `command`, write `"$HOME/..."` with **double** quotes. Single quotes stop the shell expanding it, leaving a dead literal path.
 - `~/.zshrc` is a symlink **into this repo**, so any installer that "adds a line to your `.zshrc`" edits the tracked dotfile and it propagates to every machine. After running one, check `git -C ~/.dotfiles diff -- zsh/.zshrc`.
-- `scripts/validate-no-machine-paths.sh` enforces this. It runs in CI and in `dotfiles-backup`, which refuses to commit while it fails.
+- `scripts/validate-no-machine-paths.sh` enforces this. It runs in CI and in `dfctl propose`, which refuses to commit while it fails.
 
 ### Secrets Management
 - True secrets (API keys, tokens) must never be committed and are ignored by Git.
@@ -63,7 +63,7 @@ Read the page for the area you touch before changing it.
 - `mise` is in the default `apt_common.txt` package list and installs from its own apt repository (with `apt/etc/apt/sources.list.d/mise.sources`), but `dfctl` must keep working on a bare machine without it, and the machine's own tools are still installed by `dfctl`, not `mise`.
 
 ### Saving Changes
-- Use `dfctl propose` to save drift in the live checkouts (`~/.dotfiles`, `~/.dotfiles-overlay`): hand edits and lines installers add. Planned changes go through branches and PRs from the `~/Workspace/austek/` clones, never through `propose`. Three deprecated commands still work and print a notice; remove them one release after this lands: `dotfiles-backup [save]` runs `propose`, `dfctl install` runs `apply`, and `dotfiles-setup` forwards its arguments to `dfctl`.
+- Use `dfctl propose` to save drift in the live checkouts (`~/.dotfiles`, `~/.dotfiles-overlay`): hand edits and lines installers add. Planned changes go through branches and PRs from the `~/Workspace/austek/` clones, never through `propose`.
 - `main` is protected (PR + CI required); never push to it directly.
 
 ## Guardrails

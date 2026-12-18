@@ -11,12 +11,10 @@ _claude_parse_args() {
         if [[ -z $name ]] && (( $# > 1 )) && [[ $2 != -- ]]; then name=$2; shift; fi
         [[ -n $name ]] || { print -ru2 -- "claude: --account needs a name"; return 2 }
         accounts+=($name) ;;
-      --mcps|--mcps=*|--with|--with=*)
-        local flag=${1%%=*}
-        local val=${${1#$flag}#=}
-        [[ $flag == --with ]] && print -ru2 -- "claude: --with is deprecated; use --mcps"
+      --mcps|--mcps=*)
+        local val=${${1#--mcps}#=}
         if [[ -z $val ]] && (( $# > 1 )) && [[ $2 != -* ]]; then val=$2; shift; fi
-        if [[ -n $val ]]; then with_names+=(${(s:,:)val}); elif [[ $1 == $flag ]]; then with_bare=1; fi ;;
+        if [[ -n $val ]]; then with_names+=(${(s:,:)val}); elif [[ $1 == --mcps ]]; then with_bare=1; fi ;;
       --plugins|--plugins=*)
         local list=${${1#--plugins}#=}
         if [[ -z $list ]] && (( $# > 1 )) && [[ $2 != -* ]]; then list=$2; shift; fi

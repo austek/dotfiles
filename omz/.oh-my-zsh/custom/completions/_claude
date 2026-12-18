@@ -25,11 +25,11 @@ function _claude {
         [[ $word == -- ]] && break
         case $prev in
             --plugins|--plugins=) [[ $word != -* ]] && given_plugins+=(${(s:,:)word}) ;;
-            --mcps|--mcps=|--with|--with=) [[ $word != -* ]] && given_names+=(${(s:,:)word}) ;;
+            --mcps|--mcps=) [[ $word != -* ]] && given_names+=(${(s:,:)word}) ;;
         esac
         case $word in
             --plugins=*) given_plugins+=(${(s:,:)word#--plugins=}) ;;
-            --mcps=*|--with=*) given_names+=(${(s:,:)word#*=}) ;;
+            --mcps=*) given_names+=(${(s:,:)word#--mcps=}) ;;
         esac
         prev=$word
     done
@@ -41,7 +41,7 @@ function _claude {
 
     case $words[CURRENT-1] in
         --account|--account=) compadd -a accounts; return ;;
-        --mcps|--mcps=|--with|--with=) compset -P '*,'; compadd -a names; return ;;
+        --mcps|--mcps=) compset -P '*,'; compadd -a names; return ;;
         --plugins|--plugins=) compset -P '*,'; compadd -a plugins; return ;;
     esac
     if compset -P '--plugins='; then
@@ -53,7 +53,7 @@ function _claude {
         compadd -a accounts
         return
     fi
-    if compset -P '--mcps=' || compset -P '--with='; then
+    if compset -P '--mcps='; then
         compset -P '*,'
         compadd -a names
         return

@@ -111,7 +111,6 @@ def test_a_plugin_already_given_is_not_offered_again(tmp_path, line):
     [
         "claude --mcps=sonarqube,coralogix,",
         "claude --mcps sonarqube --mcps=coralogix,",
-        "claude --with=sonarqube,coralogix,",
         "claude --mcps= sonarqube,coralogix,",
     ],
 )
@@ -135,7 +134,7 @@ def test_a_name_shared_by_two_marketplaces_is_offered_in_full(tmp_path):
     assert "twin@one" in tab(tmp_path, "claude --plugins=")
 
 
-@pytest.mark.parametrize("line", ["claude --mcps=", "claude --mcps ", "claude --with="])
+@pytest.mark.parametrize("line", ["claude --mcps=", "claude --mcps "])
 def test_with_names_are_offered(tmp_path, line):
     out = tab(tmp_path, line)
     assert all(name in out for name in ("sonarqube", "coralogix", "gdrive"))

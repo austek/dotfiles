@@ -286,18 +286,9 @@ def _deb_removed(ctx: RollbackContext, data: str) -> None:
 
 
 def _overlay_moved(ctx: RollbackContext, data: str) -> None:
-    """The entry is `old|new`. Moves the overlay back and relinks it from the old path."""
-    # Imported here because overlay_migrate imports this module.
-    from dotfiles_setup import overlay_migrate
-
-    old_text, _, new_text = data.partition("|")
-    old, new = Path(old_text), Path(new_text)
-    if old.exists() or not new.is_dir():
-        ctx.t.logger.warn(f"Failed to move {new} back to {old}")
-        return
-    ctx.t.logger.info(f"Moving the overlay back: {new} to {old}")
-    if overlay_migrate.relocate(ctx.t, new, old) is not overlay_migrate.Relocation.MOVED:
-        ctx.t.logger.warn(f"Failed to move {new} back to {old}")
+    """Undo entry `OVERLAY_MOVED`, written as `old|new`. Warns the user and does not move the directory back."""
+    old, _, new = data.partition("|")
+    ctx.t.logger.warn(f"The overlay was moved from {old} to {new}; move it back by hand if you need the old path.")
 
 
 def _flatpak_removed(ctx: RollbackContext, data: str) -> None:

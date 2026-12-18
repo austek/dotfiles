@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 from collections.abc import Collection, Sequence
 from pathlib import Path
 
@@ -10,8 +9,6 @@ from dotfiles_setup import (
     apt_packages,
     config_plans,
     flatpak,
-    overlay,
-    overlay_migrate,
     removals,
     system_check,
     system_steps,
@@ -24,7 +21,6 @@ from dotfiles_setup.system_steps import SystemContext
 from dotfiles_setup.tooling import Tooling
 
 NO_SYSTEM_NOTE = config_plans.NO_SYSTEM_NOTE
-OVERLAY_DEFER_NOTE = "the legacy overlay stays where it is until stow is installed"
 UPGRADE_CHANGE = "apt dist-upgrade and flatpak update (package list is from the local apt cache)"
 FLATPAK_UPDATE_CHANGE = "update all Flatpak apps"
 SKIP_FLATPAK_NOTE = f"skipped: {flatpak.SKIP_ENV} is set"
@@ -135,21 +131,6 @@ def _uninstall_plan(t: Tooling, dotfiles_dir: Path, overlay_root: Path | None, p
             return _uninstall_row(t, names, prune, system)
 
 
-def _overlay_plan() -> StepPlan | None:
-    legacy, new = overlay.LEGACY_OVERLAY_ROOT, overlay.DEFAULT_OVERLAY_ROOT
-    match overlay_migrate.pending_migration():
-        case overlay_migrate.Migration.MOVE if shutil.which("stow") is None and overlay_migrate.needs_stow(legacy):
-            return StepPlan("overlay", 0, 0, note=OVERLAY_DEFER_NOTE)
-        case overlay_migrate.Migration.MOVE:
-            return StepPlan("overlay", 0, 0, change=(f"move {legacy} to {new}",))
-        case overlay_migrate.Migration.LEFTOVER:
-            return StepPlan("overlay", 0, 0, note=f"both {legacy} and {new} exist; {new} is used")
-        case overlay_migrate.Migration.REFUSE_WORKTREE:
-            return StepPlan("overlay", 0, 0, note=f"{legacy} is a linked worktree; apply refuses to move it")
-        case _:
-            return None
-
-
 def build_step_plans(
     t: Tooling, dotfiles_dir: Path, wanted: frozenset[str], pending: Sequence[str],
     *, upgrade: bool, prune: bool, system: str, overlay_root: Path | None, preset_name: str,
@@ -158,7 +139,6 @@ def build_step_plans(
     installed = system_check._installed_packages(ctx) if system != "never" else set()
     installing = wanted - installed if system != "never" else frozenset()
     return (
-        *filter(None, (_overlay_plan(),)),
         config_plans.components_row(ctx, system),
         _apt_plan(ctx, installed, system, upgrade),
         _flatpak_plan(t, wanted, upgrade),

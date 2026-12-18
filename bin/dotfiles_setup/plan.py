@@ -27,8 +27,15 @@ from dotfiles_setup.result import Result
 def _prepare_checkout(logger: Logger, dotfiles_dir: Path) -> Path | None:
     update.restart_if_updated(update.pull_if_behind(dotfiles_dir, logger), logger)
     overlay_root = overlay.find_overlay_root()
+    _warn_retired_overlay(logger, overlay_root)
     update.pull_overlay_if_git(overlay_root, logger)
     return overlay_root
+
+
+def _warn_retired_overlay(logger: Logger, overlay_root: Path | None) -> None:
+    retired = overlay.retired_overlay_left(overlay_root)
+    if retired is not None:
+        logger.warn(f"{retired} is no longer read as the overlay; move it to {overlay.DEFAULT_OVERLAY_ROOT} (see README).")
 
 
 def ensure_identity(args: argparse.Namespace, logger: Logger, overlay_root: Path | None) -> None:

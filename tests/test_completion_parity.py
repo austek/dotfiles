@@ -19,14 +19,9 @@ def _subparsers(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentP
     return found
 
 
-DEPRECATED_ALIASES = {"install", "private"}
-
-
 def _leaf_parsers() -> dict[str, argparse.ArgumentParser]:
     leaves: dict[str, argparse.ArgumentParser] = {}
     for name, parser in _subparsers(build_arg_parser()).items():
-        if name in DEPRECATED_ALIASES:
-            continue
         nested = _subparsers(parser)
         if nested:
             leaves.update({f"{name} {child}": p for child, p in nested.items()})
@@ -59,12 +54,6 @@ def test_bash_completes_every_parser_option(command: str):
     offered = set(complete("dfctl", "_dfctl_completions", words, len(words) - 1))
     missing = _options(_leaf_parsers()[command]) - offered
     assert not missing, f"bash completion lacks {sorted(missing)} for '{command}'"
-
-
-def test_bash_still_completes_the_deprecated_install_alias():
-    words = ["dfctl", "install", "--pre"]
-    offered = complete("dfctl", "_dfctl_completions", words, len(words) - 1)
-    assert "--preset" in offered
 
 
 @pytest.mark.parametrize("command", sorted(_leaf_parsers()))

@@ -3,7 +3,7 @@ from dotfiles_setup import cli
 
 
 def parse(*args):
-    return cli.build_arg_parser().parse_args(["install", *args])
+    return cli.build_arg_parser().parse_args(["apply", *args])
 
 
 def test_the_system_stage_is_decided_by_a_check_unless_a_flag_says_otherwise():

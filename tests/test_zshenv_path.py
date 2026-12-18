@@ -132,9 +132,9 @@ def test_zshenv_skips_a_relative_extras_entry(tmp_path):
     assert "./bin" not in path
 
 
-def test_zshenv_finds_extras_in_a_legacy_overlay_root(tmp_path):
+def test_zshenv_ignores_extras_in_a_legacy_overlay_root(tmp_path):
     path = resolved_path(tmp_path, ["a", "org"], base="~/a\n", extras="~/org\n", extras_root=".dotfiles-private")
-    assert path[:2] == ["~/a", "~/org"]
+    assert "~/org" not in path
 
 
 def test_zshenv_finds_extras_in_the_local_overlay_root(tmp_path):

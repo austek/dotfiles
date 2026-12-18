@@ -8,17 +8,16 @@ from dotfiles_setup.overlay import (
     load_preset_settings,
     merge_settings,
     overlay_package_names,
+    retired_overlay_left,
 )
 
 
 @pytest.fixture
 def roots(tmp_path, monkeypatch):
-    """Points every overlay location at a missing path under tmp_path and clears both override variables."""
-    for variable in ("DOTFILES_OVERLAY_ROOT", "DOTFILES_PRIVATE_ROOT"):
-        monkeypatch.delenv(variable, raising=False)
-    found = {name: tmp_path / name for name in ("overlay", "legacy", "local")}
+    """Points every overlay location at a missing path under tmp_path and clears the override variable."""
+    monkeypatch.delenv("DOTFILES_OVERLAY_ROOT", raising=False)
+    found = {name: tmp_path / name for name in ("overlay", "local")}
     monkeypatch.setattr("dotfiles_setup.overlay.DEFAULT_OVERLAY_ROOT", found["overlay"])
-    monkeypatch.setattr("dotfiles_setup.overlay.LEGACY_OVERLAY_ROOT", found["legacy"])
     monkeypatch.setattr("dotfiles_setup.overlay.LOCAL_OVERLAY_ROOT", found["local"])
     return found
 
@@ -35,20 +34,11 @@ def test_find_overlay_root_prefers_env_override(roots, tmp_path, monkeypatch):
     assert find_overlay_root() == override
 
 
-def test_find_overlay_root_still_honours_the_legacy_override_variable(roots, tmp_path, monkeypatch):
+def test_the_removed_legacy_override_variable_is_ignored(roots, tmp_path, monkeypatch):
     override = tmp_path / "custom-private"
     override.mkdir()
     monkeypatch.setenv("DOTFILES_PRIVATE_ROOT", str(override))
-    assert find_overlay_root() == override
-
-
-def test_the_overlay_variable_wins_over_the_legacy_one(roots, tmp_path, monkeypatch):
-    new, old = tmp_path / "new", tmp_path / "old"
-    new.mkdir()
-    old.mkdir()
-    monkeypatch.setenv("DOTFILES_OVERLAY_ROOT", str(new))
-    monkeypatch.setenv("DOTFILES_PRIVATE_ROOT", str(old))
-    assert find_overlay_root() == new
+    assert find_overlay_root() is None
 
 
 def test_an_override_that_does_not_exist_means_no_overlay_not_a_fallback(roots, tmp_path, monkeypatch):
@@ -62,22 +52,31 @@ def test_find_overlay_root_falls_back_to_default_sibling(roots):
     assert find_overlay_root() == roots["overlay"]
 
 
-def test_find_overlay_root_falls_back_to_the_legacy_private_checkout(roots):
-    roots["legacy"].mkdir()
-    assert find_overlay_root() == roots["legacy"]
+def test_a_legacy_private_checkout_is_not_an_overlay(roots):
+    (Path.home() / ".dotfiles-private").mkdir()
+    assert find_overlay_root() is None
 
 
-def test_the_overlay_checkout_wins_over_the_legacy_one(roots):
+def test_a_left_over_retired_checkout_is_reported(roots):
+    retired = Path.home() / ".dotfiles-private"
+    assert retired_overlay_left(None) is None
+    retired.mkdir()
+    assert retired_overlay_left(None) == retired
     roots["overlay"].mkdir()
-    roots["legacy"].mkdir()
-    assert find_overlay_root() == roots["overlay"]
+    assert retired_overlay_left(roots["overlay"]) == retired
+
+
+def test_a_retired_checkout_in_use_through_the_override_is_not_reported(roots):
+    retired = Path.home() / ".dotfiles-private"
+    retired.mkdir()
+    assert retired_overlay_left(retired) is None
 
 
 def test_the_local_overlay_is_the_last_resort(roots):
     roots["local"].mkdir()
     assert find_overlay_root() == roots["local"]
-    roots["legacy"].mkdir()
-    assert find_overlay_root() == roots["legacy"]
+    roots["overlay"].mkdir()
+    assert find_overlay_root() == roots["overlay"]
 
 
 def test_overlay_package_names_empty_without_overlay_root():

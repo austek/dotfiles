@@ -18,11 +18,10 @@ def isolated_home(tmp_path_factory, monkeypatch):
     """Points HOME and every overlay location at a throwaway home, so no test can touch a real overlay checkout."""
     home = tmp_path_factory.mktemp("home")
     monkeypatch.setenv("HOME", str(home))
-    for variable in (overlay.OVERLAY_ROOT_VARIABLE, overlay.LEGACY_ROOT_VARIABLE):
-        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.delenv(overlay.OVERLAY_ROOT_VARIABLE, raising=False)
     monkeypatch.setattr(overlay, "DEFAULT_OVERLAY_ROOT", home / ".dotfiles-overlay")
-    monkeypatch.setattr(overlay, "LEGACY_OVERLAY_ROOT", home / ".dotfiles-private")
     monkeypatch.setattr(overlay, "LOCAL_OVERLAY_ROOT", home / ".config" / "dotfiles" / "local-overlay")
+    monkeypatch.setattr(overlay, "RETIRED_OVERLAY_ROOT", home / ".dotfiles-private")
 
 
 @pytest.fixture(autouse=True)
@@ -120,7 +119,7 @@ def flow_calls(monkeypatch):
 def isolated_dotfiles(tmp_path, monkeypatch, flow_calls, plugin_updates, foothold_syncs, doctor_reports):
     """A minimal fake dotfiles_dir with one preset + its package files, plus
     state/overlay redirected into tmp_path so tests never touch the real
-    machine's ~/.config/dotfiles or ~/.dotfiles-private."""
+    machine's ~/.config/dotfiles or ~/.dotfiles-overlay."""
     dotfiles_dir = tmp_path / "dotfiles"
     (dotfiles_dir / "presets").mkdir(parents=True)
     (dotfiles_dir / "packages").mkdir(parents=True)

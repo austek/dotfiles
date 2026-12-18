@@ -1,8 +1,7 @@
 """Detects an optional local-overlay root — a sibling overlay repo, or a bare
 local directory — and merges its content over the public repo's generic
 defaults. One mechanism serves a stranger's plain fork (no overlay found)
-and a work machine with ~/.dotfiles-overlay cloned alongside alike.
-The names it used before the rename (~/.dotfiles-private, DOTFILES_PRIVATE_ROOT) still resolve."""
+and a work machine with ~/.dotfiles-overlay cloned alongside alike."""
 from __future__ import annotations
 
 import functools
@@ -15,20 +14,25 @@ from typing import Any
 from dotfiles_setup.presets import package_names
 
 DEFAULT_OVERLAY_ROOT = Path.home() / ".dotfiles-overlay"
-LEGACY_OVERLAY_ROOT = Path.home() / ".dotfiles-private"
 LOCAL_OVERLAY_ROOT = Path.home() / ".config" / "dotfiles" / "local-overlay"
 OVERLAY_ROOT_VARIABLE = "DOTFILES_OVERLAY_ROOT"
-LEGACY_ROOT_VARIABLE = "DOTFILES_PRIVATE_ROOT"
+RETIRED_OVERLAY_ROOT = Path.home() / ".dotfiles-private"
 
 
 def find_overlay_root() -> Path | None:
     """An override variable wins even when its path is missing, which means no overlay rather than a fallback."""
-    for variable in (OVERLAY_ROOT_VARIABLE, LEGACY_ROOT_VARIABLE):
-        override = os.environ.get(variable)
-        if override:
-            candidate = Path(override)
-            return candidate if candidate.is_dir() else None
-    return next((root for root in (DEFAULT_OVERLAY_ROOT, LEGACY_OVERLAY_ROOT, LOCAL_OVERLAY_ROOT) if root.is_dir()), None)
+    override = os.environ.get(OVERLAY_ROOT_VARIABLE)
+    if override:
+        candidate = Path(override)
+        return candidate if candidate.is_dir() else None
+    return next((root for root in (DEFAULT_OVERLAY_ROOT, LOCAL_OVERLAY_ROOT) if root.is_dir()), None)
+
+
+def retired_overlay_left(overlay_root: Path | None) -> Path | None:
+    """Returns `RETIRED_OVERLAY_ROOT` when it is a directory and differs from `overlay_root`, else `None`."""
+    retired = RETIRED_OVERLAY_ROOT
+    in_use = overlay_root is not None and overlay_root.resolve() == retired.resolve()
+    return retired if retired.is_dir() and not in_use else None
 
 
 def overlay_package_names(overlay_root: Path | None, preset_name: str) -> tuple[str, ...]:

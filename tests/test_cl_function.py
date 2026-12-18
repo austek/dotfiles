@@ -256,20 +256,6 @@ def test_cl_account_runs_the_account_command(tmp_path):
     assert (result.stdout, result.stderr) == ("w --label a=b\n", "")
 
 
-def test_old_account_command_still_works_and_names_the_new_one(tmp_path):
-    _stub(tmp_path, "jq", "exit 0")
-    result = _run(tmp_path, '_claude_account_ls() { print -r -- listed }; claude-account ls')
-    assert result.stdout == "listed\n"
-    assert "cl account" in result.stderr
-
-
-def test_old_session_find_still_works_and_names_the_new_one(tmp_path):
-    command = [str(FUNCTIONS.parents[3] / "bin" / "claude-session-find"), "--root", str(tmp_path)]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=20, check=False)
-    assert "cl find" in result.stderr
-    assert "Traceback" not in result.stderr
-
-
 @pytest.mark.parametrize(("reply", "started"), [("y", True), ("n", False), ("", False)])
 def test_a_session_that_may_be_running_is_resumed_only_on_yes(tmp_path, reply, started):
     work = tmp_path / "work"

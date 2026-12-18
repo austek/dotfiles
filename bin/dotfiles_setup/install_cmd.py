@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import sys
 from typing import Any
 
@@ -12,7 +11,6 @@ from dotfiles_setup import (
     foothold,
     install_flow,
     overlay,
-    overlay_migrate,
     path_dirs,
     rollback,
     state,
@@ -132,17 +130,12 @@ def _apply_with_path(
     args: argparse.Namespace, logger: Logger, env: Env, plan: _Install, path_entries: tuple[str, ...],
 ) -> int:
     t = _tooling(logger, env)
-    if _overlay_refused(args, t):
-        return 1
     plans = _step_plans(args, t, plan)
     stop = _confirmed(args, t, plans)
     if stop is not None:
         return stop
-    moved = _migrated(args, t, plan)
-    if moved is None:
-        return 1
-    ensure_identity(args, logger, moved.overlay_root)
-    return _approve_and_run(args, logger, env, moved, path_entries, plans)
+    ensure_identity(args, logger, plan.overlay_root)
+    return _approve_and_run(args, logger, env, plan, path_entries, plans)
 
 
 def _approve_and_run(
@@ -159,20 +152,6 @@ def _approve_and_run(
             _write_claude_settings(logger, claude_settings, env)
             inputs = _flow_inputs(t, env, plan, args, approved, plans)
             return _run_flow(args, env, plan, claude_settings, path_entries, inputs)
-
-
-def _overlay_refused(args: argparse.Namespace, t: tooling.Tooling) -> bool:
-    refused = overlay_migrate.pending_migration() is overlay_migrate.Migration.REFUSE_WORKTREE
-    return refused and not args.dry_run and not overlay_migrate.refuse_worktree(t)
-
-
-def _migrated(args: argparse.Namespace, t: tooling.Tooling, plan: _Install) -> _Install | None:
-    """The plan with the overlay path as it is after the move; None when the migration fails."""
-    if args.dry_run:
-        return plan
-    if not overlay_migrate.migrate_legacy_overlay(t, rollback.RollbackLog.for_home(t.home)):
-        return None
-    return dataclasses.replace(plan, overlay_root=overlay.find_overlay_root())
 
 
 def _step_plans(args: argparse.Namespace, t: tooling.Tooling, plan: _Install) -> tuple[StepPlan, ...]:

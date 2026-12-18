@@ -1,10 +1,13 @@
 """Removes the tools `packages/uninstall.txt` names, through a fixed registry of tested actions; the file never names a command or path."""
 from __future__ import annotations
 
+import errno
 import json
 import os
+import secrets
 import shutil
-from collections.abc import Sequence
+import stat
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -15,6 +18,7 @@ from dotfiles_setup.tooling import Tooling
 BASE_FILE = Path("packages") / "uninstall.txt"
 EXTRAS_FILE = Path("packages") / "uninstall_extra.txt"
 SYSTEM_ROOT = Path("/")
+HOLD_ATTEMPTS = 100
 APPLICATIONS_DIR = "usr/share/applications"
 ICON_THEME = "usr/share/icons/hicolor"
 ICON_DIR = f"{ICON_THEME}/512x512/apps"
@@ -45,6 +49,13 @@ class HomePath:
         path = PurePosixPath(self.relative)
         if not path.parts or path.is_absolute() or ".." in path.parts:
             raise ValueError(f"HomePath needs a non-empty relative path without '..': {self.relative!r}")
+
+
+@dataclass(frozen=True)
+class StaleLink:
+    """A symlink under `$HOME` whose target is gone, such as the stow link of a file the repo deleted."""
+
+    link: HomePath
 
 
 def _require_bare_name(kind: str, name: str) -> None:
@@ -90,7 +101,7 @@ class MarkedInstall:
     files: tuple[SystemPath, ...]
 
 
-type Action = UvTool | PipxTool | ClaudeMcp | HomePath | UserBinary | CacheDir | SystemPath | MarkedInstall
+type Action = UvTool | PipxTool | ClaudeMcp | HomePath | StaleLink | UserBinary | CacheDir | SystemPath | MarkedInstall
 
 REGISTRY: dict[str, tuple[Action, ...]] = {
     "serena": (UvTool("serena-agent"), PipxTool("serena-agent"), ClaudeMcp("serena"), HomePath(".serena")),
@@ -111,6 +122,12 @@ REGISTRY: dict[str, tuple[Action, ...]] = {
         )),
         CacheDir("antigravity-ide"),
     ),
+    "deprecated-commands": tuple(StaleLink(HomePath(relative)) for relative in (
+        ".config/zsh/functions/claude-account",
+        ".config/zsh/completions/_dotfiles-backup",
+        ".local/share/bash-completion/completions/dotfiles-backup",
+        ".oh-my-zsh/custom/completions/_claude-account",
+    )),
 }
 
 
@@ -166,6 +183,8 @@ def is_present(t: Tooling, action: Action) -> bool:
         case HomePath(relative=relative):
             path = t.home / relative
             return path.exists() or path.is_symlink()
+        case StaleLink(link=link):
+            return _dangles(t.home / link.relative)
         case UserBinary(name=name):
             path = user_bin_dir(t) / name
             return path.exists() or path.is_symlink()
@@ -198,6 +217,181 @@ def _remove_path(home: Path, path: Path) -> bool:
     except OSError:
         return False
     return True
+
+
+def _dangles(path: Path) -> bool:
+    """True only for a symlink whose target is gone or loops; a target that cannot be checked counts as live."""
+    try:
+        return path.is_symlink() and _missing(lambda: os.stat(path))
+    except OSError:
+        return False
+
+
+def _missing(check: Callable[[], object]) -> bool:
+    """True when `check` fails because a path component is gone, is not a directory, or loops; any other failure
+    counts as live, because the target cannot be shown to be gone."""
+    try:
+        check()
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError as error:
+        return error.errno == errno.ELOOP
+    return False
+
+
+def _unlink_stale(t: Tooling, path: Path) -> bool:
+    """Removes `path` only when it is a dangling symlink and its parent resolves under `t.home`.
+
+    Returns False when refused, when the removal fails, or when an object moved aside cannot be restored or
+    unlinked (it then stays in a `.<name>.dfctl-stale-*` directory beside `path`, which a warning names); True otherwise,
+    including when `path` is absent. Once the parent is opened and checked, every step works through that one
+    descriptor, so a parent swapped later cannot redirect them; the path is first moved into a new private
+    directory, so a file that replaces the link after the check is kept."""
+    if not _dangles(path):
+        return True
+    parent = _open_parent(t.home, path)
+    if parent is None:
+        return False
+    try:
+        removed, left = _unlink_held(parent, path.name)
+    finally:
+        os.close(parent)
+    if left is not None:
+        t.logger.warn(f"Could not remove {path.parent / left}; move anything in it you want to keep back to {path} by hand.")
+    return removed and left is None
+
+
+def _open_parent(home: Path, path: Path) -> int | None:
+    """A descriptor of `path.parent`, or None unless it is the directory that resolves under `home`."""
+    try:
+        parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return None
+    if _resolves_under(home, path.parent, parent):
+        return parent
+    os.close(parent)
+    return None
+
+
+def _resolves_under(home: Path, directory: Path, opened: int) -> bool:
+    try:
+        resolved = directory.resolve()
+        return resolved.is_relative_to(home.resolve()) and os.path.samestat(os.fstat(opened), os.stat(resolved))
+    except OSError:
+        return False
+
+
+def _unlink_held(parent: int, name: str) -> tuple[bool, str | None]:
+    """Whether `name` was unlinked, put back, or already absent, and the holding directory's name when it is left in `parent`."""
+    hold = _new_hold(parent, name)
+    if hold is None:
+        return False, None
+    holder = _open_hold(parent, hold)
+    removed = False
+    if holder is not None:
+        try:
+            removed = _unlink_through(parent, holder, name)
+        finally:
+            os.close(holder)
+    return removed, None if _cleared(parent, hold) else hold
+
+
+def _unlink_through(parent: int, holder: int, name: str) -> bool:
+    """Moves `name` from `parent` into `holder`, then unlinks it if it still dangles or puts it back; True without
+    a move only when `name` is already gone, not when the holding directory was removed."""
+    try:
+        os.rename(name, name, src_dir_fd=parent, dst_dir_fd=holder)
+    except FileNotFoundError:
+        return _missing(lambda: os.stat(name, dir_fd=parent, follow_symlinks=False))
+    except OSError:
+        return False
+    if _held_dangles(parent, holder, name):
+        return _unlinked(holder, name)
+    return _put_back(parent, holder, name)
+
+
+def _new_hold(parent: int, name: str) -> str | None:
+    """Creates a new private directory in `parent` and returns its name, or None when none can be created; never
+    reuses one left by an earlier run."""
+    for _ in range(HOLD_ATTEMPTS):
+        hold = f".{name}.dfctl-stale-{secrets.token_hex(4)}"
+        try:
+            os.mkdir(hold, 0o700, dir_fd=parent)
+        except FileExistsError:
+            continue
+        except OSError:
+            return None
+        return hold
+    return None
+
+
+def _open_hold(parent: int, hold: str) -> int | None:
+    """A descriptor of the new holding directory, or None when `hold` is now a symlink or not owned by this user."""
+    try:
+        holder = os.open(hold, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+    except OSError:
+        return None
+    if _owned(holder):
+        return holder
+    os.close(holder)
+    return None
+
+
+def _owned(descriptor: int) -> bool:
+    try:
+        return os.fstat(descriptor).st_uid == os.getuid()
+    except OSError:
+        return False
+
+
+def _held_dangles(parent: int, holder: int, name: str) -> bool:
+    """True only for a symlink held as `name` whose target, resolved from `parent` (the link's original
+    directory), is gone or loops, as `_dangles` judges it; a target that cannot be checked counts as live."""
+    try:
+        target = os.readlink(name, dir_fd=holder)
+    except OSError:
+        return False
+    return _missing(lambda: os.stat(target, dir_fd=parent))
+
+
+def _unlinked(directory: int, name: str) -> bool:
+    try:
+        os.unlink(name, dir_fd=directory)
+    except OSError:
+        return False
+    return True
+
+
+def _cleared(parent: int, hold: str) -> bool:
+    try:
+        os.rmdir(hold, dir_fd=parent)
+    except OSError:
+        return False
+    return True
+
+
+def _put_back(parent: int, holder: int, name: str) -> bool:
+    """Restores the held `name` to `parent` without replacing anything that now holds `name`; False leaves it held,
+    and a file may then also be linked in `parent`."""
+    try:
+        if stat.S_ISDIR(os.stat(name, dir_fd=holder, follow_symlinks=False).st_mode):
+            return _renamed_if_free(parent, holder, name)
+        os.link(name, name, src_dir_fd=holder, dst_dir_fd=parent, follow_symlinks=False)
+        os.unlink(name, dir_fd=holder)
+    except OSError:
+        return False
+    return True
+
+
+def _renamed_if_free(parent: int, holder: int, name: str) -> bool:
+    """Renames a held directory back to `name` when nothing is there; a directory cannot be hard-linked, and a
+    rename can only replace an empty directory created after the check, so no content is lost."""
+    try:
+        os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        os.rename(name, name, src_dir_fd=holder, dst_dir_fd=parent)
+        return True
+    return False
 
 
 def _cache_refresh(parent: str) -> list[str] | None:
@@ -244,6 +438,8 @@ def remove_action(t: Tooling, action: Action) -> bool:
             return t.run(["claude", "mcp", "remove", name, "--scope", "user"], capture_output=True, env=main_config).returncode == 0
         case HomePath(relative=relative):
             return _remove_path(t.home, t.home / relative)
+        case StaleLink(link=link):
+            return _unlink_stale(t, t.home / link.relative)
         case UserBinary(name=name):
             return _remove_path(t.home, user_bin_dir(t) / name)
         case CacheDir(tool=tool):
