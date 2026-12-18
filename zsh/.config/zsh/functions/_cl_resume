@@ -1,0 +1,14 @@
+# Resumes a stopped session, unless it runs by now. Confirms first for `ask`, or when the running state is unknown.
+# Usage: _cl_resume <resume|ask> <name> <directory> <session-id> [<account-flag>...]
+_cl_resume() {
+  local action=$1 name=$2 dir=$3 session=$4
+  shift 4
+  cl-helper running "$session"
+  case $? in
+    0) print -ru2 -- "cl: '$name' is running now; run cl again to attach"; return 1 ;;
+    1) ;;
+    *) action=ask ;;
+  esac
+  [[ $action == resume ]] || _cl_confirm "$name" || return 1
+  _cl_start "$dir" "$@" --resume "$session"
+}

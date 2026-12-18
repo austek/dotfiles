@@ -1,0 +1,32 @@
+#compdef cl
+
+# Completes cl subcommands, running session names, projects, accounts and the hosts in ~/.ssh/config.
+local context state state_descr line ret=1
+typeset -A opt_args
+local -a names hosts fields subs=(ls list attach find new account)
+
+_arguments -C \
+  '-H[run on an SSH host]:host:->host' \
+  '(--account)--burst[use the burst account]' \
+  '(--burst)--account[use an account]:account:->account' \
+  '1: :->command' \
+  '*:: :->args' && ret=0
+
+case $state in
+  command) compadd -a subs && ret=0 ;;
+  account) names=(main ~/.claude-*(N/:t:s/.claude-/)); compadd -a names && ret=0 ;;
+  host)
+    while read -r line; do
+      fields=(${=line})
+      [[ ${(L)fields[1]-} == host ]] && hosts+=(${fields[2,-1]:#*[*?!]*})
+    done < <(cat ~/.ssh/config 2>/dev/null)
+    compadd -a hosts && ret=0 ;;
+  args)
+    case $words[1] in
+      attach) names=(${(f)"$(cl-helper rows --running 2>/dev/null | cut -f3)"}); compadd -a names && ret=0 ;;
+      new) (( CURRENT == 2 )) || return
+        names=(${WORKSPACE_ROOT:-$HOME/Workspace}/*/*(N/)); names=(${names/(#m)*/${MATCH:h:t}/${MATCH:t}}); compadd -a names && ret=0 ;;
+      account) _claude-account && ret=0 ;;
+    esac ;;
+esac
+return ret

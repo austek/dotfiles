@@ -1,0 +1,6 @@
+# True when a session holds the name and does not carry this launch's token.
+# Usage: _claude_tmux_taken <session> <token>
+_claude_tmux_taken() {
+  tmux has-session -t "=$1" 2>/dev/null &&
+    [[ $(tmux show-environment -t "=$1" DOTFILES_CLAUDE_LAUNCH 2>/dev/null) != DOTFILES_CLAUDE_LAUNCH=$2 ]]
+}

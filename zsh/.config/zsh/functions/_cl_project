@@ -1,0 +1,12 @@
+# Prints group/name of the one project the query names, else of the one picked in fzf.
+# Usage: _cl_project <root> <query>
+_cl_project() {
+  local root=$1 query=$2
+  local -a projects=($root/*/*(N/))
+  projects=(${projects#$root/})
+  (( $#projects )) || { print -ru2 -- "cl: no project under $root"; return 1 }
+  local -a named=(${(M)projects:#(|*/)$query})
+  (( $#named == 1 )) && { print -r -- $named[1]; return }
+  _cl_need_fzf || return
+  print -rl -- $projects | fzf --layout=reverse --prompt 'project> ' ${query:+--query} ${query:+"$query"}
+}

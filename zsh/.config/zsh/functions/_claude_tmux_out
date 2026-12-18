@@ -1,0 +1,5 @@
+# Prints the file that holds a tmux session's last screen, or nothing without XDG_RUNTIME_DIR.
+# Usage: _claude_tmux_out <session name>
+_claude_tmux_out() {
+  print -r -- ${XDG_RUNTIME_DIR:+$XDG_RUNTIME_DIR/claude-tmux-$1.out}
+}

@@ -1,0 +1,15 @@
+# Prints <id>:<name> of the first detached tmux session of this directory with the label and account, if there is one.
+# While the tmux server runs, the id stays with its session, unlike the name, which a later session can take.
+# Usage: _claude_tmux_detached <label> <account>
+_claude_tmux_detached() {
+  local candidate id
+  for candidate in ${(f)"$(tmux -u list-sessions -F '#{session_id}:#S' 2>/dev/null)"}; do
+    id=${candidate%%:*}
+    [[ $(tmux -u display-message -p -t "$id" '#{session_attached}') == 0 &&
+       $(tmux -u show-options -qv -t "$id" @claude_label) == "$1" &&
+       $(tmux -u show-options -qv -t "$id" @claude_account) == "$2" &&
+       $(tmux -u show-options -qv -t "$id" @claude_cwd) == "$PWD" ]] || continue
+    print -r -- $candidate
+    return
+  done
+}

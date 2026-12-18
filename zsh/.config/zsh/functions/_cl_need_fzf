@@ -1,0 +1,4 @@
+# Fails, naming the package to install, when fzf is missing.
+_cl_need_fzf() {
+  (( $+commands[fzf] )) || { print -ru2 -- "cl: fzf is missing; install the fzf package (dfctl apply)"; return 127 }
+}

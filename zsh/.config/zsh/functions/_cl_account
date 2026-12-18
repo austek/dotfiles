@@ -1,0 +1,11 @@
+# Runs one account subcommand (see cl account). Each _claude_account_<sub> prints its own usage.
+_cl_account() {
+  local sub=${1:-}
+  (( $# )) && shift
+  case $sub in
+    create|update|rename|remove|ls)
+      (( $+commands[jq] )) || { print -ru2 -- "claude-account: jq is required"; return 1 }
+      _claude_account_$sub "$@" ;;
+    *) print -ru2 -- "Usage: cl account create|update|rename|remove|ls ... (cl account <sub> with no arguments explains it)"; return 2 ;;
+  esac
+}

@@ -1,0 +1,8 @@
+# Asks before resuming a session that may be running already. Anything but y means no.
+# Usage: _cl_confirm <name>
+_cl_confirm() {
+  local reply
+  print -nu2 -- "cl: '$1' may be running already. Resume a second copy? [y/N] "
+  read -r reply
+  [[ $reply == [yY] ]]
+}

@@ -1,0 +1,16 @@
+# Attaches or resumes the session with this name; anything but one match opens the picker filtered by it.
+# Usage: _cl_named <name>
+_cl_named() {
+  local name=$1
+  local -a source=(--running --stopped --all)
+  [[ -n $name ]] || { _cl_pick ""; return }
+  local -a found=()
+  local line
+  for line in ${(f)"$(cl-helper rows $source)"}; do
+    local -a field=("${(@ps:\t:)line}")
+    [[ $field[3] == $name ]] && found+=("$line")
+  done
+  (( $#found == 1 )) && { _cl_run "$found[1]" $flags; return }
+  # fzf reads a space as "and", so the name's words match a title that has spaces.
+  _cl_pick "${name//-/ }" $source
+}

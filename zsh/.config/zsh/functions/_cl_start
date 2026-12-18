@@ -1,0 +1,10 @@
+# Changes the shell to a directory and starts Claude Code there.
+# Outside tmux it always starts a new tmux session and never reattaches one.
+# Usage: _cl_start <dir> [<claude-arg>...]
+_cl_start() {
+  local dir=$1
+  shift
+  [[ -d $dir ]] || { print -ru2 -- "cl: no such directory: $dir"; return 1 }
+  cd -- $dir || return
+  DOTFILES_CLAUDE_TMUX_NEW=1 claude "$@"
+}

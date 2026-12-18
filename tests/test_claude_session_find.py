@@ -55,6 +55,13 @@ def test_content_blocks_count_but_tool_results_sidechains_and_meta_do_not(tmp_pa
     assert not any(_search(tmp_path, word) for word in ("secretoutput", "sidechainword", "metaword"))
 
 
+def test_typed_text_beside_a_tool_result_counts_in_a_later_record(tmp_path):
+    blocks = _user([{"type": "text", "text": "typed words"}, {"type": "tool_result", "content": "secretoutput"}])
+    _write(tmp_path, "p", "s1", [_user("first"), blocks])
+    assert _search(tmp_path, "typed")
+    assert not _search(tmp_path, "secretoutput")
+
+
 def test_meta_and_sidechain_records_supply_no_directory_or_branch(tmp_path):
     noise = [_user("m", cwd="/meta/dir", branch="meta-branch", isMeta=True),
              _user("s", cwd="/side/dir", branch="side-branch", isSidechain=True)]
@@ -106,3 +113,10 @@ def test_cli_exits_1_without_a_match_and_2_without_a_root(tmp_path):
     missing = subprocess.run([str(SCRIPT), "--root", str(tmp_path / "nope")], capture_output=True, text=True, check=False, timeout=30)
     assert (none.returncode, missing.returncode) == (1, 2)
     assert "no such directory" in missing.stderr
+
+
+def test_a_session_copied_to_a_second_project_is_listed_once_from_the_matching_dir(tmp_path):
+    _write(tmp_path, "-work-repo", "s1", [_user("new", cwd="/work/repo")], mtime=1)
+    _write(tmp_path, "-work-old", "s1", [_user("old", cwd="/work/repo")], mtime=2)
+    found = _search(tmp_path)
+    assert [(s.id, s.prompts) for s in found] == [("s1", ("new",))]

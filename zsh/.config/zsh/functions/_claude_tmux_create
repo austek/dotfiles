@@ -1,0 +1,14 @@
+# Creates and attaches a tmux session under a free name, trying the next one if another launch takes it first.
+# Gives up after a few taken names and returns the last failure.
+# Usage: _claude_tmux_create <label> <account> <command> [args...]
+_claude_tmux_create() {
+  local label=$1 account=$2 token=$$-$RANDOM-$RANDOM session rc
+  shift 2
+  repeat 5; do
+    session=$(_claude_tmux_free_name "$account")
+    _claude_tmux_new "$session" "$label" "$account" "$token" "$@"
+    rc=$?
+    (( rc )) && _claude_tmux_taken "$session" "$token" || break
+  done
+  return $rc
+}

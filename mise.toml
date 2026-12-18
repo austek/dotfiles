@@ -34,6 +34,7 @@ run = [
 [tasks.completions]
 description = "Syntax-check the zsh and bash completions"
 run = [
+  "zsh -n zsh/.config/zsh/completions/_cl",
   "zsh -n zsh/.config/zsh/completions/_dfctl",
   "zsh -n zsh/.config/zsh/completions/_dotfiles-backup",
   "zsh -n omz/.oh-my-zsh/custom/completions/_registry",

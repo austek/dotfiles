@@ -1,0 +1,15 @@
+# One command for Claude Code sessions: pick what needs you, attach or resume it (see _cl_run).
+# --account <name> and --burst choose the account for a resumed or new session.
+# -H <host> runs the other arguments as cl on that SSH host.
+# Usage: cl [-H <host>] [--account <name> | --burst] [ls | attach [<name>] | find [<word>...] | new [<project> [<name>]] | account ...]
+cl() {
+  local at=${@[(ie)-H]}
+  if (( at <= $# )); then
+    [[ -n ${@[at+1]-} ]] || { print -ru2 -- "cl: -H needs a host"; return 2 }
+    _cl_remote "${@[at+1]}" "${(@)@[1,at-1]}" "${(@)@[at+2,-1]}"
+  elif [[ ${1-} == account ]]; then
+    _cl_account "${(@)@[2,-1]}"
+  else
+    _cl_local "$@"
+  fi
+}

@@ -1,0 +1,15 @@
+# Creates and attaches the tmux session, and records what runs in it.
+# A name that is already in use fails instead of attaching to that session.
+# The token tags the session so that _claude_tmux_taken can tell it from another launch's.
+# Usage: _claude_tmux_new <session> <label> <account> <token> <command> [args...]
+_claude_tmux_new() {
+  local session=$1 label=$2 account=$3 token=$4
+  shift 4
+  local out=$(_claude_tmux_out "$session")
+  # tmux restores the old screen when the session ends, so the pane's last screen is captured
+  # while a client is attached and printed afterwards. Without XDG_RUNTIME_DIR nothing is captured.
+  _claude_tmux_show "$out" "=$session" new-session -e DOTFILES_CLAUDE_LAUNCH=$token -s "$session" -- sh -c \
+    'out=$1; shift; "$@"; rc=$?; [ -n "$out" ] && [ "$(tmux display-message -p -t "$TMUX_PANE" "#{session_attached}")" != 0 ] && (umask 077; tmux capture-pane -p -t "$TMUX_PANE" >"$out"); exit $rc' sh "$out" "$@" \
+    \; set-option -t "=$session:" @claude_cwd "$PWD" \; set-option -t "=$session:" @claude_label "$label" \
+    \; set-option -t "=$session:" @claude_account "$account"
+}

@@ -135,6 +135,7 @@ def _tmux_env(tmp_path: Path, runtime: bool = True) -> dict[str, str]:
         (tmp_path / name).mkdir(mode=0o700, exist_ok=True)
     env = {**os.environ, "HOME": str(tmp_path / "home"), "TMUX_TMPDIR": str(tmp_path / "tmux"), "TERM": "xterm"}
     env.pop("TMUX", None)
+    env.pop("DOTFILES_CLAUDE_ACCOUNT", None)
     env.pop("XDG_RUNTIME_DIR", None)
     if runtime:
         env["XDG_RUNTIME_DIR"] = str(tmp_path / "run")
@@ -175,8 +176,7 @@ def test_claude_tmux_leaves_no_capture_when_the_command_exits_while_detached(tmp
     env = _tmux_env(tmp_path)
     work_dir = tmp_path / "work"
     work_dir.mkdir()
-    dir_hash = subprocess.run(["cksum"], input=str(work_dir).encode(), capture_output=True, check=True).stdout.split()[0]
-    session = f"claude-label-work-{dir_hash.decode()}"
+    session = "work-label"
     script = (
         f"( repeat 100 {{ [[ $(tmux display-message -p -t \"={session}:\" '#{{session_attached}}' 2>/dev/null) == 1 ]] && break; sleep 0.1 }}\n"
         f"  tmux detach-client -s \"={session}\" ) &\n"
@@ -196,8 +196,7 @@ def test_claude_tmux_prints_nothing_when_another_window_keeps_the_session_alive(
     env = _tmux_env(tmp_path)
     work_dir = tmp_path / "work"
     work_dir.mkdir()
-    dir_hash = subprocess.run(["cksum"], input=str(work_dir).encode(), capture_output=True, check=True).stdout.split()[0]
-    session = f"claude-label-work-{dir_hash.decode()}"
+    session = "work-label"
     script = (
         f"( repeat 100 {{ [[ $(tmux display-message -p -t \"={session}:\" '#{{session_attached}}' 2>/dev/null) == 1 ]] && break; sleep 0.1 }}\n"
         f"  sleep 1.5; tmux detach-client -s \"={session}\" ) &\n"
@@ -207,6 +206,151 @@ def test_claude_tmux_prints_nothing_when_another_window_keeps_the_session_alive(
     assert returncode == 0
     assert "detached" in output
     assert "WINDOW-MARKER" not in _after_restore(output)
+    assert list((tmp_path / "run").iterdir()) == []
+
+
+def _start_and_detach(label: str, session: str, prefix: str = "") -> str:
+    attached = f"$(tmux display-message -p -t \"={session}:\" '#{{session_attached}}' 2>/dev/null)"
+    return (
+        f"( repeat 100 {{ [[ {attached} == 1 ]] && break; sleep 0.1 }}; tmux detach-client -s \"={session}\" ) &\n"
+        f"{prefix}_claude_tmux {label} sleep 30\nwait\n"
+    )
+
+
+def _session_names(tmp_path: Path, script: str) -> list[str]:
+    for folder in ("a/work", "b/work"):
+        (tmp_path / folder).mkdir(parents=True)
+    listing = tmp_path / "sessions"
+    script += f"tmux list-sessions -F '#S' >{listing}\n"
+    _claude_tmux_on_pty(tmp_path, script, _tmux_env(tmp_path), cwd=tmp_path / "a" / "work")
+    return sorted(listing.read_text().split())
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_session_is_named_after_the_folder(tmp_path):
+    script = _start_and_detach("main", "work") + _start_and_detach("burst-with-idea-7", "work-burst")
+    assert _session_names(tmp_path, script) == ["work", "work-burst"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_same_folder_name_elsewhere_gets_a_suffix(tmp_path):
+    script = _start_and_detach("main", "work") + "cd ../../b/work\n" + _start_and_detach("main", "work-2")
+    assert _session_names(tmp_path, script) == ["work", "work-2"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_detached_session_is_reattached_only_for_the_same_folder_and_label(tmp_path):
+    script = (
+        _start_and_detach("main", "work")
+        + _start_and_detach("main", "work")
+        + _start_and_detach("main-with-idea-7", "work-2")
+    )
+    assert _session_names(tmp_path, script) == ["work", "work-2"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_new_flag_starts_a_second_session_beside_a_detached_one(tmp_path):
+    second = _start_and_detach("main", "work-2", "DOTFILES_CLAUDE_TMUX_NEW=1 ")
+    assert _session_names(tmp_path, _start_and_detach("main", "work") + second) == ["work", "work-2"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_a_detached_session_of_another_account_is_not_reattached(tmp_path):
+    script = _start_and_detach("team-with-idea-7", "work-team")
+    script += _start_and_detach("team-with-idea-7", "work-team-with-idea-7", "DOTFILES_CLAUDE_ACCOUNT=team-with-idea-7 ")
+    assert _session_names(tmp_path, script) == ["work-team", "work-team-with-idea-7"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_session_records_its_exact_account(tmp_path):
+    record = tmp_path / "account"
+    script = _start_and_detach("team-plugins-9", "work-team", "DOTFILES_CLAUDE_ACCOUNT=team-plugins-9 ")
+    script = script.replace("work-team", "work-team-plugins-9")
+    script += f"tmux show-options -qv -t '=work-team-plugins-9:' @claude_account >{record}\n"
+    _session_names(tmp_path, script)
+    assert record.read_text().strip() == "team-plugins-9"
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_a_name_taken_during_the_launch_is_not_attached(tmp_path):
+    seen = tmp_path / "seen"
+    script = (
+        "tmux new-session -d -s work sleep 30\n"
+        "tmux set-option -t '=work:' @claude_cwd /elsewhere\n"
+        'tmux() { [[ $1 == has-session ]] && return 1; command tmux "$@" }\n'
+        "( repeat 50 { [[ $(command tmux list-clients -t =work) ]] && break; sleep 0.1 }\n"
+        "  command tmux detach-client -s =work 2>/dev/null ) &\n"
+        "_claude_tmux main sleep 30\n"
+        f"print -r -- $? $(command tmux show-options -qv -t '=work:' @claude_cwd) >{seen}\nwait\n"
+    )
+    _session_names(tmp_path, script)
+    assert seen.read_text().split() == ["1", "/elsewhere"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_a_session_replaced_during_a_reattach_is_not_attached(tmp_path):
+    seen = tmp_path / "seen"
+    script = "tmux new-session -d -s keep sleep 30\n" + _start_and_detach("main", "work") + (
+        "tmux() {\n"
+        "  if (( ${+argv[(r)attach-session]} || ${+argv[(r)-A]} )); then\n"
+        "    command tmux kill-session -t '=work'\n"
+        "    command tmux new-session -d -s work sleep 30\n"
+        "    command tmux set-option -t '=work:' @claude_cwd /elsewhere\n"
+        "  fi\n"
+        '  command tmux "$@"\n'
+        "}\n"
+        "( repeat 50 { [[ $(command tmux list-clients -t '=work' 2>/dev/null) ]] && break; sleep 0.1 }\n"
+        "  command tmux detach-client -s '=work' 2>/dev/null ) &\n"
+        "_claude_tmux main sleep 30\n"
+        f"print -r -- $? $(command tmux show-options -qv -t '=work:' @claude_cwd) >{seen}\nwait\n"
+    )
+    _session_names(tmp_path, script)
+    assert seen.read_text().split() == ["1", "/elsewhere"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_the_exit_output_is_printed_after_a_reattach(tmp_path):
+    env = _tmux_env(tmp_path)
+    detach = _start_and_detach("main", tmp_path.name).replace("sleep 30", "sh -c 'sleep 3; echo EXIT-MARKER'")
+    returncode, output = _claude_tmux_on_pty(tmp_path, detach + "_claude_tmux main true\n", env)
+    assert returncode == 0
+    assert "EXIT-MARKER" in _after_restore(output)
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_a_launch_that_loses_its_name_takes_the_next_one(tmp_path):
+    script = (
+        "tmux new-session -d -s work sleep 30\n"
+        "tmux() {\n"
+        "  if [[ $1 == has-session && ! -e lied ]]; then : >lied; return 1; fi\n"
+        '  command tmux "$@"\n'
+        "}\n"
+    ) + _start_and_detach("main", "work-2")
+    assert _session_names(tmp_path, script) == ["work", "work-2"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_a_lost_client_does_not_start_the_command_twice(tmp_path):
+    script = (
+        "tmux() {\n"
+        '  command tmux "$@"\n'
+        "  local rc=$?\n"
+        "  (( ${+argv[(r)new-session]} )) && return 1\n"
+        "  return $rc\n"
+        "}\n"
+    ) + _start_and_detach("main", "work")
+    assert _session_names(tmp_path, script) == ["work"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_the_exit_output_is_printed_after_cl_attaches(tmp_path):
+    env = _tmux_env(tmp_path)
+    name = tmp_path.name
+    detach = _start_and_detach("main", name).replace("sleep 30", "sh -c 'sleep 3; echo EXIT-MARKER'")
+    pane = f"$(tmux list-panes -t '={name}:' -F '#S:#{{window_id}}.#{{pane_id}}')"
+    returncode, output = _claude_tmux_on_pty(tmp_path, detach + f'_cl_attach "|{pane}"\n', env)
+    assert returncode == 0
+    assert "EXIT-MARKER" in _after_restore(output)
     assert list((tmp_path / "run").iterdir()) == []
 
 
@@ -586,3 +730,13 @@ def test_rule028_zsh_skips_a_secrets_file_others_can_access(tmp_path, mode):
     result = _load_secrets(tmp_path, mode)
     assert result.stdout.strip() == "[]"
     assert "secrets.env skipped: group/other can access it" in result.stderr
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_claude_tmux_leaves_the_plugin_suffix_out_of_the_session_name(tmp_path):
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    script = "_claude_tmux team-plugins-3470654313 sh -c 'tmux display-message -p \"NAME=#S=\"'"
+    returncode, output = _claude_tmux_on_pty(tmp_path, script, _tmux_env(tmp_path), cwd=work_dir)
+    assert returncode == 0
+    assert "NAME=work-team=" in _after_restore(output)

@@ -8,4 +8,5 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from claude_session_find import main
 
 if __name__ == "__main__":
+    sys.stderr.write("claude-session-find: deprecated; use cl find\n")
     sys.exit(main())

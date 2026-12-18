@@ -1,0 +1,7 @@
+# Prints the opening skills `cl new` offers, one per line.
+_cl_skills() {
+  local file=${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/cl-skills.txt
+  local -a skills=(none /brainstorming /next-issue /land-pr-oss)
+  [[ -r $file ]] && skills=(${(f)"$(<$file)"})
+  print -rl -- $skills
+}
