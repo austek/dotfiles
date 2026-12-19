@@ -16,7 +16,7 @@ Read the page for the area you touch before changing it.
 |---|---|
 | `docs/agents/packages.md` | Package lists, Flatpak, pinned releases and checksums, apt sources and logging, user-level executables and the bin policy tests, terminfo. |
 | `docs/agents/presets.md` | Preset manifests, opt-outs, removals, `uninstall.txt`, the overlay and its migration. |
-| `docs/agents/claude.md` | The `claude` function and accounts, generated `settings.json`, plugin sync, `dfctl doctor`, footholds. |
+| `docs/agents/claude.md` | `cl start` and accounts, generated `settings.json`, plugin sync, `dfctl doctor`, footholds. |
 | `docs/agents/apply.md` | Stow flags, stages, exit codes, the plan, rollback, `dfctl propose`. |
 | `docs/agents/shell.md` | The completion cache, `dfctl-update-check`, the `registry` login script and its host list, git layering and `git tidy`. |
 

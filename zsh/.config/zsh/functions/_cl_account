@@ -1,4 +1,4 @@
-# Manages Claude accounts: ~/.claude-<name> config dirs plus a manifest (telemetry, labels, API-key variable) per account. Use one with claude --account <name>.
+# Manages Claude accounts: ~/.claude-<name> config dirs plus a manifest (telemetry, labels, API-key variable) per account. Use one with cl start --account <name>.
 # Usage: cl account create <name> [<option>...] | update <name> <option>... | rename <old> <new> [--relabel] | remove <name> [--yes] | ls
 # Options: --telemetry on|off, --label <key>=<value>, --unset-label <key>, --otel-account <label>, --no-otel-account, --api-key-env <VAR>, --no-api-key
 _cl_account() {

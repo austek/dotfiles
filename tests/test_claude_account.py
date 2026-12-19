@@ -68,7 +68,7 @@ def test_create_makes_the_dir_and_a_manifest(tmp_path):
     assert result.returncode == 0, result.stderr
     assert (tmp_path / "home" / ".claude-work2").is_dir()
     assert _manifest(tmp_path, "work2") == {}
-    assert "claude --account work2" in result.stdout
+    assert "cl start --account work2" in result.stdout
 
 
 def _main_json(tmp_path: Path) -> None:
@@ -241,7 +241,7 @@ def test_rename_refuses_a_foothold_account(tmp_path):
 
 def test_claude_account_flag_refuses_an_account_that_was_not_created(tmp_path):
     _stub_claude(tmp_path)
-    result = _run(tmp_path, "claude --account ghost")
+    result = _run(tmp_path, "cl start --account ghost")
     assert (result.returncode, _log(tmp_path)) == (1, [])
     assert "cl account create ghost" in result.stderr
 
@@ -250,7 +250,7 @@ def test_telemetry_off_sends_nothing_and_labels_are_added(tmp_path):
     _stub_claude(tmp_path)
     _preset(tmp_path, "homelab")
     _run(tmp_path, "cl account create quiet --telemetry off; cl account create loud --label team=data --otel-account dash")
-    _run(tmp_path, "claude --account quiet; claude --account loud")
+    _run(tmp_path, "cl start --account quiet; cl start --account loud")
     quiet, loud = _log(tmp_path)
     assert "res=unset on=unset" in quiet
     assert "on=1" in loud
@@ -262,14 +262,14 @@ def test_main_telemetry_can_be_turned_off(tmp_path):
     _stub_claude(tmp_path)
     _preset(tmp_path, "homelab")
     _run(tmp_path, "cl account update main --telemetry off")
-    _run(tmp_path, "claude")
+    _run(tmp_path, "cl start")
     assert "on=unset" in _log(tmp_path)[0]
 
 
 def test_api_key_account_exports_the_key_from_its_variable(tmp_path):
     _stub_claude(tmp_path)
     _run(tmp_path, "cl account create keyed --api-key-env KEY_VAR")
-    result = _run(tmp_path, "claude --account keyed", env={"KEY_VAR": "sk-test-123"})
+    result = _run(tmp_path, "cl start --account keyed", env={"KEY_VAR": "sk-test-123"})
     assert result.returncode == 0, result.stderr
     assert "key=sk-test-123" in _log(tmp_path)[0]
 
@@ -277,7 +277,7 @@ def test_api_key_account_exports_the_key_from_its_variable(tmp_path):
 def test_api_key_account_fails_when_its_variable_is_unset(tmp_path):
     _stub_claude(tmp_path)
     _run(tmp_path, "cl account create keyed --api-key-env KEY_VAR")
-    result = _run(tmp_path, "claude --account keyed")
+    result = _run(tmp_path, "cl start --account keyed")
     assert (result.returncode, _log(tmp_path)) == (1, [])
     assert "$KEY_VAR is not set" in result.stderr
 
@@ -285,7 +285,7 @@ def test_api_key_account_fails_when_its_variable_is_unset(tmp_path):
 def test_the_api_key_does_not_leak_into_the_calling_shell(tmp_path):
     _stub_claude(tmp_path)
     _run(tmp_path, "cl account create keyed --api-key-env KEY_VAR")
-    result = _run(tmp_path, "claude --account keyed; print -r -- ${ANTHROPIC_API_KEY-unset}", env={"KEY_VAR": "sk-1"})
+    result = _run(tmp_path, "cl start --account keyed; print -r -- ${ANTHROPIC_API_KEY-unset}", env={"KEY_VAR": "sk-1"})
     assert result.stdout.strip() == "unset"
 
 
@@ -301,7 +301,7 @@ def test_a_corrupt_manifest_stops_the_launch(tmp_path):
     _preset(tmp_path, "homelab")
     _run(tmp_path, "cl account create work2")
     _write_manifest(tmp_path, "work2", '{"telemetry": false,}')
-    result = _run(tmp_path, "claude --account work2")
+    result = _run(tmp_path, "cl start --account work2")
     assert (result.returncode, _log(tmp_path)) == (1, [])
     assert "not valid JSON" in result.stderr
 
@@ -428,7 +428,7 @@ def _plugin_launch(tmp_path: Path, args: str) -> subprocess.CompletedProcess:
     stub = bin_dir / "claude"
     stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$LOG"\n')
     stub.chmod(0o755)
-    return _run(tmp_path, f"claude {args}")
+    return _run(tmp_path, f"cl start {args}")
 
 
 @pytest.mark.parametrize("args", ["--plugins a,twin@n -p hi", "--plugins=a --plugins twin@n -p hi"])
@@ -556,7 +556,7 @@ def test_the_api_key_never_appears_on_a_command_line(tmp_path):
     recorder = bin_dir / "env"
     recorder.write_text('#!/bin/sh\necho "env $*" >> "$LOG.env"\nexec /usr/bin/env "$@"\n')
     recorder.chmod(0o755)
-    _run(tmp_path, "claude --account keyed", env={"KEY_VAR": "sk-secret-9"})
+    _run(tmp_path, "cl start --account keyed", env={"KEY_VAR": "sk-secret-9"})
     assert "key=sk-secret-9" in _log(tmp_path)[0]
     argv_log = (tmp_path / "log.env").read_text()
     assert "CLAUDE_CONFIG_DIR" in argv_log

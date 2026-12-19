@@ -7,8 +7,8 @@ _claude_plugin_settings() {
   for name in "$@"; do
     found=$(jq -r --arg name "$name" '.enabledPlugins // {} | keys[] | select(. == $name or split("@")[0] == $name)' $file) || return
     matches=(${(f)found})
-    (( $#matches )) || { print -ru2 -- "claude: no plugin '$name' in $file"; return 1 }
-    (( $#matches == 1 )) || { print -ru2 -- "claude: '$name' matches ${(j:, :)matches}"; return 1 }
+    (( $#matches )) || { print -ru2 -- "cl start: no plugin '$name' in $file"; return 1 }
+    (( $#matches == 1 )) || { print -ru2 -- "cl start: '$name' matches ${(j:, :)matches}"; return 1 }
     ids+=($matches)
   done
   jq -cn '{enabledPlugins: ($ARGS.positional | map({(.): true}) | add)}' --args "${(@o)ids}"

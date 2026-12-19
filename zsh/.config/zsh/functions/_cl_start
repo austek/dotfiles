@@ -6,5 +6,5 @@ _cl_start() {
   shift
   [[ -d $dir ]] || { print -ru2 -- "cl: no such directory: $dir"; return 1 }
   cd -- $dir || return
-  DOTFILES_CLAUDE_TMUX_NEW=1 claude "$@"
+  DOTFILES_CLAUDE_TMUX_NEW=1 _cl_launch "$@"
 }

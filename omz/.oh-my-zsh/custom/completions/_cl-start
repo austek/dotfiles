@@ -1,10 +1,12 @@
-#compdef claude
+#autoload
 
-# Completes the claude function's own flags (accounts from ~/.claude-*, --mcps names from _claude_with_names, --plugins from the disabled plugins,
+# Completes cl start's own flags (accounts from ~/.claude-*, --mcps names from _claude_with_names, --plugins from the disabled plugins,
 # each list without the names already given);
 # Claude Code's options come from its --help; -i skips the wrapped help text
 # that reads `--system-prompt[-file]` and is not a valid option definition.
-function _claude {
+function _cl-start {
+    # _arguments runs `$words[1] --help`, which must be claude, not the start subcommand _cl leaves there.
+    words[1]=claude
     local -a accounts=(main) names=(${(f)"$(_claude_with_names)"})
     local dir
     for dir in ~/.claude-*(N/); do
@@ -15,7 +17,7 @@ function _claude {
     local -a plugins=(${(f)"$(jq -r '.enabledPlugins // {} | to_entries | group_by(.key | split("@")[0])[]
         | length as $shared | .[] | select(.value | not) | if $shared > 1 then .key else .key | split("@")[0] end' ~/.claude/settings.json 2>/dev/null)"})
 
-    # Drops names already given, in earlier words and before the last comma of this one; a literal -- ends claude's own flags.
+    # Drops names already given, in earlier words and before the last comma of this one; a literal -- ends cl start's own flags.
     local -a given_plugins=() given_names=()
     local -i i
     local word prev=

@@ -12,6 +12,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPLETIONS = ROOT / "omz" / ".oh-my-zsh" / "custom" / "completions"
+CL_COMPLETIONS = ROOT / "zsh" / ".config" / "zsh" / "completions"
 FUNCTIONS = ROOT / "zsh" / ".config" / "zsh" / "functions"
 ANSI = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x07")
 
@@ -46,7 +47,7 @@ def _shell(tmp_path: Path) -> tuple[subprocess.Popen, int]:
         close_fds=True,
     )
     os.close(slave)
-    fpath = f"{shlex.quote(str(COMPLETIONS))} {shlex.quote(str(FUNCTIONS))}"
+    fpath = " ".join(shlex.quote(str(path)) for path in (CL_COMPLETIONS, COMPLETIONS, FUNCTIONS))
     setup = (
         f"fpath=({fpath} $fpath); autoload -Uz compinit _claude_with_names _claude_with_extension_ids; "
         f"compinit -u -d {shlex.quote(str(tmp_path / 'zcompdump'))}; PS1='> '\n"
@@ -67,13 +68,13 @@ def tab(tmp_path: Path, line: str) -> str:
         os.close(master)
 
 
-@pytest.mark.parametrize("line", ["claude --account=", "claude --account "])
+@pytest.mark.parametrize("line", ["cl start --account=", "cl start --account "])
 def test_account_values_are_offered(tmp_path, line):
     out = tab(tmp_path, line)
     assert all(name in out for name in ("main", "work", "burst"))
 
 
-@pytest.mark.parametrize("line", ["claude --plugins=", "claude --plugins "])
+@pytest.mark.parametrize("line", ["cl start --plugins=", "cl start --plugins "])
 def test_only_disabled_plugins_are_offered(tmp_path, line):
     claude_dir = tmp_path / "home" / ".claude"
     claude_dir.mkdir(parents=True)
@@ -93,12 +94,12 @@ def _disabled_plugins(tmp_path, *names):
 @pytest.mark.parametrize(
     "line",
     [
-        "claude --plugins=alpha,",
-        "claude --plugins alpha,",
-        "claude --plugins alpha --plugins ",
-        "claude --plugins=alpha --plugins=",
-        "claude --plugins= alpha,",
-        "claude --plugins alpha@m,",
+        "cl start --plugins=alpha,",
+        "cl start --plugins alpha,",
+        "cl start --plugins alpha --plugins ",
+        "cl start --plugins=alpha --plugins=",
+        "cl start --plugins= alpha,",
+        "cl start --plugins alpha@m,",
     ],
 )
 def test_a_plugin_already_given_is_not_offered_again(tmp_path, line):
@@ -109,9 +110,9 @@ def test_a_plugin_already_given_is_not_offered_again(tmp_path, line):
 @pytest.mark.parametrize(
     "line",
     [
-        "claude --mcps=sonarqube,coralogix,",
-        "claude --mcps sonarqube --mcps=coralogix,",
-        "claude --mcps= sonarqube,coralogix,",
+        "cl start --mcps=sonarqube,coralogix,",
+        "cl start --mcps sonarqube --mcps=coralogix,",
+        "cl start --mcps= sonarqube,coralogix,",
     ],
 )
 def test_an_mcp_entry_already_given_is_not_offered_again(tmp_path, line):
@@ -122,8 +123,8 @@ def test_an_mcp_entry_given_with_underscores_is_not_offered_again(tmp_path):
     extensions = tmp_path / "home" / ".config" / "zsh" / "claude-with.d"
     extensions.mkdir(parents=True)
     (extensions / "ext.zsh").write_text("restore_argv_my_tool=(true)\n")
-    out = tab(tmp_path, "claude --mcps=my_tool,sonarqube,coralogix,")
-    assert out.rstrip().endswith("claude --mcps=my_tool,sonarqube,coralogix,gdrive"), out
+    out = tab(tmp_path, "cl start --mcps=my_tool,sonarqube,coralogix,")
+    assert out.rstrip().endswith("cl start --mcps=my_tool,sonarqube,coralogix,gdrive"), out
 
 
 def test_a_name_shared_by_two_marketplaces_is_offered_in_full(tmp_path):
@@ -131,17 +132,17 @@ def test_a_name_shared_by_two_marketplaces_is_offered_in_full(tmp_path):
     claude_dir.mkdir(parents=True)
     declared = {"twin@one": False, "twin@two": True}
     (claude_dir / "settings.json").write_text(json.dumps({"enabledPlugins": declared}))
-    assert "twin@one" in tab(tmp_path, "claude --plugins=")
+    assert "twin@one" in tab(tmp_path, "cl start --plugins=")
 
 
-@pytest.mark.parametrize("line", ["claude --mcps=", "claude --mcps "])
+@pytest.mark.parametrize("line", ["cl start --mcps=", "cl start --mcps "])
 def test_with_names_are_offered(tmp_path, line):
     out = tab(tmp_path, line)
     assert all(name in out for name in ("sonarqube", "coralogix", "gdrive"))
 
 
 def test_with_continues_after_a_comma(tmp_path):
-    assert "coralogix" in tab(tmp_path, "claude --mcps=sonarqube,")
+    assert "coralogix" in tab(tmp_path, "cl start --mcps=sonarqube,")
 
 
 @pytest.mark.parametrize(
@@ -149,19 +150,36 @@ def test_with_continues_after_a_comma(tmp_path):
     [("--acc", "--account="), ("--bur", "--burst "), ("--mc", "--mcps=")],
 )
 def test_wrapper_flag_names_complete(tmp_path, prefix, completed):
-    assert tab(tmp_path, f"claude {prefix}").endswith(f"claude {completed}")
+    assert tab(tmp_path, f"cl start {prefix}").endswith(f"cl start {completed}")
+
+
+@pytest.mark.parametrize(
+    ("line", "completed"),
+    [
+        ("cl start --burst --acc", "cl start --burst --account="),
+        ("cl start --account work --mc", "cl start --account work --mcps="),
+        ("cl --burst start --mc", "cl --burst start --mcps="),
+        ("cl --account=work start --burst --mc", "cl --account=work start --burst --mcps="),
+    ],
+)
+def test_flags_after_an_account_flag_still_complete(tmp_path, line, completed):
+    assert tab(tmp_path, line).endswith(completed)
+
+
+def test_mcp_names_follow_an_account_flag(tmp_path):
+    assert "sonarqube" in tab(tmp_path, "cl start --burst --mcps=")
 
 
 def test_valued_flags_complete_without_a_trailing_space(tmp_path):
-    assert not tab(tmp_path, "claude --acc").endswith(" ")
+    assert not tab(tmp_path, "cl start --acc").endswith(" ")
 
 
 def test_account_names_follow_an_equals_sign_that_has_a_space_after_it(tmp_path):
-    out = tab(tmp_path, "claude --account= ")
+    out = tab(tmp_path, "cl start --account= ")
     assert all(name in out for name in ("main", "work", "burst"))
 
 
 def test_account_value_does_not_fall_back_to_files(tmp_path):
     (tmp_path / "home" / "pyproject.toml").parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / "home" / "pyproject.toml").write_text("")
-    assert "pyproject.toml" not in tab(tmp_path, "claude --account=")
+    assert "pyproject.toml" not in tab(tmp_path, "cl start --account=")

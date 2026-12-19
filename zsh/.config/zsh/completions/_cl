@@ -3,7 +3,17 @@
 # Completes cl subcommands, running session names, projects, accounts and the hosts in ~/.ssh/config.
 local context state state_descr line ret=1
 typeset -A opt_args
-local -a names hosts fields subs=(ls list attach find new account)
+local -a names hosts fields subs=(ls list attach find new start account)
+
+# Everything after start belongs to cl start, so cl's own options must not read its --burst or --account.
+autoload -Uz _cl_start_index
+local -i start=$(_cl_start_index "${(@)words[2,CURRENT-1]}" 2>/dev/null)
+if (( start )); then
+  words=("${(@)words[start+1,-1]}")
+  (( CURRENT -= start ))
+  _cl-start
+  return
+fi
 
 _arguments -C \
   '-H[run on an SSH host]:host:->host' \
@@ -26,6 +36,7 @@ case $state in
       attach) names=(${(f)"$(cl-helper rows --running 2>/dev/null | cut -f3)"}); compadd -a names && ret=0 ;;
       new) (( CURRENT == 2 )) || return
         names=(${WORKSPACE_ROOT:-$HOME/Workspace}/*/*(N/)); names=(${names/(#m)*/${MATCH:h:t}/${MATCH:t}}); compadd -a names && ret=0 ;;
+      start) _cl-start && ret=0 ;;
       account) _cl-account && ret=0 ;;
     esac ;;
 esac

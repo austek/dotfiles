@@ -1,27 +1,27 @@
-# Runs Claude Code on an account, optionally with temporary MCP servers/plugins (see _claude_with), inside a tmux session (see _claude_tmux).
+# Runs Claude Code on an account, optionally with temporary MCP servers/plugins (see _claude_with), inside a tmux session (see _claude_tmux). cl start calls it.
 # --burst is --account burst; main is ~/.claude and any other account is ~/.claude-<name>, made by cl account create.
 # --mcps <name>[,<name>...] enables entries for the session and saves them per account; a bare --mcps reuses the saved ones.
 # --plugins <name>[,<name>...] enables plugins listed in enabledPlugins for this session only (see _claude_plugin_settings); nothing is saved.
-# Usage: claude [--account <name> | --burst] [--mcps [<name>[,<name>...]]] [--plugins <name>[,<name>...]] [<claude-args>...]
-claude() {
+# Usage: _cl_launch [--account <name> | --burst] [--mcps [<name>[,<name>...]]] [--plugins <name>[,<name>...]] [<claude-args>...]
+_cl_launch() {
   local -a accounts=() with_names=() plugin_names=() rest=()
   local -i with_bare=0
   _claude_parse_args "$@" || return
   local plugin_settings=
   if (( $#plugin_names )); then
     local -a options=("${(@)rest[1,${rest[(i)--]}]}")
-    [[ -z ${(M)options:#--settings(|=*)} ]] || { print -ru2 -- "claude: --plugins and --settings cannot be combined"; return 2 }
+    [[ -z ${(M)options:#--settings(|=*)} ]] || { print -ru2 -- "cl start: --plugins and --settings cannot be combined"; return 2 }
     plugin_settings=$(_claude_plugin_settings $plugin_names) || return
     rest=(--settings $plugin_settings "${rest[@]}")
   fi
   local -a distinct=(${(u)accounts})
-  (( $#distinct > 1 )) && { print -ru2 -- "claude: conflicting accounts: ${(j:, :)distinct}"; return 2 }
+  (( $#distinct > 1 )) && { print -ru2 -- "cl start: conflicting accounts: ${(j:, :)distinct}"; return 2 }
   local account=${distinct[1]:-main} dir key
   dir=$(_claude_account_ensure $account) || return
   _claude_account_manifest_ok $account || return 1
   key=$(_claude_account_key $account) || return
   if (( with_bare )); then
-    with_names=($(_claude_with_cache $account)) || { print -ru2 -- "claude: no saved --mcps selection for account '$account'"; return 1 }
+    with_names=($(_claude_with_cache $account)) || { print -ru2 -- "cl start: no saved --mcps selection for account '$account'"; return 1 }
   elif (( $#with_names )); then
     local -a known=(${(f)"$(_claude_with_names)"})
     local -a saved=(${${with_names//_/-}:*known})
@@ -30,7 +30,7 @@ claude() {
   local -a env_args=(${(f)"$(claude-otel-env $account)"})
   [[ -n $dir ]] && env_args+=(CLAUDE_CONFIG_DIR=$dir)
   local -a cmd=(${commands[claude]})
-  (( $#cmd )) || { print -ru2 -- "claude: claude is not on PATH"; return 127 }
+  (( $#cmd )) || { print -ru2 -- "cl start: claude is not on PATH"; return 127 }
   (
     [[ -z $dir ]] && (( $#distinct )) && unset CLAUDE_CONFIG_DIR
     export DOTFILES_CLAUDE_ACCOUNT=$account

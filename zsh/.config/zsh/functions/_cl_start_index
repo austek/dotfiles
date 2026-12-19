@@ -1,0 +1,14 @@
+# Prints the position of a start subcommand that follows only account flags, or 0 when the line has none.
+# Usage: _cl_start_index <cl-args...>
+_cl_start_index() {
+  local -i i=1
+  while (( i <= $# )); do
+    case ${@[i]} in
+      start) print -r -- $i; return ;;
+      --burst|--account=?*) (( i++ )) ;;
+      --account|--account=) (( i += 2 )) ;;
+      *) break ;;
+    esac
+  done
+  print -r -- 0
+}
