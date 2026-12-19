@@ -369,11 +369,17 @@ def test_a_warning_row_is_a_header_that_cannot_be_picked(tmp_path):
     ("cl --burst start a -- --burst b", "--burst a -- --burst b"),
     ("cl --account team start -H x", "--account team -H x"),
     ("cl --account=team --burst start", "--account=team --burst"),
+    ("cl --account= team start hi", "--account= team hi"),
 ])
 def test_start_hands_its_arguments_to_the_launcher(tmp_path, command, passed):
     result = _run(tmp_path, command)
     assert result.returncode == 0, result.stderr
     assert _log(tmp_path, "claude") == [f"{tmp_path}||{passed}"]
+
+
+def test_an_empty_account_flag_does_not_take_a_claude_argument_as_its_name(tmp_path):
+    result = _run(tmp_path, "cl --account= start hi")
+    assert (result.returncode, _log(tmp_path, "claude")) == (2, [])
 
 
 def test_claude_is_not_shadowed_by_a_function(tmp_path):
