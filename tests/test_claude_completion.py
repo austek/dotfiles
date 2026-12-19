@@ -104,6 +104,20 @@ def test_a_synced_copy_leaves_the_bare_name_to_the_other_plugin(tmp_path):
     assert tab(tmp_path, "cl start --plugins=twin,").rstrip().endswith("twin,twin@synced")
 
 
+@pytest.mark.parametrize(
+    ("settings", "line", "completed"),
+    [
+        ({"enabledPlugins": {"twin@one": False, "twin@synced": False}}, "cl start --plugins=twin@synced,", "twin"),
+        ({"skillOverrides": {"alpha": "off", "p:alpha": "off"}}, "cl start --skills=p:alpha,", "alpha"),
+    ],
+)
+def test_giving_one_entry_still_offers_another_that_shares_its_name(tmp_path, settings, line, completed):
+    claude_dir = tmp_path / "home" / ".claude"
+    claude_dir.mkdir(parents=True)
+    (claude_dir / "settings.json").write_text(json.dumps(settings))
+    assert tab(tmp_path, line).rstrip().endswith(f"{line}{completed}")
+
+
 def _disabled_plugins(tmp_path, *names):
     claude_dir = tmp_path / "home" / ".claude"
     claude_dir.mkdir(parents=True)
