@@ -113,6 +113,11 @@ def test_plan_never_installs_a_builtin_plugin():
     assert _labels(settings, set(), []) == ["refresh marketplaces"]
 
 
+def test_plan_never_installs_or_updates_a_synced_plugin():
+    settings = {"enabledPlugins": {"x@synced": False, "y@synced": True}}
+    assert _labels(settings, set(), ["z@synced"]) == ["refresh marketplaces"]
+
+
 def test_failed_install_of_a_disabled_plugin_is_not_followed_by_disable():
     run, calls = _fake_run({"install": (1, "")})
     update_claude_plugins(Logger(dry_run=False), SETTINGS, run=run)

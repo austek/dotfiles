@@ -84,6 +84,16 @@ def test_only_disabled_plugins_are_offered(tmp_path, line):
     assert "alpha" in out and "beta" in out and "gamma" not in out
 
 
+@pytest.mark.parametrize("line", ["cl start --skills=", "cl start --skills ", "cl start --skills=alpha,"])
+def test_only_skills_that_are_off_and_not_yet_given_are_offered(tmp_path, line):
+    claude_dir = tmp_path / "home" / ".claude"
+    claude_dir.mkdir(parents=True)
+    overrides = {"p:beta": "off", "alpha": "off", "gamma": "on"}
+    (claude_dir / "settings.json").write_text(json.dumps({"skillOverrides": overrides}))
+    out = tab(tmp_path, line)
+    assert "beta" in out and "gamma" not in out
+
+
 def _disabled_plugins(tmp_path, *names):
     claude_dir = tmp_path / "home" / ".claude"
     claude_dir.mkdir(parents=True)
@@ -110,9 +120,9 @@ def test_a_plugin_already_given_is_not_offered_again(tmp_path, line):
 @pytest.mark.parametrize(
     "line",
     [
-        "cl start --mcps=sonarqube,coralogix,",
-        "cl start --mcps sonarqube --mcps=coralogix,",
-        "cl start --mcps= sonarqube,coralogix,",
+        "cl start --mcps=sonarqube,coralogix,idea,",
+        "cl start --mcps sonarqube,idea --mcps=coralogix,",
+        "cl start --mcps= sonarqube,coralogix,idea,",
     ],
 )
 def test_an_mcp_entry_already_given_is_not_offered_again(tmp_path, line):
@@ -123,8 +133,9 @@ def test_an_mcp_entry_given_with_underscores_is_not_offered_again(tmp_path):
     extensions = tmp_path / "home" / ".config" / "zsh" / "claude-with.d"
     extensions.mkdir(parents=True)
     (extensions / "ext.zsh").write_text("restore_argv_my_tool=(true)\n")
-    out = tab(tmp_path, "cl start --mcps=my_tool,sonarqube,coralogix,")
-    assert out.rstrip().endswith("cl start --mcps=my_tool,sonarqube,coralogix,gdrive"), out
+    line = "cl start --mcps=my_tool,sonarqube,coralogix,idea,"
+    out = tab(tmp_path, line)
+    assert out.rstrip().endswith(f"{line}gdrive"), out
 
 
 def test_a_name_shared_by_two_marketplaces_is_offered_in_full(tmp_path):

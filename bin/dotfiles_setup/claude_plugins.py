@@ -18,7 +18,7 @@ RunFn = Callable[..., Any]
 
 LEGACY_MARKETPLACES = frozenset({"claude-skills", "cozempic"})
 UPDATE_WORKERS = 4
-BUILTIN_SUFFIX = "@builtin"
+UNMANAGED_SUFFIXES = ("@builtin", "@synced")
 
 
 @dataclass(frozen=True)
@@ -74,7 +74,7 @@ def _plugin_installs(settings: Settings, installed: tuple[str, ...]) -> tuple[Ac
     return tuple(
         action
         for plugin, enabled in sorted(settings.get("enabledPlugins", {}).items())
-        if plugin not in installed and not plugin.endswith(BUILTIN_SUFFIX)
+        if plugin not in installed and not plugin.endswith(UNMANAGED_SUFFIXES)
         for action in _install_actions(plugin, bool(enabled))
     )
 
@@ -98,7 +98,7 @@ def _updates(settings: Settings, installed: tuple[str, ...]) -> tuple[Action, ..
     return tuple(
         Action(f"update {p}", ("update", p, "--scope", "user"))
         for p in installed
-        if p not in gone and not p.endswith(BUILTIN_SUFFIX)
+        if p not in gone and not p.endswith(UNMANAGED_SUFFIXES)
     )
 
 

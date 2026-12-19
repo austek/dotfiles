@@ -3,7 +3,9 @@
     "rust-analyzer-lsp@claude-plugins-official": true,
     "proficiently@proficiently": false,
     "python-clean-architecture@python-clean-architecture": false,
-    "sonarqube@claude-plugins-official": false
+    "sonarqube@claude-plugins-official": false,
+    "claude-code-setup@synced": false,
+    "code-review@synced": false
   },
   "skillOverrides": {
     "anthropic-skills:built-in-browser": "off",
@@ -17,7 +19,9 @@
     "anthropic-skills:pdf": "off",
     "anthropic-skills:pptx": "off",
     "anthropic-skills:skill-creator": "off",
-    "anthropic-skills:xlsx": "off"
+    "anthropic-skills:xlsx": "off",
+    "anthropic-skills:android-widget-builder": "off",
+    "anthropic-skills:iphone-widget-builder": "off"
   },
   "hooks": {
     "PreToolUse": [

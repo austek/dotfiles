@@ -1,0 +1,15 @@
+# Prints the --settings JSON that turns the named skills on for one session. A name is a skillOverrides key of ~/.claude/settings.json, or its part after the last colon; a name that matches two keys is an error.
+# Usage: _claude_skill_settings <name>...
+_claude_skill_settings() {
+  local file=$HOME/.claude/settings.json name found
+  local -aU ids=()
+  local -a matches
+  for name in "$@"; do
+    found=$(jq -r --arg name "$name" '.skillOverrides // {} | keys[] | select(. == $name or (split(":") | last) == $name)' $file) || return
+    matches=(${(f)found})
+    (( $#matches )) || { print -ru2 -- "cl start: no skill '$name' in $file"; return 1 }
+    (( $#matches == 1 )) || { print -ru2 -- "cl start: '$name' matches ${(j:, :)matches}"; return 1 }
+    ids+=($matches)
+  done
+  jq -cn '{skillOverrides: ($ARGS.positional | map({(.): "on"}) | add)}' --args "${(@o)ids}"
+}
