@@ -1,0 +1,8 @@
+# Prints one --settings JSON for the plugin_names and skill_names of the caller's scope.
+# Usage: _claude_session_settings
+_claude_session_settings() {
+  local plugins='{}' skills='{}'
+  (( ! $#plugin_names )) || plugins=$(_claude_plugin_settings $plugin_names) || return
+  (( ! $#skill_names )) || skills=$(_claude_skill_settings $skill_names) || return
+  jq -cn --argjson plugins $plugins --argjson skills $skills '$plugins + $skills'
+}

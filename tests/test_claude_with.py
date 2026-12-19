@@ -100,6 +100,16 @@ def test_builtin_coralogix_placeholder_is_passed_unexpanded(tmp_path):
     assert "Authorization: Bearer ${CORALOGIX_API_KEY}" in _calls(tmp_path)[0]
 
 
+def test_builtin_idea_adds_the_ide_server_for_one_session(tmp_path):
+    result = _run(tmp_path, "_claude_with idea", _setup(tmp_path))
+    assert result.returncode == 0, result.stderr
+    calls = _calls(tmp_path)
+    url = "http://127.0.0.1:64342/stream"
+    add = ["claude", "mcp", "add", "--transport", "http", "idea", url, "-s", "local"]
+    assert calls[0] == add
+    assert calls[-1] == ["claude", "mcp", "remove", "idea", "-s", "local"]
+
+
 def test_builtin_gdrive_keeps_the_client_secret_off_the_command_line(tmp_path):
     env = _setup(tmp_path) | {
         "GOOGLE_MCP_CLIENT_ID": "client-1",

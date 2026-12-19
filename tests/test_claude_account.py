@@ -422,7 +422,9 @@ def _plugin_launch(tmp_path: Path, args: str) -> subprocess.CompletedProcess:
     claude_dir = tmp_path / "home" / ".claude"
     claude_dir.mkdir(parents=True, exist_ok=True)
     declared = {"a@m": False, "b@m": True, "twin@m": False, "twin@n": False}
-    (claude_dir / "settings.json").write_text(json.dumps({"enabledPlugins": declared}))
+    declared |= {"copy@m": False, "copy@synced": False, "only@synced": False}
+    skills = {"solo": "off", "p:shared": "off", "q:shared": "off", "p:lone": "off", "doc": "off", "p:doc": "off"}
+    (claude_dir / "settings.json").write_text(json.dumps({"enabledPlugins": declared, "skillOverrides": skills}))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     stub = bin_dir / "claude"
@@ -438,6 +440,21 @@ def test_plugins_flag_enables_the_named_plugins_for_the_session(tmp_path, args):
     flag, settings, *rest = _log(tmp_path)
     assert (flag, rest) == ("--settings", ["-p", "hi"])
     assert json.loads(settings) == {"enabledPlugins": {"a@m": True, "twin@n": True}}
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ("--plugins copy", {"enabledPlugins": {"copy@m": True}}),
+        ("--plugins copy@synced", {"enabledPlugins": {"copy@synced": True}}),
+        ("--plugins only", {"enabledPlugins": {"only@synced": True}}),
+        ("--skills doc", {"skillOverrides": {"doc": "on"}}),
+    ],
+)
+def test_a_name_resolves_to_the_entry_it_names_most_directly(tmp_path, args, expected):
+    result = _plugin_launch(tmp_path, args)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(_log(tmp_path)[1]) == expected
 
 
 @pytest.mark.parametrize("literal", ["--burst", "--settings", "--settings=x.json"])
@@ -459,6 +476,40 @@ def test_plugins_flag_keeps_arguments_after_the_delimiter(tmp_path, literal):
     ],
 )
 def test_plugins_flag_rejects_what_it_cannot_apply(tmp_path, args, message):
+    result = _plugin_launch(tmp_path, args)
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert _log(tmp_path) == []
+
+
+@pytest.mark.parametrize("args", ["--skills solo,lone -p hi", "--skills=solo --skills p:lone -p hi"])
+def test_skills_flag_turns_the_named_skills_on_for_the_session(tmp_path, args):
+    result = _plugin_launch(tmp_path, args)
+    assert result.returncode == 0, result.stderr
+    flag, settings, *rest = _log(tmp_path)
+    assert (flag, rest) == ("--settings", ["-p", "hi"])
+    assert json.loads(settings) == {"skillOverrides": {"solo": "on", "p:lone": "on"}}
+
+
+def test_skills_and_plugins_share_one_settings_argument(tmp_path):
+    result = _plugin_launch(tmp_path, "--plugins a --skills solo")
+    assert result.returncode == 0, result.stderr
+    flag, settings = _log(tmp_path)
+    assert flag == "--settings"
+    assert json.loads(settings) == {"enabledPlugins": {"a@m": True}, "skillOverrides": {"solo": "on"}}
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        ("--skills missing", "no skill 'missing'"),
+        ("--skills shared", "'shared' matches p:shared, q:shared"),
+        ("--skills", "--skills needs a name"),
+        ("--skills=, -p", "--skills needs a name"),
+        ("--skills solo --settings x.json", "cannot be combined"),
+    ],
+)
+def test_skills_flag_rejects_what_it_cannot_apply(tmp_path, args, message):
     result = _plugin_launch(tmp_path, args)
     assert result.returncode != 0
     assert message in result.stderr

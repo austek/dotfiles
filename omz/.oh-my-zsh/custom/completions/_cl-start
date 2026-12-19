@@ -1,7 +1,6 @@
 #autoload
 
-# Completes cl start's own flags (accounts from ~/.claude-*, --mcps names from _claude_with_names, --plugins from the disabled plugins,
-# each list without the names already given);
+# Completes cl start's flags (--account, --mcps, disabled --plugins, off --skills), without names already given.
 # Claude Code's options come from its --help; -i skips the wrapped help text
 # that reads `--system-prompt[-file]` and is not a valid option definition.
 function _cl-start {
@@ -13,12 +12,17 @@ function _cl-start {
         accounts+=(${dir:t:s/.claude-/})
     done
 
-    # A name two marketplaces share is offered in full, since --plugins rejects the bare one.
-    local -a plugins=(${(f)"$(jq -r '.enabledPlugins // {} | to_entries | group_by(.key | split("@")[0])[]
-        | length as $shared | .[] | select(.value | not) | if $shared > 1 then .key else .key | split("@")[0] end' ~/.claude/settings.json 2>/dev/null)"})
+    # A name is offered bare only for the entry --plugins resolves it to, else in full.
+    local -A plugin_keys=($(jq -r '.enabledPlugins // {} | to_entries | group_by(.key | split("@")[0])[]
+        | map(select(.key | endswith("@synced") | not) | .key) as $own | (if $own == [] then map(.key) else $own end) as $bare
+        | .[] | select(.value | not) | "\(if $bare == [.key] then .key | split("@")[0] else .key end) \(.key)"' ~/.claude/settings.json 2>/dev/null))
+
+    # A bare name that two skillOverrides keys share is offered in full.
+    local -A skill_keys=($(jq -r '.skillOverrides // {} | to_entries | group_by(.key | split(":") | last)[]
+        | length as $shared | .[] | select(.value == "off") | "\(if $shared > 1 then .key else .key | split(":") | last end) \(.key)"' ~/.claude/settings.json 2>/dev/null))
 
     # Drops names already given, in earlier words and before the last comma of this one; a literal -- ends cl start's own flags.
-    local -a given_plugins=() given_names=()
+    local -a given_plugins=() given_names=() given_skills=()
     local -i i
     local word prev=
     for (( i = 2; i <= CURRENT; i++ )); do
@@ -28,16 +32,24 @@ function _cl-start {
         case $prev in
             --plugins|--plugins=) [[ $word != -* ]] && given_plugins+=(${(s:,:)word}) ;;
             --mcps|--mcps=) [[ $word != -* ]] && given_names+=(${(s:,:)word}) ;;
+            --skills|--skills=) [[ $word != -* ]] && given_skills+=(${(s:,:)word}) ;;
         esac
         case $word in
             --plugins=*) given_plugins+=(${(s:,:)word#--plugins=}) ;;
+            --skills=*) given_skills+=(${(s:,:)word#--skills=}) ;;
             --mcps=*) given_names+=(${(s:,:)word#--mcps=}) ;;
         esac
         prev=$word
     done
-    # A bare candidate is unique, so <plugin>@<marketplace> given names it too.
-    given_plugins+=(${given_plugins%%@*})
-    plugins=(${plugins:|given_plugins})
+    # A candidate is given when either it or the settings key it stands for was typed.
+    local -a plugins=() skills=()
+    local candidate key
+    for candidate key in ${(kv)plugin_keys}; do
+        (( ${given_plugins[(Ie)$candidate]} || ${given_plugins[(Ie)$key]} )) || plugins+=($candidate)
+    done
+    for candidate key in ${(kv)skill_keys}; do
+        (( ${given_skills[(Ie)$candidate]} || ${given_skills[(Ie)$key]} )) || skills+=($candidate)
+    done
     given_names=(${given_names//_/-})
     names=(${names:|given_names})
 
@@ -45,7 +57,13 @@ function _cl-start {
         --account|--account=) compadd -a accounts; return ;;
         --mcps|--mcps=) compset -P '*,'; compadd -a names; return ;;
         --plugins|--plugins=) compset -P '*,'; compadd -a plugins; return ;;
+        --skills|--skills=) compset -P '*,'; compadd -a skills; return ;;
     esac
+    if compset -P '--skills='; then
+        compset -P '*,'
+        compadd -a skills
+        return
+    fi
     if compset -P '--plugins='; then
         compset -P '*,'
         compadd -a plugins
@@ -62,7 +80,7 @@ function _cl-start {
     fi
 
     if [[ $PREFIX == -* ]]; then
-        compadd -S '' -- --account= --mcps= --plugins=
+        compadd -S '' -- --account= --mcps= --plugins= --skills=
         compadd -- --burst
     fi
     _arguments '*:arg: _default' -- -i '(*\[*)'

@@ -1,18 +1,18 @@
 # Runs Claude Code on an account, optionally with temporary MCP servers/plugins (see _claude_with), inside a tmux session (see _claude_tmux). cl start calls it.
 # --burst is --account burst; main is ~/.claude and any other account is ~/.claude-<name>, made by cl account create.
 # --mcps <name>[,<name>...] enables entries for the session and saves them per account; a bare --mcps reuses the saved ones.
-# --plugins <name>[,<name>...] enables plugins listed in enabledPlugins for this session only (see _claude_plugin_settings); nothing is saved.
-# Usage: _cl_launch [--account <name> | --burst] [--mcps [<name>[,<name>...]]] [--plugins <name>[,<name>...]] [<claude-args>...]
+# --plugins and --skills <name>[,<name>...] enable entries for this session only (see _claude_plugin_settings, _claude_skill_settings); nothing is saved.
+# Usage: _cl_launch [--account <name> | --burst] [--mcps [<name>[,<name>...]]] [--plugins <name>[,<name>...]] [--skills <name>[,<name>...]] [<claude-args>...]
 _cl_launch() {
-  local -a accounts=() with_names=() plugin_names=() rest=()
+  local -a accounts=() with_names=() plugin_names=() skill_names=() rest=()
   local -i with_bare=0
   _claude_parse_args "$@" || return
-  local plugin_settings=
-  if (( $#plugin_names )); then
+  local session_settings=
+  if (( $#plugin_names + $#skill_names )); then
     local -a options=("${(@)rest[1,${rest[(i)--]}]}")
-    [[ -z ${(M)options:#--settings(|=*)} ]] || { print -ru2 -- "cl start: --plugins and --settings cannot be combined"; return 2 }
-    plugin_settings=$(_claude_plugin_settings $plugin_names) || return
-    rest=(--settings $plugin_settings "${rest[@]}")
+    [[ -z ${(M)options:#--settings(|=*)} ]] || { print -ru2 -- "cl start: --plugins and --skills cannot be combined with --settings"; return 2 }
+    session_settings=$(_claude_session_settings) || return
+    rest=(--settings $session_settings "${rest[@]}")
   fi
   local -a distinct=(${(u)accounts})
   (( $#distinct > 1 )) && { print -ru2 -- "cl start: conflicting accounts: ${(j:, :)distinct}"; return 2 }
@@ -48,8 +48,8 @@ _cl_launch() {
     else
       (( $#env_args )) && cmd=(env $env_args $cmd)
       local label=$account
-      # A distinct tmux label stops a reattach to a session that runs other plugins.
-      [[ -n $plugin_settings ]] && label+=-plugins-${"$(print -rn -- $plugin_settings | cksum)"%% *}
+      # A distinct tmux label stops a reattach to a session that runs other plugins or skills.
+      [[ -n $session_settings ]] && label+=-plugins-${"$(print -rn -- $session_settings | cksum)"%% *}
       _claude_tmux $label $cmd "${rest[@]}"
     fi
   )

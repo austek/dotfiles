@@ -618,8 +618,8 @@ def test_with_names_lists_builtin_and_extension_entries(tmp_path):
     ext.mkdir(parents=True)
     (ext / "private.zsh").write_text("local -a restore_argv_my_tool=(claude mcp add my-tool)\n")
     names = _run(tmp_path, "_claude_with_names").stdout.split()
-    assert {"sonarqube", "coralogix", "my-tool"} <= set(names)
-    assert not {"idea", "grafana"} & set(names)
+    assert {"sonarqube", "coralogix", "idea", "my-tool"} <= set(names)
+    assert "grafana" not in names
     assert len(names) == len(set(names))
 
 

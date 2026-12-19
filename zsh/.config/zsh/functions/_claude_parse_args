@@ -1,4 +1,4 @@
-# Splits claude's own flags from the arguments meant for Claude Code. Sets accounts, with_names, with_bare, plugin_names and rest in the caller's scope; everything from a literal -- on goes to rest untouched.
+# Splits claude's own flags from the arguments meant for Claude Code. Sets accounts, with_names, with_bare, plugin_names, skill_names and rest in the caller's scope; everything from a literal -- on goes to rest untouched.
 # Usage: _claude_parse_args <args...>
 _claude_parse_args() {
   while (( $# )); do
@@ -20,6 +20,11 @@ _claude_parse_args() {
         if [[ -z $list ]] && (( $# > 1 )) && [[ $2 != -* ]]; then list=$2; shift; fi
         [[ -n ${list//,/} ]] || { print -ru2 -- "cl start: --plugins needs a name"; return 2 }
         plugin_names+=(${(s:,:)list}) ;;
+      --skills|--skills=*)
+        local skill_list=${${1#--skills}#=}
+        if [[ -z $skill_list ]] && (( $# > 1 )) && [[ $2 != -* ]]; then skill_list=$2; shift; fi
+        [[ -n ${skill_list//,/} ]] || { print -ru2 -- "cl start: --skills needs a name"; return 2 }
+        skill_names+=(${(s:,:)skill_list}) ;;
       *) rest+=("$1") ;;
     esac
     shift
