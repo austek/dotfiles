@@ -32,6 +32,7 @@ class Split:
     debs: tuple[str, ...] = ()
 
 
+# Dropped pins stay listed: machines that applied one need the name to remove its package.
 PIN_DPKG_NAMES = MappingProxyType({"github:stablyai/orca": "orca-ide"})
 
 

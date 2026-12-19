@@ -1,4 +1,3 @@
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -198,12 +197,6 @@ def test_a_claimed_pin_installs_only_where_the_list_names_it(tmp_path):
     assert ap.pending_github_bins(ctx) == []
     wanted = make(tmp_path, Machine(), packages=["github:owner/gui"])
     assert ap.pending_github_bins(wanted) == ["gui_1_amd64.deb"]
-
-
-def test_orca_is_a_desktop_only_pin():
-    packages = Path(__file__).resolve().parents[1] / "packages"
-    assert "github:stablyai/orca" not in ap.pin_entries(packages / "github_bins.txt")
-    assert "github:stablyai/orca" in (packages / "apt_desktop.txt").read_text().splitlines()
 
 
 def test_pin_entries_of_a_missing_listing_are_empty(tmp_path):
