@@ -422,7 +422,8 @@ def _plugin_launch(tmp_path: Path, args: str) -> subprocess.CompletedProcess:
     claude_dir = tmp_path / "home" / ".claude"
     claude_dir.mkdir(parents=True, exist_ok=True)
     declared = {"a@m": False, "b@m": True, "twin@m": False, "twin@n": False}
-    skills = {"solo": "off", "p:shared": "off", "q:shared": "off", "p:lone": "off"}
+    declared |= {"copy@m": False, "copy@synced": False, "only@synced": False}
+    skills = {"solo": "off", "p:shared": "off", "q:shared": "off", "p:lone": "off", "doc": "off", "p:doc": "off"}
     (claude_dir / "settings.json").write_text(json.dumps({"enabledPlugins": declared, "skillOverrides": skills}))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -439,6 +440,21 @@ def test_plugins_flag_enables_the_named_plugins_for_the_session(tmp_path, args):
     flag, settings, *rest = _log(tmp_path)
     assert (flag, rest) == ("--settings", ["-p", "hi"])
     assert json.loads(settings) == {"enabledPlugins": {"a@m": True, "twin@n": True}}
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ("--plugins copy", {"enabledPlugins": {"copy@m": True}}),
+        ("--plugins copy@synced", {"enabledPlugins": {"copy@synced": True}}),
+        ("--plugins only", {"enabledPlugins": {"only@synced": True}}),
+        ("--skills doc", {"skillOverrides": {"doc": "on"}}),
+    ],
+)
+def test_a_name_resolves_to_the_entry_it_names_most_directly(tmp_path, args, expected):
+    result = _plugin_launch(tmp_path, args)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(_log(tmp_path)[1]) == expected
 
 
 @pytest.mark.parametrize("literal", ["--burst", "--settings", "--settings=x.json"])

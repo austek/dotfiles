@@ -1,4 +1,4 @@
-# Prints one --settings JSON for the plugin_names and skill_names of the caller's scope; at least one must be set.
+# Prints one --settings JSON for the plugin_names and skill_names of the caller's scope.
 # Usage: _claude_session_settings
 _claude_session_settings() {
   local plugins='{}' skills='{}'

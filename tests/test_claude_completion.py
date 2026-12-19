@@ -92,6 +92,16 @@ def test_only_skills_that_are_off_and_not_yet_given_are_offered(tmp_path, line):
     (claude_dir / "settings.json").write_text(json.dumps({"skillOverrides": overrides}))
     out = tab(tmp_path, line)
     assert "beta" in out and "gamma" not in out
+    if line.endswith(","):
+        assert out.rstrip().endswith(f"{line}beta")
+
+
+def test_a_synced_copy_leaves_the_bare_name_to_the_other_plugin(tmp_path):
+    claude_dir = tmp_path / "home" / ".claude"
+    claude_dir.mkdir(parents=True)
+    declared = {"twin@one": False, "twin@synced": False}
+    (claude_dir / "settings.json").write_text(json.dumps({"enabledPlugins": declared}))
+    assert tab(tmp_path, "cl start --plugins=twin,").rstrip().endswith("twin,twin@synced")
 
 
 def _disabled_plugins(tmp_path, *names):
