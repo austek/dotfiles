@@ -213,6 +213,22 @@ def test_a_first_word_that_names_a_project_starts_nothing(tmp_path, command):
     assert _started(tmp_path) == []
 
 
+@pytest.mark.parametrize("name", ["a[1]", "x~y", "st*r"])
+def test_a_project_name_with_glob_characters_is_still_refused(tmp_path, name):
+    (tmp_path / "ws" / "g" / name).mkdir(parents=True)
+    result = _run(tmp_path, f"cl new {shlex.quote(name)}", WORKSPACE_ROOT=str(tmp_path / "ws"))
+    assert result.returncode == 2
+    assert f"cl new --project {name}" in result.stderr
+    assert _started(tmp_path) == []
+
+
+def test_a_glob_word_never_matches_another_project(tmp_path):
+    (tmp_path / "ws" / "g" / "proj").mkdir(parents=True)
+    result = _run(tmp_path, "cl new 'p*'", WORKSPACE_ROOT=str(tmp_path / "ws"))
+    assert result.returncode == 0, result.stderr
+    assert _started(tmp_path) == [f"{tmp_path}|p*"]
+
+
 @pytest.mark.parametrize(("command", "passed"), [
     ("cl new -- proj", "-- proj"),
     ("cl new g", "g"),
@@ -221,6 +237,7 @@ def test_a_first_word_that_names_a_project_starts_nothing(tmp_path, command):
     ("cl new nope", "nope"),
     ("cl new --model proj", "--model proj"),
     ("cl new --account proj", "--account proj"),
+    ("cl new --account", "--account"),
     ("cl new --burst", "--burst"),
 ])
 def test_a_word_that_names_no_project_reaches_claude(tmp_path, command, passed):
@@ -475,6 +492,26 @@ def test_a_bare_project_never_takes_an_option_as_its_query(tmp_path):
     assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|--model opus"]
 
 
+def test_an_empty_project_query_opens_the_picker(tmp_path):
+    _new(tmp_path, "", command="cl new --project=")
+    assert _log(tmp_path, "offered") == ["g/proj"]
+    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|/next-issue"]
+
+
+def test_a_bare_project_before_a_double_dash_keeps_the_prompt(tmp_path):
+    _new(tmp_path, "", command="cl new --project -- 'fix it'")
+    assert _log(tmp_path, "offered") == ["g/proj"]
+    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|-- fix it"]
+
+
+def test_help_wins_over_a_bare_project_query(tmp_path):
+    _stubs(tmp_path, [])
+    result = _run(tmp_path, "cl new --project -h")
+    assert result.returncode == 0
+    assert "--project" in result.stdout
+    assert _started(tmp_path) == []
+
+
 def test_start_is_no_longer_a_command(tmp_path):
     _stubs(tmp_path, [])
     result = _run(tmp_path, "cl start")
@@ -547,6 +584,7 @@ def test_help_for_an_unknown_command_fails(tmp_path, line):
     assert "no " in result.stderr
 
 
-def test_help_after_a_literal_double_dash_reaches_claude(tmp_path):
-    _run(tmp_path, "cl new -- --help")
-    assert _log(tmp_path, "claude") == [f"{tmp_path}|-- --help"]
+@pytest.mark.parametrize("flag", ["--help", "-h"])
+def test_help_after_a_literal_double_dash_reaches_claude(tmp_path, flag):
+    _run(tmp_path, f"cl new -- {flag}")
+    assert _log(tmp_path, "claude") == [f"{tmp_path}|-- {flag}"]

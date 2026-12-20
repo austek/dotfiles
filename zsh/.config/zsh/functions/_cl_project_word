@@ -7,8 +7,8 @@ _cl_project_word() {
   done
   local word=${1-} root=${WORKSPACE_ROOT:-$HOME/Workspace}
   [[ -n $word && $word != (-*|/*|*/|*/*/*|.|..|*/.|*/..|./*|../*) ]] || return 1
-  local -a found=($root/*/${(b)word}(N/))
-  [[ $word == */* ]] && found=($root/${(b)word}(N/))
+  local -a found=($root/*/$word(N/))
+  [[ $word == */* ]] && found=($root/$word(N/))
   (( $#found )) || return 1
   print -r -- $word
 }

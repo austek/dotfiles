@@ -270,6 +270,19 @@ def test_a_detached_session_of_another_account_is_not_named(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_an_attached_session_of_this_folder_and_label_is_not_named(tmp_path):
+    record = tmp_path / "record"
+    pane = (
+        f"fpath=({FUNCTIONS}); autoload -Uz {FUNCTIONS}/*(:t); "
+        f"print -r -- attached:${{$(_claude_tmux_detached main main)#*:}} >{record}; tmux detach-client; sleep 30"
+    )
+    script = f"_claude_tmux main zsh -fc {shlex.quote(pane)}\n"
+    script += f"print -r -- detached:${{$(_claude_tmux_detached main main)#*:}} >>{record}\n"
+    _session_names(tmp_path, script)
+    assert record.read_text().split() == ["attached:", "detached:work"]
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
 def test_session_records_its_exact_account(tmp_path):
     record = tmp_path / "account"
     script = _start_and_detach("team-plugins-9", "work-team", "DOTFILES_CLAUDE_ACCOUNT=team-plugins-9 ")
