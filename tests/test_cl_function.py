@@ -34,13 +34,14 @@ def _run(tmp_path, script, path=None, **env):
     log = shlex.quote(str(tmp_path / "claude"))
     setup = (
         f"fpath=({FUNCTIONS} $fpath); autoload -Uz {FUNCTIONS}/*(:t)\n"
-        f'_cl_launch() {{ print -r -- "$PWD|${{DOTFILES_CLAUDE_TMUX_NEW-}}|$*" >>{log} }}\n'
+        f'_cl_launch() {{ print -r -- "$PWD|$*" >>{log} }}\n'
     )
     base = {k: v for k, v in os.environ.items() if not k.startswith("TMUX")}
     search = path or f"{tmp_path / 'stubs'}:{os.environ['PATH']}"
     return subprocess.run(
         [shutil.which("zsh"), "-f", "-c", setup + script], cwd=tmp_path, capture_output=True, text=True,
-        env={**base, "HOME": str(tmp_path), "PATH": search, **env}, timeout=20, check=False,
+        env={**base, "HOME": str(tmp_path), "WORKSPACE_ROOT": str(tmp_path / "ws"), "PATH": search, **env},
+        timeout=20, check=False,
     )
 
 
@@ -59,7 +60,7 @@ def test_resume_cds_and_starts_a_new_tmux_session(tmp_path):
     _stubs(tmp_path, [_resume_row(tmp_path)])
     result = _run(tmp_path, "cl; pwd")
     assert result.stdout.strip() == str(tmp_path / "work")
-    assert _log(tmp_path, "claude") == [f"{tmp_path / 'work'}|1|--resume abc"]
+    assert _log(tmp_path, "claude") == [f"{tmp_path / 'work'}|--resume abc"]
 
 
 @pytest.mark.parametrize("flags", ["--burst", "--account team"])
@@ -72,7 +73,7 @@ def test_resume_passes_the_account_flag(tmp_path, flags):
 def test_land_row_starts_the_skill_in_the_clone(tmp_path):
     _stubs(tmp_path, [_line("PR", "land", "r", str(tmp_path), "https://h/o/r/pull/7")])
     _run(tmp_path, "cl")
-    assert _log(tmp_path, "claude") == [f"{tmp_path}|1|/land-pr-oss https://h/o/r/pull/7"]
+    assert _log(tmp_path, "claude") == [f"{tmp_path}|/land-pr-oss https://h/o/r/pull/7"]
 
 
 def test_missing_folder_is_reported(tmp_path):
@@ -154,7 +155,7 @@ def test_find_searches_all_stopped_sessions(tmp_path):
     assert _log(tmp_path, "helper") == ["rows --header enter: open --stopped --all -- old work", "running abc"]
 
 
-def _new(tmp_path, typed, skill="echo /next-issue", project="echo g/proj", command="cl new"):
+def _new(tmp_path, typed, skill="echo /next-issue", project="echo g/proj", command="cl new --project"):
     (tmp_path / "ws" / "g" / "proj").mkdir(parents=True, exist_ok=True)
     pick = f'case "$*" in *project*) cat >{tmp_path}/offered; {project};; *) {skill};; esac'
     _stubs(tmp_path, [], pick=pick)
@@ -166,21 +167,67 @@ def _started(tmp_path):
     return _log(tmp_path, "claude")
 
 
-def test_new_picks_project_skill_and_name(tmp_path):
+def test_project_picks_project_skill_and_name(tmp_path):
     _new(tmp_path, "fix-x")
-    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|1|--name fix-x /next-issue"]
+    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|--name fix-x /next-issue"]
     assert _log(tmp_path, "offered") == ["g/proj"]
 
 
 def test_none_skill_and_empty_name_pass_neither(tmp_path):
-    _new(tmp_path, "", skill="echo none", command="cl new --burst")
-    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|1|--burst"]
+    _new(tmp_path, "", skill="echo none", command="cl new --project --burst")
+    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|--burst"]
 
 
-def test_named_project_skips_the_project_picker(tmp_path):
-    _new(tmp_path, "", command="cl new proj")
+@pytest.mark.parametrize(("command", "args"), [
+    ("cl new --project proj", "/next-issue"),
+    ("cl new --project=proj", "/next-issue"),
+    ("cl --burst new --project proj", "--burst /next-issue"),
+    ("cl new --project proj --", "/next-issue"),
+])
+def test_named_project_skips_the_project_picker(tmp_path, command, args):
+    _new(tmp_path, "", command=command)
     assert _log(tmp_path, "offered") == []
-    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|1|/next-issue"]
+    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|{args}"]
+
+
+def test_project_passes_the_session_flags_on(tmp_path):
+    _new(tmp_path, "", command="cl new --skills x --project proj --mcps a")
+    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|--skills x --mcps a /next-issue"]
+
+
+def test_without_project_new_runs_here(tmp_path):
+    _stubs(tmp_path, [])
+    _run(tmp_path, "cl new --skills x")
+    assert _started(tmp_path) == [f"{tmp_path}|--skills x"]
+
+
+@pytest.mark.parametrize("command", [
+    "cl new proj", "cl new g/proj", "cl --burst new proj --model opus", "cl new --burst proj",
+    "cl --account team new proj", "cl new --account=team proj",
+])
+def test_a_first_word_that_names_a_project_starts_nothing(tmp_path, command):
+    (tmp_path / "ws" / "g" / "proj").mkdir(parents=True)
+    result = _run(tmp_path, command, WORKSPACE_ROOT=str(tmp_path / "ws"))
+    assert result.returncode == 2
+    assert "cl new --project" in result.stderr
+    assert _started(tmp_path) == []
+
+
+@pytest.mark.parametrize(("command", "passed"), [
+    ("cl new -- proj", "-- proj"),
+    ("cl new g", "g"),
+    ("cl new proj/x", "proj/x"),
+    ("cl new ..", ".."),
+    ("cl new nope", "nope"),
+    ("cl new --model proj", "--model proj"),
+    ("cl new --account proj", "--account proj"),
+    ("cl new --burst", "--burst"),
+])
+def test_a_word_that_names_no_project_reaches_claude(tmp_path, command, passed):
+    (tmp_path / "ws" / "g" / "proj").mkdir(parents=True)
+    result = _run(tmp_path, command, WORKSPACE_ROOT=str(tmp_path / "ws"))
+    assert result.returncode == 0, result.stderr
+    assert _started(tmp_path) == [f"{tmp_path}|{passed}"]
 
 
 def test_skills_file_replaces_the_defaults(tmp_path):
@@ -192,7 +239,7 @@ def test_skills_file_replaces_the_defaults(tmp_path):
 
 
 @pytest.mark.parametrize("cancelled", [
-    {"project": "exit 130"}, {"skill": "exit 130"}, {"command": "true; cl new </dev/null"},
+    {"project": "exit 130"}, {"skill": "exit 130"}, {"command": "true; cl new --project </dev/null"},
 ])
 def test_escape_at_any_prompt_starts_nothing(tmp_path, cancelled):
     result = _new(tmp_path, "x", **cancelled)
@@ -263,7 +310,7 @@ def test_a_session_that_may_be_running_is_resumed_only_on_yes(tmp_path, reply, s
     _stubs(tmp_path, [_line("old  old work", "ask", "old-work", str(work), "abc")])
     result = _run(tmp_path, f"print -r -- {shlex.quote(reply)} | cl")
     assert "may be running" in result.stderr
-    assert _log(tmp_path, "claude") == ([f"{work}|1|--resume abc"] if started else [])
+    assert _log(tmp_path, "claude") == ([f"{work}|--resume abc"] if started else [])
 
 
 def test_a_session_started_while_the_picker_was_open_is_not_resumed_again(tmp_path):
@@ -308,9 +355,9 @@ def test_a_failing_helper_opens_no_picker(tmp_path):
     assert _log(tmp_path, "fzf") == []
 
 
-def test_new_without_any_project_says_so(tmp_path):
+def test_project_without_any_project_says_so(tmp_path):
     _stubs(tmp_path, [])
-    result = _run(tmp_path, "cl new", WORKSPACE_ROOT=str(tmp_path / "empty"))
+    result = _run(tmp_path, "cl new --project", WORKSPACE_ROOT=str(tmp_path / "empty"))
     assert result.returncode == 1
     assert "no project" in result.stderr
     assert _log(tmp_path, "fzf") == []
@@ -343,11 +390,11 @@ def test_account_flags_before_the_account_command_are_ignored(tmp_path, flags):
     assert (result.stdout, result.stderr) == ("listed\n", "")
 
 
-def test_new_with_a_named_project_and_no_fzf_names_the_package(tmp_path):
+def test_project_with_a_named_project_and_no_fzf_names_the_package(tmp_path):
     (tmp_path / "ws" / "g" / "proj").mkdir(parents=True)
     _stubs(tmp_path, [])
     (tmp_path / "stubs" / "fzf").unlink()
-    result = _run(tmp_path, "cl new proj", path=str(tmp_path / "stubs"), WORKSPACE_ROOT=str(tmp_path / "ws"))
+    result = _run(tmp_path, "cl new --project proj", path=str(tmp_path / "stubs"), WORKSPACE_ROOT=str(tmp_path / "ws"))
     assert result.returncode == 127
     assert "fzf package" in result.stderr
     assert "command not found" not in result.stderr
@@ -361,45 +408,29 @@ def test_a_warning_row_is_a_header_that_cannot_be_picked(tmp_path):
 
 
 @pytest.mark.parametrize(("command", "passed"), [
-    ("cl start", ""),
-    ("cl start -H box --resume abc", "-H box --resume abc"),
-    ("cl start account -- --burst", "account -- --burst"),
-    ("cl --burst start hi", "--burst hi"),
-    ("cl start hi --account team", "hi --account team"),
-    ("cl --burst start a -- --burst b", "--burst a -- --burst b"),
-    ("cl --account team start -H x", "--account team -H x"),
-    ("cl --account=team --burst start", "--account=team --burst"),
-    ("cl --account= team start hi", "--account= team hi"),
+    ("cl new", ""),
+    ("cl new -H box --resume abc", "-H box --resume abc"),
+    ("cl new account -- --burst", "account -- --burst"),
+    ("cl --burst new hi", "--burst hi"),
+    ("cl new hi --account team", "hi --account team"),
+    ("cl --burst new a -- --burst b", "--burst a -- --burst b"),
+    ("cl --account team new -H x", "--account team -H x"),
+    ("cl --account=team --burst new", "--account=team --burst"),
+    ("cl --account= team new hi", "--account= team hi"),
 ])
-def test_start_hands_its_arguments_to_the_launcher(tmp_path, command, passed):
+def test_new_hands_its_arguments_to_the_launcher(tmp_path, command, passed):
     result = _run(tmp_path, command)
     assert result.returncode == 0, result.stderr
-    assert _log(tmp_path, "claude") == [f"{tmp_path}||{passed}"]
+    assert _log(tmp_path, "claude") == [f"{tmp_path}|{passed}"]
 
 
 def test_an_empty_account_flag_does_not_take_a_claude_argument_as_its_name(tmp_path):
-    result = _run(tmp_path, "cl --account= start hi")
+    result = _run(tmp_path, "cl --account= new hi")
     assert (result.returncode, _log(tmp_path, "claude")) == (2, [])
 
 
 def test_claude_is_not_shadowed_by_a_function(tmp_path):
     assert _run(tmp_path, "print -r -- ${+functions[claude]}").stdout.strip() == "0"
-
-
-@pytest.mark.parametrize(("args", "new"), [
-    ("--resume abc", "1"), ("-r abc", "1"), ("--resume=abc", "1"), ("--continue", "1"), ("-c", "1"),
-    ("--session-id abc", "1"), ("--from-pr 7", "1"), ("", ""), ("--model x", ""), ("-- --resume", ""),
-])
-def test_asking_for_a_conversation_never_reattaches_another(tmp_path, args, new):
-    _stub(tmp_path, "claude", "exit 0")
-    _stub(tmp_path, "claude-otel-env", "exit 0")
-    script = (
-        "unfunction _cl_launch; autoload -Uz _cl_launch\n"
-        '_claude_tmux() { print -r -- "new=${DOTFILES_CLAUDE_TMUX_NEW-}" }\n'
-        f"cl start {args}"
-    )
-    result = _run(tmp_path, script, DOTFILES_CLAUDE_TMUX_NEW="", CLAUDE_CONFIG_DIR="")
-    assert result.stdout.splitlines() == [f"new={new}"], result.stderr
 
 
 @pytest.mark.parametrize("command", ["cl", "cl attach"])
@@ -429,14 +460,93 @@ def test_list_is_the_same_as_ls(tmp_path):
     assert _run(tmp_path, "cl list").stdout == "old  old work\n"
 
 
-def test_an_option_is_not_taken_as_the_session_name(tmp_path):
-    result = _new(tmp_path, "typed", command="cl new proj --model opus")
+@pytest.mark.parametrize("args", ["--model opus", "--name 'my fix'", "-- 'fix it'"])
+def test_claude_arguments_skip_the_skill_and_name_prompts(tmp_path, args):
+    result = _new(tmp_path, "typed", command=f"cl new --project proj {args}")
+    assert _log(tmp_path, "fzf") == []
+    assert "name (" not in result.stderr
+    assert len(_started(tmp_path)) == 1
+    assert not _started(tmp_path)[0].endswith("/next-issue")
+
+
+def test_a_bare_project_never_takes_an_option_as_its_query(tmp_path):
+    _new(tmp_path, "", command="cl new --project --model opus")
+    assert _log(tmp_path, "offered") == ["g/proj"]
+    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|--model opus"]
+
+
+def test_start_is_no_longer_a_command(tmp_path):
+    _stubs(tmp_path, [])
+    result = _run(tmp_path, "cl start")
     assert result.returncode == 2
     assert "usage" in result.stderr
     assert _started(tmp_path) == []
 
 
-def test_new_takes_the_session_name_from_the_command_line(tmp_path):
-    result = _new(tmp_path, "typed", command="cl new proj my fix")
-    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|1|--name my fix /next-issue"]
-    assert "name (" not in result.stderr
+@pytest.mark.parametrize("line", ["cl help", "cl --help", "cl -h", "cl --burst help"])
+def test_help_lists_the_commands_and_starts_nothing(tmp_path, line):
+    _stubs(tmp_path, [])
+    result = _run(tmp_path, line)
+    assert result.returncode == 0
+    assert all(command in result.stdout for command in ("ls, list", "attach", "find", "new", "account", "help"))
+    assert not any(line.lstrip().startswith("start ") for line in result.stdout.splitlines())
+    assert (_log(tmp_path, "claude"), _log(tmp_path, "helper")) == ([], [])
+
+
+@pytest.mark.parametrize(("line", "usage"), [
+    ("cl ls --help", "Usage: cl ls"),
+    ("cl list -h", "Usage: cl ls"),
+    ("cl attach --help", "attach [<name>]"),
+    ("cl attach work -h", "attach [<name>]"),
+    ("cl find old --help", "find [<word>...]"),
+    ("cl help find", "find [<word>...]"),
+    ("cl --help attach", "attach [<name>]"),
+    ("cl help help", "Usage: cl help"),
+    ("cl new --help", "new [<flag>...]"),
+    ("cl --burst new --skills x -h", "new [<flag>...]"),
+    ("cl help new", "new [<flag>...]"),
+    ("cl account --help", "Usage: cl account <command>"),
+    ("cl account help", "Usage: cl account <command>"),
+    ("cl help account", "Usage: cl account <command>"),
+    ("cl account create --help", "Usage: cl account create"),
+    ("cl account update work -h", "Usage: cl account update"),
+    ("cl account rename a b --help", "Usage: cl account rename"),
+    ("cl account remove x --help", "Usage: cl account remove"),
+    ("cl account ls --help", "Usage: cl account ls"),
+    ("cl account help remove", "Usage: cl account remove"),
+    ("cl help account create", "Usage: cl account create"),
+    ("cl help -h", "Usage: cl [-H <host>]"),
+    ("cl account help --help", "Usage: cl account <command>"),
+    ("cl account help remove -h", "Usage: cl account remove"),
+])
+def test_every_command_prints_its_own_help_and_runs_nothing(tmp_path, line, usage):
+    _stubs(tmp_path, [_resume_row(tmp_path)])
+    result = _run(tmp_path, f"_claude_account_ls() {{ print ran }}; {line}")
+    assert (result.returncode, result.stderr) == (0, "")
+    assert usage in result.stdout.splitlines()[0]
+    assert "ran" not in result.stdout.split()
+    assert (_log(tmp_path, "claude"), _log(tmp_path, "helper"), _log(tmp_path, "fzf")) == ([], [], [])
+
+
+def test_new_help_lists_every_flag(tmp_path):
+    result = _run(tmp_path, "cl new --help")
+    assert all(flag in result.stdout for flag in ("--project", "--account", "--burst", "--mcps", "--plugins", "--skills"))
+
+
+def test_account_create_and_update_help_list_the_options(tmp_path):
+    for sub in ("create", "update"):
+        result = _run(tmp_path, f"cl account {sub} --help")
+        assert all(o in result.stdout for o in ("--telemetry", "--label", "--unset-label", "--api-key-env", "--no-api-key"))
+
+
+@pytest.mark.parametrize("line", ["cl help nope", "cl help account nope", "cl account help options"])
+def test_help_for_an_unknown_command_fails(tmp_path, line):
+    result = _run(tmp_path, line)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert "no " in result.stderr
+
+
+def test_help_after_a_literal_double_dash_reaches_claude(tmp_path):
+    _run(tmp_path, "cl new -- --help")
+    assert _log(tmp_path, "claude") == [f"{tmp_path}|-- --help"]

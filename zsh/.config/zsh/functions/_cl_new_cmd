@@ -1,0 +1,25 @@
+# Runs cl new: prints its help when -h or --help comes before any literal --,
+# starts Claude Code in a project with --project (see _cl_project_start), else here (see _cl_launch).
+# A bare --project takes the next word as its query unless that word starts with -.
+# Without --project, a first word after the account flags that names a project (see _cl_project_word) fails,
+# so `cl new <project>` never starts Claude Code in the wrong directory.
+# Usage: _cl_new_cmd [--project [<query>]] [<_cl_launch-arg>...]
+_cl_new_cmd() {
+  local -a own=("${(@)@[1,${@[(i)--]}-1]}") args=()
+  (( ${own[(I)(-h|--help)]} )) && { _cl_help new; return }
+  local -i project=0
+  local query= word
+  while (( $# )); do
+    case $1 in
+      --) args+=("$@"); break ;;
+      --project=*) project=1 query=${1#--project=} ;;
+      --project) project=1
+        if (( $# > 1 )) && [[ $2 != -* ]]; then query=$2; shift; fi ;;
+      *) args+=("$1") ;;
+    esac
+    shift
+  done
+  (( project )) && { _cl_project_start "$query" "${args[@]}"; return }
+  word=$(_cl_project_word "${args[@]}") && { print -ru2 -- "cl new: '$word' is a project; run cl new --project $word, or put the prompt after --"; return 2 }
+  _cl_launch "${args[@]}"
+}

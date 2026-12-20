@@ -9,8 +9,8 @@ _claude_plugin_settings() {
     matches=(${(f)found})
     local -a own=(${matches:#*@synced})
     (( ! $#own )) || matches=($own)
-    (( $#matches )) || { print -ru2 -- "cl start: no plugin '$name' in $file"; return 1 }
-    (( $#matches == 1 )) || { print -ru2 -- "cl start: '$name' matches ${(j:, :)matches}"; return 1 }
+    (( $#matches )) || { print -ru2 -- "cl new: no plugin '$name' in $file"; return 1 }
+    (( $#matches == 1 )) || { print -ru2 -- "cl new: '$name' matches ${(j:, :)matches}"; return 1 }
     ids+=($matches)
   done
   jq -cn '{enabledPlugins: ($ARGS.positional | map({(.): true}) | add)}' --args "${(@o)ids}"

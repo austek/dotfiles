@@ -1,4 +1,4 @@
-# Prints the opening skills `cl new` offers, one per line.
+# Prints the opening skills `cl new --project` offers, one per line: the lines of dotfiles/cl-skills.txt in the config directory, else a built-in list.
 _cl_skills() {
   local file=${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/cl-skills.txt
   local -a skills=(none /brainstorming /next-issue /land-pr-oss)

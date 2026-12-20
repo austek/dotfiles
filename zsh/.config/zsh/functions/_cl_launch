@@ -1,4 +1,4 @@
-# Runs Claude Code on an account, optionally with temporary MCP servers/plugins (see _claude_with), inside a tmux session (see _claude_tmux). cl start calls it.
+# Runs Claude Code on an account, optionally with temporary MCP servers/plugins (see _claude_with), inside a tmux session (see _claude_tmux). cl new calls it.
 # --burst is --account burst; main is ~/.claude and any other account is ~/.claude-<name>, made by cl account create.
 # --mcps <name>[,<name>...] enables entries for the session and saves them per account; a bare --mcps reuses the saved ones.
 # --plugins and --skills <name>[,<name>...] enable entries for this session only (see _claude_plugin_settings, _claude_skill_settings); nothing is saved.
@@ -10,18 +10,18 @@ _cl_launch() {
   local session_settings=
   if (( $#plugin_names + $#skill_names )); then
     local -a options=("${(@)rest[1,${rest[(i)--]}]}")
-    [[ -z ${(M)options:#--settings(|=*)} ]] || { print -ru2 -- "cl start: --plugins and --skills cannot be combined with --settings"; return 2 }
+    [[ -z ${(M)options:#--settings(|=*)} ]] || { print -ru2 -- "cl new: --plugins and --skills cannot be combined with --settings"; return 2 }
     session_settings=$(_claude_session_settings) || return
     rest=(--settings $session_settings "${rest[@]}")
   fi
   local -a distinct=(${(u)accounts})
-  (( $#distinct > 1 )) && { print -ru2 -- "cl start: conflicting accounts: ${(j:, :)distinct}"; return 2 }
+  (( $#distinct > 1 )) && { print -ru2 -- "cl new: conflicting accounts: ${(j:, :)distinct}"; return 2 }
   local account=${distinct[1]:-main} dir key
   dir=$(_claude_account_ensure $account) || return
   _claude_account_manifest_ok $account || return 1
   key=$(_claude_account_key $account) || return
   if (( with_bare )); then
-    with_names=($(_claude_with_cache $account)) || { print -ru2 -- "cl start: no saved --mcps selection for account '$account'"; return 1 }
+    with_names=($(_claude_with_cache $account)) || { print -ru2 -- "cl new: no saved --mcps selection for account '$account'"; return 1 }
   elif (( $#with_names )); then
     local -a known=(${(f)"$(_claude_with_names)"})
     local -a saved=(${${with_names//_/-}:*known})
@@ -30,12 +30,10 @@ _cl_launch() {
   local -a env_args=(${(f)"$(claude-otel-env $account)"})
   [[ -n $dir ]] && env_args+=(CLAUDE_CONFIG_DIR=$dir)
   local -a cmd=(${commands[claude]})
-  (( $#cmd )) || { print -ru2 -- "cl start: claude is not on PATH"; return 127 }
+  (( $#cmd )) || { print -ru2 -- "cl new: claude is not on PATH"; return 127 }
   (
     [[ -z $dir ]] && (( $#distinct )) && unset CLAUDE_CONFIG_DIR
     export DOTFILES_CLAUDE_ACCOUNT=$account
-    # A reattach drops the arguments, so asking for a conversation must start a new session.
-    [[ -z ${(M)${(@)rest[1,${rest[(i)--]}]}:#(-r*|-c|--(resume|continue|session-id|from-pr)(|=*))} ]] || export DOTFILES_CLAUDE_TMUX_NEW=1
     if [[ -n $key ]]; then
       export ANTHROPIC_API_KEY=$key DOTFILES_CLAUDE_API_KEY=$key
     else
@@ -48,7 +46,7 @@ _cl_launch() {
     else
       (( $#env_args )) && cmd=(env $env_args $cmd)
       local label=$account
-      # A distinct tmux label stops a reattach to a session that runs other plugins or skills.
+      # A distinct tmux label keeps a session that runs other plugins or skills out of the detached-session hint.
       [[ -n $session_settings ]] && label+=-plugins-${"$(print -rn -- $session_settings | cksum)"%% *}
       _claude_tmux $label $cmd "${rest[@]}"
     fi

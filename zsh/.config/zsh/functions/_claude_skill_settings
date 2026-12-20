@@ -8,8 +8,8 @@ _claude_skill_settings() {
     found=$(jq -r --arg name "$name" '.skillOverrides // {} | keys[] | select(. == $name or (split(":") | last) == $name)' $file) || return
     matches=(${(f)found})
     (( ! ${matches[(Ie)$name]} )) || matches=($name)
-    (( $#matches )) || { print -ru2 -- "cl start: no skill '$name' in $file"; return 1 }
-    (( $#matches == 1 )) || { print -ru2 -- "cl start: '$name' matches ${(j:, :)matches}"; return 1 }
+    (( $#matches )) || { print -ru2 -- "cl new: no skill '$name' in $file"; return 1 }
+    (( $#matches == 1 )) || { print -ru2 -- "cl new: '$name' matches ${(j:, :)matches}"; return 1 }
     ids+=($matches)
   done
   jq -cn '{skillOverrides: ($ARGS.positional | map({(.): "on"}) | add)}' --args "${(@o)ids}"

@@ -1,4 +1,4 @@
-# Creates ~/.claude-<name>, links it to ~/.claude and writes its manifest. Log in afterwards with cl start --account <name>.
+# Creates ~/.claude-<name>, links it to ~/.claude and writes its manifest. Log in afterwards with cl new --account <name>.
 # Usage: _claude_account_create <name> [<option>...]
 _claude_account_create() {
   local name=${1:-} filter=. file
@@ -12,5 +12,5 @@ _claude_account_create() {
   file=$(_claude_account_file $name)
   claude-account-seed $name || { rm -f -- $file; rm -rf -- $HOME/.claude-$name; return 1 }
   claude-account-link $name >/dev/null || { rm -f -- $file; rm -rf -- $HOME/.claude-$name; return 1 }
-  print -r -- "Created account '$name'. Log in with: cl start --account $name, then /login"
+  print -r -- "Created account '$name'. Log in with: cl new --account $name, then /login"
 }

@@ -1,0 +1,13 @@
+# Prints the help for cl, one of its commands or one cl account command to stdout.
+# An unknown command prints the commands to stderr and returns 2.
+# Usage: _cl_help [<command> [<account-command>]]
+_cl_help() {
+  case ${1-} in
+    '') _cl_help_text cl ;;
+    ls|list|attach|find|new|help) _cl_help_text $1 ;;
+    account)
+      [[ ${2-} == (|create|update|rename|remove|ls) ]] || { print -ru2 -- "cl help: no account command '$2' (commands: create, update, rename, remove, ls)"; return 2 }
+      _cl_help_text account${2:+-$2} ;;
+    *) print -ru2 -- "cl help: no command '$1' (commands: ls, attach, find, new, account, help)"; return 2 ;;
+  esac
+}

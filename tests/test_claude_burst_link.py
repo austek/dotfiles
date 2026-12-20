@@ -4,6 +4,7 @@ import subprocess
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "bin" / "claude-burst-link"
+SYSTEM_PATH = "/usr/bin:/bin"
 
 
 def _home(tmp_path: Path) -> Path:
@@ -17,7 +18,7 @@ def _home(tmp_path: Path) -> Path:
 
 def _link(tmp_path: Path, **env: str) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [str(SCRIPT)], env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", **env},
+        [str(SCRIPT)], env={"HOME": str(tmp_path), "PATH": SYSTEM_PATH, **env},
         capture_output=True, text=True, check=True,
     )
 
@@ -27,7 +28,7 @@ ACCOUNT_SCRIPT = SCRIPT.with_name("claude-account-link")
 
 def _account_link(tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [str(ACCOUNT_SCRIPT), *args], env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"},
+        [str(ACCOUNT_SCRIPT), *args], env={"HOME": str(tmp_path), "PATH": SYSTEM_PATH},
         capture_output=True, text=True, check=False,
     )
 
@@ -132,7 +133,7 @@ def test_many_launches_at_once_all_succeed_and_never_touch_the_main_dir(tmp_path
     for n in range(40):
         (claude / f"dir{n}").mkdir()
     before = sorted(p.relative_to(claude) for p in claude.rglob("*"))
-    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}
+    env = {"HOME": str(tmp_path), "PATH": SYSTEM_PATH}
     for _ in range(3):
         procs = [subprocess.Popen([str(SCRIPT)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) for _ in range(16)]
         assert [p.wait() for p in procs] == [0] * 16
@@ -155,7 +156,7 @@ def test_refuses_a_burst_dir_that_is_the_main_dir(tmp_path):
     _home(tmp_path)
     (tmp_path / ".claude-burst").symlink_to(tmp_path / ".claude")
     result = subprocess.run(
-        [str(SCRIPT)], env={"HOME": str(tmp_path), "PATH": "/usr/bin:/bin"}, capture_output=True, text=True, check=False,
+        [str(SCRIPT)], env={"HOME": str(tmp_path), "PATH": SYSTEM_PATH}, capture_output=True, text=True, check=False,
     )
     assert result.returncode == 1
     assert "make it a separate directory" in result.stderr
@@ -167,7 +168,7 @@ def _wrapped_tools(tmp_path: Path) -> tuple[Path, Path]:
     """rm logs its arguments, and mv first lets another launch finish the same link, as if it had won the race."""
     tools, log = tmp_path / "tools", tmp_path / "rm.log"
     tools.mkdir()
-    real_rm, real_mv, real_ln = shutil.which("rm"), shutil.which("mv"), shutil.which("ln")
+    real_rm, real_mv, real_ln = (shutil.which(tool, path=SYSTEM_PATH) for tool in ("rm", "mv", "ln"))
     (tools / "rm").write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log}"\nexec {real_rm} "$@"\n')
     (tools / "mv").write_text(
         "#!/bin/sh\n"
@@ -188,7 +189,7 @@ def test_a_launch_that_loses_the_race_never_deletes_the_winners_link(tmp_path):
     burst.mkdir()
     (burst / "settings.json").write_text("written over the link")
     result = subprocess.run(
-        [str(SCRIPT)], env={"HOME": str(tmp_path), "PATH": f"{tools}:/usr/bin:/bin"},
+        [str(SCRIPT)], env={"HOME": str(tmp_path), "PATH": f"{tools}:{SYSTEM_PATH}"},
         capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, result.stderr
@@ -207,11 +208,11 @@ def test_a_launch_mid_rename_survives_another_launchs_cleanup(tmp_path):
     (tools / "mv").write_text(
         "#!/bin/sh\n"
         f'[ -n "${{NESTED-}}" ] || NESTED=1 {SCRIPT} >/dev/null || exit 9\n'
-        f'exec {shutil.which("mv")} "$@"\n'
+        f'exec {shutil.which("mv", path=SYSTEM_PATH)} "$@"\n'
     )
     (tools / "mv").chmod(0o755)
     result = subprocess.run(
-        [str(SCRIPT)], env={"HOME": str(tmp_path), "PATH": f"{tools}:/usr/bin:/bin"},
+        [str(SCRIPT)], env={"HOME": str(tmp_path), "PATH": f"{tools}:{SYSTEM_PATH}"},
         capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, result.stderr

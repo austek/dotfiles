@@ -2,7 +2,7 @@
 
 # Completes cl account subcommands, account names (from ~/.claude-*) and the create/update options.
 function _cl-account {
-    local -a subs=(create update rename remove ls) accounts=(main)
+    local -a subs=(create update rename remove ls help) accounts=(main)
     local dir
     for dir in ~/.claude-*(N/); do
         accounts+=(${dir:t:s/.claude-/})
@@ -20,10 +20,12 @@ function _cl-account {
         update) (( CURRENT == 3 )) && { compadd -a accounts; return } ;;
         rename) (( CURRENT == 3 )) && { compadd -a accounts; return }; (( CURRENT == 4 )) && return ;;
         remove) (( CURRENT == 3 )) && { compadd -a accounts; return } ;;
+        help) (( CURRENT == 3 )) && compadd -a 'subs[1,-2]'; return ;;
     esac
     case $words[2] in
-        create|update) compadd -- --telemetry --label --unset-label --otel-account --no-otel-account --api-key-env --no-api-key ;;
-        rename) compadd -- --relabel ;;
-        remove) compadd -- --yes ;;
+        create|update) compadd -- --telemetry --label --unset-label --otel-account --no-otel-account --api-key-env --no-api-key --help ;;
+        rename) compadd -- --relabel --help ;;
+        remove) compadd -- --yes --help ;;
+        ls) compadd -- --help ;;
     esac
 }
