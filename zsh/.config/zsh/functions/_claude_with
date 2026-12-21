@@ -86,7 +86,7 @@ _claude_with() {
     local dir fd
     dir=$(_claude_with_hold_dir "$1")
     shift
-    zmodload -F zsh/system b:zsystem
+    zmodload -F zsh/system b:zsystem p:sysparams
     mkdir -p -m 700 "${dir:h}" && : >> "$dir.lock" || return 1
     zsystem flock -t 30 -f fd "$dir.lock" ||
       { print -ru2 -- "cl new --mcps: another cl session kept $dir.lock for 30s"; return 1 }
@@ -97,14 +97,15 @@ _claude_with() {
   # drop: removes this PID and dead ones; status 0 when no holder remains, after removing the marker and directory.
   # Usage: _claude_with_hold <take|share|drop> <name>
   _claude_with_hold() {
-    local dir holder
+    # $$ keeps the parent PID in a subshell; sysparams[pid] is this process.
+    local dir holder me=${sysparams[pid]}
     local -a left
     dir=$(_claude_with_hold_dir "$2")
     case $1 in
-      take) mkdir -p -m 700 "$dir" && : >| "$dir/added" && : >| "$dir/$$" ;;
-      share) [[ -e $dir/added ]] && : >| "$dir/$$" ;;
+      take) mkdir -p -m 700 "$dir" && : >| "$dir/added" && : >| "$dir/$me" ;;
+      share) [[ -e $dir/added ]] && : >| "$dir/$me" ;;
       drop)
-        rm -f "$dir/$$"
+        rm -f "$dir/$me"
         for holder in "$dir"/<->(N:t); do
           kill -0 $holder 2>/dev/null || rm -f "$dir/$holder"
         done
@@ -114,6 +115,18 @@ _claude_with() {
         rmdir "$dir" 2>/dev/null
         return 0 ;;
     esac
+  }
+
+  # Records an entry this session added. When the record fails, reverts the entry and returns 1,
+  # because without the marker a later session leaves the entry as-is and this session's exit would revert it under that session.
+  _claude_with_track() {
+    local vref="revert_argv_${1//-/_}"
+    local -a rcmd=("${(@P)vref}")
+    _claude_with_hold take "$1" && { added+=("$1"); return 0; }
+    print -r -- "cl new --mcps: could not record $1 in $(_claude_with_hold_dir "$1"); reverting it" >&2
+    command "${rcmd[@]}" >/dev/null 2>&1 ||
+      print -r -- "cl new --mcps: failed to revert $1; run: ${(j: :)${(@q)rcmd}}" >&2
+    return 1
   }
 
   # Enables one entry; appends to added/already (caller scope). Returns 1 when the entry is skipped.
@@ -139,7 +152,7 @@ _claude_with() {
     fi
     echo "cl new --mcps: enabling $name (local scope)..."
     add_output=$(command "${cmd[@]}" 2>&1) &&
-      { echo "$add_output"; _claude_with_hold take "$name"; added+=("$name"); return 0; }
+      { echo "$add_output"; _claude_with_track "$name"; return; }
     if [[ "$add_output" == *"already"* ]] && _claude_with_hold share "$name"; then
       echo "cl new --mcps: $name already enabled by another cl session; the last one to exit reverts it"
       added+=("$name")

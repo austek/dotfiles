@@ -260,6 +260,29 @@ def test_the_last_live_holder_reverts_and_prunes_dead_holders(tmp_path):
     assert not hold.exists()
 
 
+def test_an_added_entry_that_cannot_be_recorded_is_reverted_and_skipped(tmp_path):
+    env = _setup(tmp_path)
+    hold = _hold_dir(env, tmp_path, "sonarqube")
+    hold.parent.mkdir(parents=True)
+    hold.write_text("")
+    result = _run(tmp_path, "_claude_with sonarqube", env)
+    assert "could not record sonarqube" in result.stderr
+    assert _calls(tmp_path)[-1] == ["claude", "mcp", "remove", "sonarqube", "-s", "local"]
+    assert result.returncode == 1
+
+
+def test_a_subshell_session_records_its_own_pid_not_its_parents(tmp_path):
+    env = _setup(tmp_path)
+    hold = _hold_dir(env, tmp_path, "sonarqube")
+    (tmp_path / "bin" / "claude").write_text(
+        RECORDER + f'case "$1" in mcp) ;; *) ls {hold} > {tmp_path / "holders"} ;; esac\n'
+    )
+    _run(tmp_path, f"print -n $$ > {tmp_path / 'outer'}; ( _claude_with sonarqube ); :", env)
+    holders = set((tmp_path / "holders").read_text().split()) - {"added"}
+    assert len(holders) == 1
+    assert holders != {(tmp_path / "outer").read_text()}
+
+
 def test_an_entry_added_outside_cl_is_never_shared_or_reverted(tmp_path):
     env = _setup(tmp_path)
     (tmp_path / "bin" / "claude").write_text(ALREADY)
