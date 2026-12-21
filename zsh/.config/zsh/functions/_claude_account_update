@@ -6,7 +6,7 @@ _claude_account_update() {
   local -a jqargs=()
   [[ $name == main ]] || _claude_account_valid $name || { print -ru2 -- "cl account: invalid name '$name' (lowercase letters, digits, _ and -; 'main' is the default)"; return 2 }
   [[ $name == main || -d $HOME/.claude-$name ]] || { print -ru2 -- "cl account: account '$name' does not exist; create it with: cl account create $name"; return 1 }
-  (( $# )) || { print -ru2 -- "cl account: nothing to update; give an option (the options are listed in the _cl_account header)"; return 2 }
+  (( $# )) || { print -ru2 -- "cl account: nothing to update; give an option (cl account update --help lists them)"; return 2 }
   _claude_account_opts "$@" || return
   _claude_account_edit $name $filter "${jqargs[@]}"
 }

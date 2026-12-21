@@ -9,7 +9,7 @@ _claude_parse_args() {
       --account|--account=*)
         local name=${${1#--account}#=}
         if [[ -z $name ]] && (( $# > 1 )) && [[ $2 != -- ]]; then name=$2; shift; fi
-        [[ -n $name ]] || { print -ru2 -- "cl start: --account needs a name"; return 2 }
+        [[ -n $name ]] || { print -ru2 -- "cl new: --account needs a name"; return 2 }
         accounts+=($name) ;;
       --mcps|--mcps=*)
         local val=${${1#--mcps}#=}
@@ -18,12 +18,12 @@ _claude_parse_args() {
       --plugins|--plugins=*)
         local list=${${1#--plugins}#=}
         if [[ -z $list ]] && (( $# > 1 )) && [[ $2 != -* ]]; then list=$2; shift; fi
-        [[ -n ${list//,/} ]] || { print -ru2 -- "cl start: --plugins needs a name"; return 2 }
+        [[ -n ${list//,/} ]] || { print -ru2 -- "cl new: --plugins needs a name"; return 2 }
         plugin_names+=(${(s:,:)list}) ;;
       --skills|--skills=*)
         local skill_list=${${1#--skills}#=}
         if [[ -z $skill_list ]] && (( $# > 1 )) && [[ $2 != -* ]]; then skill_list=$2; shift; fi
-        [[ -n ${skill_list//,/} ]] || { print -ru2 -- "cl start: --skills needs a name"; return 2 }
+        [[ -n ${skill_list//,/} ]] || { print -ru2 -- "cl new: --skills needs a name"; return 2 }
         skill_names+=(${(s:,:)skill_list}) ;;
       *) rest+=("$1") ;;
     esac

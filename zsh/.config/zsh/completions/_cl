@@ -1,22 +1,23 @@
 #compdef cl
 
-# Completes cl subcommands, running session names, projects, accounts and the hosts in ~/.ssh/config.
+# Completes cl subcommands, running session names, accounts and the hosts in ~/.ssh/config.
 local context state state_descr line ret=1
 typeset -A opt_args
-local -a names hosts fields subs=(ls list attach find new start account)
+local -a names hosts fields subs=(ls list attach find new account help)
 
-# Everything after start belongs to cl start, so cl's own options must not read its --burst or --account.
-autoload -Uz _cl_start_index
-local -i start=$(_cl_start_index "${(@)words[2,CURRENT-1]}" 2>/dev/null)
-if (( start )); then
-  words=("${(@)words[start+1,-1]}")
-  (( CURRENT -= start ))
-  _cl-start
+# Everything after new belongs to cl new, so cl's own options must not read its --burst or --account.
+autoload -Uz _cl_new_index
+local -i new=$(_cl_new_index "${(@)words[2,CURRENT-1]}" 2>/dev/null)
+if (( new )); then
+  words=("${(@)words[new+1,-1]}")
+  (( CURRENT -= new ))
+  _cl-new
   return
 fi
 
 _arguments -C \
   '-H[run on an SSH host]:host:->host' \
+  '(- *)'{-h,--help}'[show the help]' \
   '(--account)--burst[use the burst account]' \
   '(--burst)--account[use an account]:account:->account' \
   '1: :->command' \
@@ -33,10 +34,11 @@ case $state in
     compadd -a hosts && ret=0 ;;
   args)
     case $words[1] in
-      attach) names=(${(f)"$(cl-helper rows --running 2>/dev/null | cut -f3)"}); compadd -a names && ret=0 ;;
-      new) (( CURRENT == 2 )) || return
-        names=(${WORKSPACE_ROOT:-$HOME/Workspace}/*/*(N/)); names=(${names/(#m)*/${MATCH:h:t}/${MATCH:t}}); compadd -a names && ret=0 ;;
-      start) _cl-start && ret=0 ;;
+      help) (( CURRENT == 2 )) && { compadd -- ${subs:#(list|help)} && ret=0; return ret }
+        [[ $words[2] == account ]] && (( CURRENT == 3 )) && compadd create update rename remove ls && ret=0 ;;
+      ls|list|attach|find) [[ $PREFIX == -* ]] && compadd -- --help && ret=0 ;|
+      attach) [[ $PREFIX == -* ]] || { names=(${(f)"$(cl-helper rows --running 2>/dev/null | cut -f3)"}); compadd -a names && ret=0 } ;;
+      new) _cl-new && ret=0 ;;
       account) _cl-account && ret=0 ;;
     esac ;;
 esac

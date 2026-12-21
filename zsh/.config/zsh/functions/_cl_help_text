@@ -1,0 +1,168 @@
+# Prints the help text with this key (see _cl_help), or returns 2 when there is none.
+# Usage: _cl_help_text <key>
+_cl_help_text() {
+  case $1 in
+    cl) cat <<'EOF'
+Usage: cl [-H <host>] [--account <name> | --burst] [<command>]
+
+Starts, finds and resumes Claude Code sessions.
+
+Commands:
+  (none)               Pick a session that needs you, then attach or resume it.
+  ls, list             Print the sessions that need you.
+  attach [<name>]      Attach to or resume the session with this name.
+  find [<word>...]     Search stopped sessions and resume the pick.
+  new [<flag>...]      Start a new Claude Code session here, or in a project with --project.
+  account <command>    Manage Claude accounts.
+  help [<command>]     Show this help, or the help for one command.
+
+Options:
+  -H <host>            Run the command on an SSH host from ~/.ssh/config.
+  --account <name>     Use the account ~/.claude-<name> for a new or resumed session.
+  --burst              Same as --account burst.
+  -h, --help           Show this help.
+
+Run `cl <command> --help` for the help for one command.
+EOF
+    ;;
+    help) cat <<'EOF'
+Usage: cl help [<command> [<account-command>]]
+
+Shows the help for cl, or for one command.
+
+Examples:
+  cl help new
+  cl help account create
+EOF
+    ;;
+    ls|list) cat <<'EOF'
+Usage: cl ls
+       cl list
+
+Prints the sessions that need you, one per line, without picking one:
+asking, finished, pull requests that need you, ready to merge, busy.
+EOF
+    ;;
+    attach) cat <<'EOF'
+Usage: cl [--account <name> | --burst] attach [<name>]
+
+Attaches to the running session with this name, or resumes it when it has stopped.
+Without a name, it opens the session picker, as a bare `cl` does.
+EOF
+    ;;
+    find) cat <<'EOF'
+Usage: cl [--account <name> | --burst] find [<word>...]
+
+Lists stopped and active sessions that contain every word, then resumes the one you pick.
+EOF
+    ;;
+    new) cat <<'EOF'
+Usage: cl [--account <name> | --burst] new [<flag>...] [--] [<claude-arg>...]
+
+Starts Claude Code in a new tmux session: in the current directory, or in a project with --project.
+Flags may stand in any order before a literal `--`. Every other word goes to Claude Code.
+
+Flags:
+  --project [<query>]    Start in a project under $WORKSPACE_ROOT: the one project that matches
+                         the query, else the one you pick.
+                         Without Claude Code arguments, it also asks for an opening skill and a
+                         session name. The skills come from ~/.config/dotfiles/cl-skills.txt.
+  --account <name>       Run on the account ~/.claude-<name> (main is ~/.claude).
+                         Create one with `cl account create`.
+  --burst                Same as --account burst.
+  --mcps [<name>,...]    Enable MCP servers for this session and save the names for the account.
+                         A bare --mcps reuses the saved names.
+                         Built-in names: sonarqube, coralogix, idea, gdrive.
+  --plugins <name>,...   Enable plugins for this session only. Saves nothing. A name is
+                         <plugin>@<marketplace>, or a bare name that matches one enabledPlugins entry.
+  --skills <name>,...    Enable skills for this session only. Saves nothing. A name is a
+                         skillOverrides key, or its part after the last `:` when that is unique.
+  -h, --help             Show this help.
+
+Notes:
+  --plugins and --skills cannot be combined with --settings.
+  cl new never reattaches. When a detached session for the same directory, label and
+  account exists, it names that session first and prints the `tmux attach -t <id>`
+  command that returns to it.
+  Inside tmux, when stdin or stdout is not a terminal, without tmux, or with -p/--print,
+  Claude Code runs in place instead of in a new tmux session.
+  A first word after the account flags that names a project fails: use --project,
+  or put the prompt after `--`.
+  Press <Tab> after --project, --mcps, --plugins or --skills to list the names you can use.
+  Run `claude --help` for Claude Code's own options.
+
+Examples:
+  cl new --project dotfiles
+  cl new --project dotfiles --name fix-help -- "Fix the cl help text"
+  cl new --skills code-review,simplify
+  cl new --burst --plugins superpowers --mcps sonarqube
+EOF
+    ;;
+    account) cat <<'EOF'
+Usage: cl account <command> [<arg>...]
+
+Manages Claude accounts. An account other than main is a config dir ~/.claude-<name> that
+shares settings, sessions and plugins with ~/.claude and keeps its own login.
+Use one with `cl new --account <name>`.
+
+Commands:
+  create <name> [<option>...]     Create an account.
+  update <name> <option>...       Change an account's manifest (main included).
+  rename <old> <new> [--relabel]  Rename an account.
+  remove <name> [--yes]           Delete an account, its login and its saved --mcps names.
+  ls                              List the accounts.
+
+Run `cl account <command> --help` for the help for one command.
+EOF
+    ;;
+    account-create) cat <<'EOF'
+Usage: cl account create <name> [<option>...]
+
+Creates ~/.claude-<name>, links it to ~/.claude, copies main's MCP servers and theme,
+and writes its manifest. Log in afterwards with `cl new --account <name>`, then /login.
+A name uses lowercase letters, digits, _ and -. main is reserved.
+EOF
+      _cl_help_text account-options ;;
+    account-update) cat <<'EOF'
+Usage: cl account update <name> <option>...
+
+Changes an account's manifest. main has a manifest too.
+EOF
+      _cl_help_text account-options ;;
+    account-options) cat <<'EOF'
+
+Options:
+  --telemetry on|off         Send or stop OTel metrics for this account.
+  --label <key>=<value>      Add an OTel label (not account, host or project).
+  --unset-label <key>        Remove an OTel label.
+  --otel-account <label>     Report the account under this label.
+  --no-otel-account          Report the account under its own name.
+  --api-key-env <VAR>        Export this secrets.env variable as ANTHROPIC_API_KEY.
+  --no-api-key               Stop exporting an API key.
+EOF
+    ;;
+    account-rename) cat <<'EOF'
+Usage: cl account rename <old> <new> [--relabel]
+
+Moves the config dir, the manifest and the saved --mcps names.
+The OTel account label keeps the old name unless --relabel is given.
+Refuses a foothold account and an account with a running tmux session. Neither name can be main.
+EOF
+    ;;
+    account-remove) cat <<'EOF'
+Usage: cl account remove <name> [--yes]
+
+Deletes the config dir (login included), the manifest and the saved --mcps names.
+Asks first. --yes skips the question. Without a terminal and without --yes, it refuses.
+Refuses a foothold account and an account with a running tmux session. main cannot be removed.
+EOF
+    ;;
+    account-ls) cat <<'EOF'
+Usage: cl account ls
+
+Lists the accounts with their login, telemetry and labels.
+EOF
+    ;;
+    *) print -ru2 -- "cl help: no help for '$1'"; return 2 ;;
+  esac
+}

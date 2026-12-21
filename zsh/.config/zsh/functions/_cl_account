@@ -1,13 +1,15 @@
-# Manages Claude accounts: ~/.claude-<name> config dirs plus a manifest (telemetry, labels, API-key variable) per account. Use one with cl start --account <name>.
+# Manages Claude accounts: ~/.claude-<name> config dirs plus a manifest (telemetry, labels, API-key variable) per account. Use one with cl new --account <name>.
 # Usage: cl account create <name> [<option>...] | update <name> <option>... | rename <old> <new> [--relabel] | remove <name> [--yes] | ls
 # Options: --telemetry on|off, --label <key>=<value>, --unset-label <key>, --otel-account <label>, --no-otel-account, --api-key-env <VAR>, --no-api-key
 _cl_account() {
   local sub=${1:-}
   (( $# )) && shift
+  [[ $sub == (help|-h|--help) ]] && { _cl_help account "${(@)${(@)@:#(-h|--help)}[1,1]}"; return }
+  (( ${@[(I)(-h|--help)]} )) && [[ $sub == (create|update|rename|remove|ls) ]] && { _cl_help account $sub; return }
   case $sub in
     create|update|rename|remove|ls)
       (( $+commands[jq] )) || { print -ru2 -- "cl account: jq is required"; return 1 }
       _claude_account_$sub "$@" ;;
-    *) print -ru2 -- "Usage: cl account create|update|rename|remove|ls ... (cl account <sub> with no arguments explains it)"; return 2 ;;
+    *) print -ru2 -- "Usage: cl account create|update|rename|remove|ls ... (cl account --help explains them)"; return 2 ;;
   esac
 }

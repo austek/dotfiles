@@ -202,6 +202,96 @@ def test_already_enabled_is_left_alone_and_not_reverted(tmp_path):
     assert not any(call[1:3] == ["mcp", "remove"] for call in _calls(tmp_path))
 
 
+ALREADY = RECORDER + 'case "$2" in add) echo "already exists" >&2; exit 1 ;; esac\n'
+
+
+def _hold_dir(env: dict[str, str], tmp_path: Path, name: str) -> Path:
+    key = _cksum(f"{env['HOME']}/.claude\0{tmp_path.resolve()}\0{name}")
+    return Path(env["HOME"]) / ".local/state/dotfiles/claude-with-holds" / key
+
+
+def _dead_pid() -> int:
+    proc = subprocess.Popen(["true"])
+    proc.wait()
+    return proc.pid
+
+
+def _held_by(env: dict[str, str], tmp_path: Path, holder: int) -> Path:
+    hold = _hold_dir(env, tmp_path, "sonarqube")
+    hold.mkdir(parents=True)
+    (hold / "added").touch()
+    (hold / str(holder)).touch()
+    return hold
+
+
+def test_an_entry_this_session_added_is_reverted_and_its_hold_removed(tmp_path):
+    env = _setup(tmp_path)
+    _run(tmp_path, "_claude_with sonarqube", env)
+    assert _calls(tmp_path)[-1] == ["claude", "mcp", "remove", "sonarqube", "-s", "local"]
+    assert not _hold_dir(env, tmp_path, "sonarqube").exists()
+
+
+def test_an_entry_another_live_cl_session_holds_is_shared_and_kept(tmp_path):
+    env = _setup(tmp_path)
+    (tmp_path / "bin" / "claude").write_text(ALREADY)
+    hold = _held_by(env, tmp_path, os.getpid())
+    result = _run(tmp_path, "_claude_with sonarqube", env)
+    assert "sonarqube already enabled by another cl session" in result.stdout
+    assert not any(call[1:3] == ["mcp", "remove"] for call in _calls(tmp_path))
+    assert {p.name for p in hold.iterdir()} == {"added", str(os.getpid())}
+
+
+def test_a_session_started_through_a_symlink_shares_the_projects_hold(tmp_path):
+    env = _setup(tmp_path)
+    (tmp_path / "bin" / "claude").write_text(ALREADY)
+    _held_by(env, tmp_path, os.getpid())
+    (tmp_path / "link").symlink_to(tmp_path.resolve())
+    result = _run(tmp_path, "cd link && _claude_with sonarqube", env)
+    assert "sonarqube already enabled by another cl session" in result.stdout
+
+
+def test_the_last_live_holder_reverts_and_prunes_dead_holders(tmp_path):
+    env = _setup(tmp_path)
+    (tmp_path / "bin" / "claude").write_text(ALREADY)
+    hold = _held_by(env, tmp_path, _dead_pid())
+    result = _run(tmp_path, "_claude_with sonarqube", env)
+    assert "sonarqube already enabled by another cl session" in result.stdout
+    assert _calls(tmp_path)[-1] == ["claude", "mcp", "remove", "sonarqube", "-s", "local"]
+    assert not hold.exists()
+
+
+def test_an_added_entry_that_cannot_be_recorded_is_reverted_and_skipped(tmp_path):
+    env = _setup(tmp_path)
+    hold = _hold_dir(env, tmp_path, "sonarqube")
+    hold.parent.mkdir(parents=True)
+    hold.write_text("")
+    result = _run(tmp_path, "_claude_with sonarqube", env)
+    assert "could not record sonarqube" in result.stderr
+    assert _calls(tmp_path)[-1] == ["claude", "mcp", "remove", "sonarqube", "-s", "local"]
+    assert result.returncode == 1
+
+
+def test_a_subshell_session_records_its_own_pid_not_its_parents(tmp_path):
+    env = _setup(tmp_path)
+    hold = _hold_dir(env, tmp_path, "sonarqube")
+    (tmp_path / "bin" / "claude").write_text(
+        RECORDER + f'case "$1" in mcp) ;; *) ls {hold} > {tmp_path / "holders"} ;; esac\n'
+    )
+    _run(tmp_path, f"print -n $$ > {tmp_path / 'outer'}; ( _claude_with sonarqube ); :", env)
+    holders = set((tmp_path / "holders").read_text().split()) - {"added"}
+    assert len(holders) == 1
+    assert holders != {(tmp_path / "outer").read_text()}
+
+
+def test_an_entry_added_outside_cl_is_never_shared_or_reverted(tmp_path):
+    env = _setup(tmp_path)
+    (tmp_path / "bin" / "claude").write_text(ALREADY)
+    result = _run(tmp_path, "_claude_with sonarqube", env)
+    assert "sonarqube already enabled in local scope, leaving as-is" in result.stdout
+    assert not any(call[1:3] == ["mcp", "remove"] for call in _calls(tmp_path))
+    assert not _hold_dir(env, tmp_path, "sonarqube").exists()
+
+
 def test_unknown_valid_name_keeps_the_no_restore_entry_message(tmp_path):
     result = _run(tmp_path, "_claude_with nope", _setup(tmp_path))
     assert "no restore entry for 'nope'" in result.stderr
@@ -232,7 +322,7 @@ def test_entry_without_revert_is_skipped_and_reported(tmp_path):
     ext = "restore_argv_norev=(claude mcp add norev)\n"
     result = _run(tmp_path, "_claude_with norev sonarqube", _setup(tmp_path, ext))
     assert "no revert entry for 'norev'" in result.stderr
-    assert "cl start --mcps: running WITHOUT: norev" in result.stderr
+    assert "cl new --mcps: running WITHOUT: norev" in result.stderr
     assert not any(call[1:4] == ["mcp", "add", "norev"] for call in _calls(tmp_path))
     assert any(call[1:4] == ["mcp", "add", "sonarqube"] for call in _calls(tmp_path))
 
@@ -241,7 +331,7 @@ def test_partial_skip_warns_before_launching_claude(tmp_path):
     env = _setup(tmp_path, EXTENSION)
     result = _run(tmp_path, "_claude_with sonarqube tricky nope -- go", env)
     assert result.returncode == 0
-    assert "cl start --mcps: running WITHOUT: tricky nope" in result.stderr
+    assert "cl new --mcps: running WITHOUT: tricky nope" in result.stderr
     assert _calls(tmp_path)[1] == ["claude", "go"]
 
 
@@ -268,7 +358,7 @@ def test_failed_revert_tells_the_user_how_to_clean_up(tmp_path):
     )
     result = _run(tmp_path, "_claude_with sonarqube", env)
     assert (
-        "cl start --mcps: failed to revert sonarqube; run: claude mcp remove sonarqube -s local"
+        "cl new --mcps: failed to revert sonarqube; run: claude mcp remove sonarqube -s local"
         in result.stderr
     )
 

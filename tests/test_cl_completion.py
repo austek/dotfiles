@@ -24,13 +24,21 @@ def tab(tmp_path, line):
     [
         ("cl att", "cl attach"),
         ("cl li", "cl list"),
-        ("cl sta", "cl start"),
+        ("cl ne", "cl new"),
         ("cl attach dot", "cl attach dotfiles-work"),
-        ("cl new oss/", "cl new oss/zsh-thing"),
+        ("cl he", "cl help"),
+        ("cl help ne", "cl help new"),
+        ("cl help account cr", "cl help account create"),
+        ("cl account he", "cl account help"),
+        ("cl account remove work --he", "cl account remove work --help"),
+        ("cl ls --he", "cl ls --help"),
         ("cl -H pi", "cl -H pi-box"),
         ("cl --account wo", "cl --account work"),
         ("cl account rem", "cl account remove"),
         ("cl account update wo", "cl account update work"),
+        ("cl account update --he", "cl account update --help"),
+        ("cl account rename --he", "cl account rename --help"),
+        ("cl account remove --he", "cl account remove --help"),
     ],
 )
 def test_cl_completes(tmp_path, line, completed):
@@ -45,6 +53,9 @@ def test_wildcard_hosts_are_not_offered(tmp_path):
     assert "*" not in out, out
 
 
-def test_the_session_name_is_not_completed_as_a_project(tmp_path):
-    out = tab(tmp_path, "cl new proj oss/")
-    assert "oss/zsh-thing" not in out, out
+def test_start_is_not_offered(tmp_path):
+    out = tab(tmp_path, "cl ")
+    words = out.split()
+    assert "attach" in out, out
+    assert "new" in out, out
+    assert "start" not in words, out

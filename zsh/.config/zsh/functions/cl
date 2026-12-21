@@ -1,12 +1,13 @@
-# One command for Claude Code sessions: pick what needs you, attach or resume it (see _cl_run), or start one here (see _cl_launch).
+# One command for Claude Code sessions: pick what needs you, attach or resume it (see _cl_run), or start one (see _cl_new_cmd).
 # --account <name> and --burst choose the account for a resumed or new session.
-# -H <host> runs the other arguments as cl on that SSH host; start hands every other argument to _cl_launch unchanged, -H included.
-# Usage: cl [-H <host>] [--account <name> | --burst] [ls | attach [<name>] | find [<word>...] | new [<project> [<name>]] | start ... | account ...]
+# -H <host> runs the other arguments as cl on that SSH host; new hands every other argument to _cl_new_cmd unchanged, -H included.
+# help, -h and --help print the help in _cl_help, for cl or for the command they follow.
+# Usage: cl [-H <host>] [--account <name> | --burst] [help [<command>] | ls | attach [<name>] | find [<word>...] | new ... | account ...]
 cl() {
   local at=${@[(ie)-H]}
-  local -i start=$(_cl_start_index "$@")
-  if (( start )); then
-    _cl_launch "${(@)@[1,start-1]}" "${(@)@[start+1,-1]}"
+  local -i new=$(_cl_new_index "$@")
+  if (( new )); then
+    _cl_new_cmd "${(@)@[1,new-1]}" "${(@)@[new+1,-1]}"
   elif (( at <= $# )); then
     [[ -n ${@[at+1]-} ]] || { print -ru2 -- "cl: -H needs a host"; return 2 }
     _cl_remote "${@[at+1]}" "${(@)@[1,at-1]}" "${(@)@[at+2,-1]}"

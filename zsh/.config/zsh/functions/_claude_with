@@ -1,6 +1,6 @@
 # Temporarily enables MCP servers/plugins (local scope) for one claude session, reverting them on exit.
 # Entries are argv arrays named restore_argv_<id> and revert_argv_<id>, both required (id: '-' becomes '_'); optional claude_with_secrets_<id> lists env vars that must be set.
-# Extensions in ~/.config/zsh/claude-with.d/*.zsh define those arrays, and may define _claude_with_hint <name> to print how to create a missing entry. Called by _cl_launch for cl start --mcps; usage: _claude_with <name> [<name> ...] [-- <claude-args...>]
+# Extensions in ~/.config/zsh/claude-with.d/*.zsh define those arrays, and may define _claude_with_hint <name> to print how to create a missing entry. Called by _cl_launch for cl new --mcps; usage: _claude_with <name> [<name> ...] [-- <claude-args...>]
 _claude_with() {
   local -a restore_argv_sonarqube=(claude mcp add sonarqube -s local -- sonar run mcp)
   local -a revert_argv_sonarqube=(claude mcp remove sonarqube -s local)
@@ -18,11 +18,11 @@ _claude_with() {
     source "$extension"
   done
   if (( ${+restore_commands} || ${+revert_commands} )); then
-    echo "cl start --mcps: a claude-with.d extension uses the removed restore_commands format; define restore_argv_<id>/revert_argv_<id>/claude_with_secrets_<id>" >&2
+    echo "cl new --mcps: a claude-with.d extension uses the removed restore_commands format; define restore_argv_<id>/revert_argv_<id>/claude_with_secrets_<id>" >&2
   fi
 
   if [[ $# -eq 0 ]]; then
-    echo "Usage: cl start --mcps <name>[,<name>...] [<claude-args>]" >&2
+    echo "Usage: cl new --mcps <name>[,<name>...] [<claude-args>]" >&2
     return 1
   fi
 
@@ -60,7 +60,7 @@ _claude_with() {
     [[ ${(Pt)decl} == array* ]] && vars=("${(@P)decl}")
     shift
     for var in "${vars[@]}"; do
-      [[ $var =~ $ident ]] || { print -r -- "cl start --mcps: invalid secret name '$var' declared for '$name'" >&2; return 2; }
+      [[ $var =~ $ident ]] || { print -r -- "cl new --mcps: invalid secret name '$var' declared for '$name'" >&2; return 2; }
     done
     for arg in "$@"; do
       while [[ $arg =~ $re ]]; do
@@ -74,35 +74,96 @@ _claude_with() {
     return 1
   }
 
+  # Prints the hold directory of one entry, keyed by config dir, resolved working directory and entry name.
+  _claude_with_hold_dir() {
+    local key=${"$(print -rn -- "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"$'\0'"${PWD:A}"$'\0'"$1" | cksum)"%% *}
+    print -r -- "${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/claude-with-holds/$key"
+  }
+
+  # Runs a command holding the entry's lock, so no session enables or reverts it while another counts its holders.
+  # Usage: _claude_with_locked <name> <command...>
+  _claude_with_locked() {
+    local dir fd
+    dir=$(_claude_with_hold_dir "$1")
+    shift
+    zmodload -F zsh/system b:zsystem p:sysparams
+    mkdir -p -m 700 "${dir:h}" && : >> "$dir.lock" || return 1
+    zsystem flock -t 30 -f fd "$dir.lock" ||
+      { print -ru2 -- "cl new --mcps: another cl session kept $dir.lock for 30s"; return 1 }
+    { "$@" } always { zsystem flock -u $fd }
+  }
+
+  # take: writes the added marker and this session's PID. share: writes the PID when the marker exists, else status 1.
+  # drop: removes this PID and dead ones; status 0 when no holder remains, after removing the marker and directory.
+  # Usage: _claude_with_hold <take|share|drop> <name>
+  _claude_with_hold() {
+    # $$ keeps the parent PID in a subshell; sysparams[pid] is this process.
+    local dir holder me=${sysparams[pid]}
+    local -a left
+    dir=$(_claude_with_hold_dir "$2")
+    case $1 in
+      take) mkdir -p -m 700 "$dir" && : >| "$dir/added" && : >| "$dir/$me" ;;
+      share) [[ -e $dir/added ]] && : >| "$dir/$me" ;;
+      drop)
+        rm -f "$dir/$me"
+        for holder in "$dir"/<->(N:t); do
+          kill -0 $holder 2>/dev/null || rm -f "$dir/$holder"
+        done
+        left=("$dir"/<->(N))
+        (( ! $#left )) || return 1
+        rm -f "$dir/added"
+        rmdir "$dir" 2>/dev/null
+        return 0 ;;
+    esac
+  }
+
+  # Records an entry this session added. When the record fails, reverts the entry and returns 1,
+  # because without the marker a later session leaves the entry as-is and this session's exit would revert it under that session.
+  _claude_with_track() {
+    local vref="revert_argv_${1//-/_}"
+    local -a rcmd=("${(@P)vref}")
+    _claude_with_hold take "$1" && { added+=("$1"); return 0; }
+    print -r -- "cl new --mcps: could not record $1 in $(_claude_with_hold_dir "$1"); reverting it" >&2
+    command "${rcmd[@]}" >/dev/null 2>&1 ||
+      print -r -- "cl new --mcps: failed to revert $1; run: ${(j: :)${(@q)rcmd}}" >&2
+    return 1
+  }
+
   # Enables one entry; appends to added/already (caller scope). Returns 1 when the entry is skipped.
   _claude_with_enable() {
     local name=$1 id=${1//-/_} missing add_output rc
     if [[ ! $name =~ '^[A-Za-z0-9_-]+$' ]]; then
-      print -r -- "cl start --mcps: invalid name '$name' (allowed: letters, digits, _ and -)" >&2
+      print -r -- "cl new --mcps: invalid name '$name' (allowed: letters, digits, _ and -)" >&2
       return 1
     fi
     local ref="restore_argv_$id" vref="revert_argv_$id"
     if [[ ${(Pt)ref} != array* ]]; then
-      echo "cl start --mcps: no restore entry for '$name'" >&2
+      echo "cl new --mcps: no restore entry for '$name'" >&2
       (( $+functions[_claude_with_hint] )) && _claude_with_hint "$name"
       return 1
     fi
-    [[ ${(Pt)vref} == array* ]] || { echo "cl start --mcps: no revert entry for '$name'" >&2; return 1; }
+    [[ ${(Pt)vref} == array* ]] || { echo "cl new --mcps: no revert entry for '$name'" >&2; return 1; }
     local -a cmd=("${(@P)ref}")
     missing=$(_claude_with_missing_secret "$name" "${cmd[@]}"); rc=$?
     (( rc == 2 )) && return 1
     if (( rc == 0 )); then
-      echo "cl start --mcps: \$$missing is not set (check ~/.config/dotfiles/secrets.env)" >&2
+      echo "cl new --mcps: \$$missing is not set (check ~/.config/dotfiles/secrets.env)" >&2
       return 1
     fi
-    echo "cl start --mcps: enabling $name (local scope)..."
-    add_output=$(command "${cmd[@]}" 2>&1) && { echo "$add_output"; added+=("$name"); return 0; }
+    echo "cl new --mcps: enabling $name (local scope)..."
+    add_output=$(command "${cmd[@]}" 2>&1) &&
+      { echo "$add_output"; _claude_with_track "$name"; return; }
+    if [[ "$add_output" == *"already"* ]] && _claude_with_hold share "$name"; then
+      echo "cl new --mcps: $name already enabled by another cl session; the last one to exit reverts it"
+      added+=("$name")
+      return 0
+    fi
     if [[ "$add_output" == *"already"* ]]; then
-      echo "cl start --mcps: $name already enabled in local scope, leaving as-is"
+      echo "cl new --mcps: $name already enabled in local scope, leaving as-is"
       already+=("$name")
       return 0
     fi
-    echo "cl start --mcps: failed to add $name" >&2
+    echo "cl new --mcps: failed to add $name" >&2
     echo "$add_output" >&2
     return 1
   }
@@ -110,28 +171,36 @@ _claude_with() {
   local -a added=() already=() skipped=()
   local name
   for name in "${names[@]}"; do
-    _claude_with_enable "$name" || skipped+=("$name")
+    _claude_with_locked "$name" _claude_with_enable "$name" || skipped+=("$name")
   done
 
   if [[ ${#added[@]} -eq 0 && ${#already[@]} -eq 0 ]]; then
-    echo "cl start --mcps: nothing enabled, aborting" >&2
+    echo "cl new --mcps: nothing enabled, aborting" >&2
     return 1
   fi
 
+  # Drops this session's hold, then runs the revert command unless a live cl session still holds the entry.
+  # Usage: _claude_with_release <name> <revert-command...>
+  _claude_with_release() {
+    _claude_with_hold drop "$1" || return 0
+    command "${@[2,-1]}" >/dev/null 2>&1
+  }
+
   local n
   _claude_with_revert() {
-    local rref out
+    local rref
     for n in "${added[@]}"; do
       rref="revert_argv_${n//-/_}"
       local -a rcmd=("${(@P)rref}")
-      out=$(command "${rcmd[@]}" 2>&1) || print -r -- "cl start --mcps: failed to revert $n; run: ${(j: :)${(@q)rcmd}}" >&2
+      _claude_with_locked "$n" _claude_with_release "$n" "${rcmd[@]}" ||
+        print -r -- "cl new --mcps: failed to revert $n; run: ${(j: :)${(@q)rcmd}}" >&2
     done
     added=()
   }
   setopt localtraps
   trap '_claude_with_revert; return 143' HUP TERM
 
-  (( ${#skipped} )) && print -r -- "cl start --mcps: running WITHOUT: ${skipped[*]}" >&2
+  (( ${#skipped} )) && print -r -- "cl new --mcps: running WITHOUT: ${skipped[*]}" >&2
   command claude "${claude_args[@]}"
   local exit_status=$?
 

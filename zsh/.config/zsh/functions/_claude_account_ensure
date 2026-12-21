@@ -3,7 +3,7 @@
 _claude_account_ensure() {
   local name=$1
   [[ $name == main ]] && return 0
-  _claude_account_valid $name || { print -ru2 -- "cl start: invalid account '$name' (lowercase letters, digits, _ and -; 'main' is the default)"; return 2 }
-  [[ -d $HOME/.claude-$name ]] || { print -ru2 -- "cl start: account '$name' does not exist; create it with: cl account create $name"; return 1 }
+  _claude_account_valid $name || { print -ru2 -- "cl new: invalid account '$name' (lowercase letters, digits, _ and -; 'main' is the default)"; return 2 }
+  [[ -d $HOME/.claude-$name ]] || { print -ru2 -- "cl new: account '$name' does not exist; create it with: cl account create $name"; return 1 }
   claude-account-link $name
 }

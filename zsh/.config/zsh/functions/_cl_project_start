@@ -1,0 +1,19 @@
+# Starts Claude Code in a new tmux session in a project under $WORKSPACE_ROOT (see _cl_project) for cl new --project.
+# Without Claude Code arguments (a lone -- counts as none) it also asks for an opening skill (see _cl_skills) and a session name.
+# Usage: _cl_project_start <query|""> [<_cl_launch-arg>...]
+_cl_project_start() {
+  local root=${WORKSPACE_ROOT:-$HOME/Workspace} project skill= name=
+  project=$(_cl_project "$root" "$1") || { local -i rc=$?; return $(( rc == 130 ? 0 : rc )) }
+  shift
+  local -a accounts=() with_names=() plugin_names=() skill_names=() rest=()
+  local -i with_bare=0
+  _claude_parse_args "$@" || return
+  if (( ! ${#${rest:#--}} )); then
+    set -- "${(@)@:#--}"
+    _cl_need_fzf || return
+    skill=$(_cl_skills | fzf --layout=reverse --prompt 'skill> ') || { local -i rc=$?; return $(( rc == 130 ? 0 : rc )) }
+    print -n -u2 -- "name (empty for none): "
+    read -r name || return 0
+  fi
+  _cl_start "$root/$project" "$@" ${name:+--name} ${name:+"$name"} ${skill:#none}
+}

@@ -4,6 +4,6 @@ _claude_account_manifest_ok() {
   local file=$(_claude_account_file $1)
   [[ -e $file ]] && (( $+commands[jq] )) || return 0
   jq -e 'type == "object"' $file >/dev/null 2>&1 && return 0
-  print -ru2 -- "cl start: $file is not valid JSON; fix or remove it"
+  print -ru2 -- "cl new: $file is not valid JSON; fix or remove it"
   return 1
 }
