@@ -382,11 +382,16 @@ LAZYDOCKER, ZOOM, JETBRAINS_TOOLBOX = (_SPECS[p] for p in ("lazydocker", "zoom",
 ISTIOCTL, AWSCLI, ZIZMOR = (_SPECS[p] for p in ("istioctl", "awscli", "zizmor"))
 CHIP = _SPECS["chip"]
 UPGRADABLE_DEBS: tuple[tuple[str, ReleaseSpec], ...] = (("zoom", ZOOM),)
-UPGRADABLE_BINARIES: tuple[tuple[str, ReleaseSpec], ...] = (("chip", CHIP), ("bw", _SPECS["bw"]))
+UPGRADABLE_BINARIES: tuple[tuple[str, ReleaseSpec], ...] = tuple(
+    (package, _SPECS[package]) for package in ("chip", "bw", "okta-aws-cli")
+)
 
 
 def _binary_version(t: Tooling, binary: str) -> str | None:
-    """Version of `~/.local/bin/<binary>` without a leading `v`. None when the file is not an executable file, or the probe times out, cannot start, exits non-zero or prints nothing."""
+    """Last word of the first `--version` line of `~/.local/bin/<binary>`, without a leading `v`.
+
+    None when the file is not an executable file, or the probe times out, cannot start, exits non-zero or prints nothing.
+    """
     managed = user_bin_dir(t) / binary
     if not is_executable(managed):
         return None
@@ -395,7 +400,7 @@ def _binary_version(t: Tooling, binary: str) -> str | None:
     except (subprocess.TimeoutExpired, OSError):
         return None
     lines = (result.stdout or "").strip().splitlines() if result.returncode == 0 else []
-    return lines[0].strip().removeprefix("v") if lines else None
+    return lines[0].split()[-1].removeprefix("v") if lines else None
 
 
 def upgrade_release(t: Tooling, spec: ReleaseSpec, installed: str | None) -> None:

@@ -1,11 +1,15 @@
+import os
 from pathlib import Path
 
+import pytest
 from dotfiles_setup import tools, zsh_cache
 from dotfiles_setup.log import Logger
 
 COMPLETIONS = ".config/zsh/completions"
 OMZ_COMPLETIONS = ".oh-my-zsh/custom/completions"
 FUNCTIONS = ".config/zsh/functions"
+OMZ_CACHE = ".oh-my-zsh/cache"
+OMZ_FALLBACK_CACHE = ".cache/oh-my-zsh"
 STORE = ".local/state/dotfiles/zsh-completions.sha256"
 
 
@@ -131,6 +135,69 @@ def test_every_dump_variant_is_removed_and_other_files_are_kept(tmp_path):
     assert keep.read_text() == "rc"
 
 
+@pytest.mark.parametrize("cache", [OMZ_CACHE, OMZ_FALLBACK_CACHE])
+def test_the_oh_my_zsh_cache_dump_is_removed_and_other_cache_files_are_kept(tmp_path, cache):
+    t, home = setup(tmp_path)
+    (home / cache).mkdir(parents=True)
+    host, compiled = dump(home, f"{cache}/.zcompdump-h-5.9"), dump(home, f"{cache}/.zcompdump-h-5.9.zwc")
+    keep = dump(home, f"{cache}/completions-state")
+    zsh_cache.refresh_zsh_completion_cache(t)
+    assert [p.exists() for p in (host, compiled)] == [False, False]
+    assert keep.exists()
+
+
+def test_the_fallback_dump_under_xdg_cache_home_is_removed(tmp_path, monkeypatch):
+    t, _ = setup(tmp_path)
+    xdg = tmp_path / "xdg"
+    (xdg / "oh-my-zsh").mkdir(parents=True)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(xdg))
+    cache = xdg / "oh-my-zsh" / ".zcompdump-h-5.9"
+    cache.write_text("dump")
+    zsh_cache.refresh_zsh_completion_cache(t)
+    assert not cache.exists()
+
+
+def test_a_dump_folder_reached_through_two_paths_is_cleared_once(tmp_path, capsys):
+    t, home = setup(tmp_path)
+    (home / ".cache" / "oh-my-zsh").mkdir(parents=True)
+    (home / OMZ_CACHE).symlink_to(home / ".cache" / "oh-my-zsh")
+    cache = dump(home, f"{OMZ_FALLBACK_CACHE}/.zcompdump-h-5.9")
+    zsh_cache.refresh_zsh_completion_cache(t)
+    assert not cache.exists()
+    assert "WARNING" not in capsys.readouterr().out
+    assert stored(home) == zsh_cache.fingerprint(home)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lists a directory without read permission")
+def test_a_dump_directory_that_cannot_be_listed_warns_and_is_retried_next_run(tmp_path, capsys):
+    t, home = setup(tmp_path)
+    folder = home / OMZ_CACHE
+    folder.mkdir(parents=True)
+    cache = dump(home, f"{OMZ_CACHE}/.zcompdump-h-5.9")
+    folder.chmod(0o300)
+    try:
+        zsh_cache.refresh_zsh_completion_cache(t)
+    finally:
+        folder.chmod(0o755)
+    assert cache.exists()
+    assert "delete its .zcompdump* files by hand" in capsys.readouterr().out
+    assert not (home / STORE).exists()
+    zsh_cache.refresh_zsh_completion_cache(t)
+    assert not cache.exists()
+
+
+def test_a_new_dump_directory_clears_dumps_on_machines_with_an_older_fingerprint(tmp_path, monkeypatch):
+    t, home = setup(tmp_path)
+    completer(home, "_dfctl")
+    with monkeypatch.context() as patch:
+        patch.setattr(zsh_cache, "dump_dirs", lambda home: (home,))
+        zsh_cache.refresh_zsh_completion_cache(t)
+    (home / OMZ_CACHE).mkdir(parents=True)
+    cache = dump(home, f"{OMZ_CACHE}/.zcompdump-h-5.9")
+    zsh_cache.refresh_zsh_completion_cache(t)
+    assert not cache.exists()
+
+
 def test_a_directory_matching_the_dump_pattern_is_skipped_and_later_dumps_still_go(tmp_path, capsys):
     t, home = setup(tmp_path)
     folder = home / ".zcompdump-cache"
@@ -194,11 +261,11 @@ def test_a_dump_that_cannot_be_removed_warns_and_is_retried_next_run(tmp_path, m
     def refuse(self, *args, **kwargs):
         raise PermissionError("denied")
 
-    monkeypatch.setattr(Path, "unlink", refuse)
-    zsh_cache.refresh_zsh_completion_cache(t)
-    assert "delete ~/.zcompdump* by hand" in capsys.readouterr().out
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", refuse)
+        zsh_cache.refresh_zsh_completion_cache(t)
+    assert "delete it by hand" in capsys.readouterr().out
     assert not (home / STORE).exists()
-    monkeypatch.undo()
     zsh_cache.refresh_zsh_completion_cache(t)
     assert not cache.exists()
 
@@ -250,7 +317,7 @@ def test_a_failing_directory_check_on_a_dump_warns_instead_of_raising(tmp_path, 
     monkeypatch.setattr(Path, "is_dir", refuse)
     zsh_cache.refresh_zsh_completion_cache(t)
     assert cache.exists()
-    assert "delete ~/.zcompdump* by hand" in capsys.readouterr().out
+    assert "delete it by hand" in capsys.readouterr().out
     assert not (home / STORE).exists()
 
 
