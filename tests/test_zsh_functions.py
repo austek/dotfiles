@@ -246,17 +246,28 @@ def test_same_folder_name_elsewhere_gets_a_suffix(tmp_path):
 
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
 def test_a_detached_session_of_this_folder_and_label_is_named_but_never_reattached(tmp_path):
-    script = _start_and_detach("main", "work") + _start_and_detach("main", "work-2")
+    script = _start_and_detach("main", "work") + _start_and_detach("main", "work-2") + _session_id_of("work", tmp_path)
     names, output = _sessions_and_output(tmp_path, script)
     assert names == ["work", "work-2"]
-    assert "tmux session 'work' already runs here, detached; cl attach work returns to it" in output
+    session_id = (tmp_path / "session-id").read_text().strip()
+    assert f"tmux session 'work' already runs here, detached; tmux attach -t \\{session_id} returns to it" in output
 
 
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
-def test_the_attach_hint_quotes_a_session_name_with_a_space(tmp_path):
-    script = "mkdir '../my work' && cd '../my work'\n" + _start_and_detach("main", "my work") + _start_and_detach("main", "my work-2")
+def test_the_attach_hint_names_the_detached_session_when_its_name_has_a_space(tmp_path):
+    script = (
+        "mkdir '../my work' && cd '../my work'\n"
+        + _start_and_detach("main", "my work")
+        + _start_and_detach("main", "my work-2")
+        + _session_id_of("my work", tmp_path)
+    )
     _, output = _sessions_and_output(tmp_path, script)
-    assert "cl attach my\\ work returns to it" in output
+    session_id = (tmp_path / "session-id").read_text().strip()
+    assert f"tmux session 'my work' already runs here, detached; tmux attach -t \\{session_id} returns to it" in output
+
+
+def _session_id_of(session: str, tmp_path: Path) -> str:
+    return f"tmux display-message -p -t \"={session}:\" '#{{session_id}}' >{tmp_path / 'session-id'}\n"
 
 
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")

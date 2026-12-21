@@ -81,8 +81,9 @@ Flags:
 
 Notes:
   --plugins and --skills cannot be combined with --settings.
-  cl new never reattaches. When a detached session for the same directory and account
-  exists, it names that session first; `cl attach <name>` returns to it.
+  cl new never reattaches. When a detached session for the same directory, label and
+  account exists, it names that session first and prints the `tmux attach -t <id>`
+  command that returns to it.
   Inside tmux, when stdin or stdout is not a terminal, without tmux, or with -p/--print,
   Claude Code runs in place instead of in a new tmux session.
   A first word after the account flags that names a project fails: use --project,
