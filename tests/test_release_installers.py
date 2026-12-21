@@ -683,6 +683,52 @@ def test_upgrade_installs_the_bw_pin_from_its_zip_over_an_older_binary(tmp_path)
     assert os.access(managed, os.X_OK)
 
 
+class VersionMachine(Machine):
+    """Answers `--version` for `path` with `stdout`."""
+
+    def __init__(self, path, stdout, **kwargs):
+        super().__init__(**kwargs)
+        self.path = path
+        self.stdout = stdout
+
+    def __call__(self, argv, **kwargs):
+        result = super().__call__(argv, **kwargs)
+        if argv == [str(self.path), "--version"]:
+            return SimpleNamespace(returncode=0, stdout=self.stdout, stderr="")
+        return result
+
+
+def managed_binary(tmp_path, name):
+    path = tmp_path / ".local" / "bin" / name
+    path.parent.mkdir(parents=True)
+    path.write_text("")
+    path.chmod(0o755)
+    return path
+
+
+def test_upgrade_installs_the_okta_aws_cli_pin_from_its_tarball_over_an_older_binary(tmp_path):
+    managed = managed_binary(tmp_path, "okta-aws-cli")
+    machine = VersionMachine(managed, "okta-aws-cli version 2.5.0\n")
+    t, downloads = make(tmp_path, machine, payload=tarball("okta-aws-cli"))
+    ri.upgrade_user_binaries(t, {"okta-aws-cli"})
+    assert downloads == [ri.SPEC_DATA["okta-aws-cli"].download_url]
+    assert machine.ran("dpkg", "--compare-versions", "2.5.0", "lt", ri.SPEC_DATA["okta-aws-cli"].version)
+    assert managed.read_bytes() == b"bin"
+    assert not machine.ran("sudo")
+
+
+@pytest.mark.parametrize(("stdout", "version"), [
+    ("okta-aws-cli version 2.6.0\n", "2.6.0"),
+    ("v1.2.3\n", "1.2.3"),
+    ("0.0.60\nCollibra MCP Server 0.0.60\n", "0.0.60"),
+    ("\n", None),
+])
+def test_the_version_probe_reads_the_last_word_of_the_first_line(tmp_path, stdout, version):
+    managed = managed_binary(tmp_path, "tool")
+    t, _ = make(tmp_path, VersionMachine(managed, stdout))
+    assert ri._binary_version(t, "tool") == version
+
+
 def test_install_tools_without_upgrade_skips_an_installed_zoom(tmp_path):
     machine = Machine(dpkg_listing=zoom_listing("7.2.1.5760"))
     t, downloads = make(tmp_path, machine)

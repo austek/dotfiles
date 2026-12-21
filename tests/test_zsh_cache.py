@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -145,12 +146,52 @@ def test_the_oh_my_zsh_cache_dump_is_removed_and_other_cache_files_are_kept(tmp_
     assert keep.exists()
 
 
+def test_the_fallback_dump_under_xdg_cache_home_is_removed(tmp_path, monkeypatch):
+    t, _ = setup(tmp_path)
+    xdg = tmp_path / "xdg"
+    (xdg / "oh-my-zsh").mkdir(parents=True)
+    monkeypatch.setenv("XDG_CACHE_HOME", str(xdg))
+    cache = xdg / "oh-my-zsh" / ".zcompdump-h-5.9"
+    cache.write_text("dump")
+    zsh_cache.refresh_zsh_completion_cache(t)
+    assert not cache.exists()
+
+
+def test_a_dump_folder_reached_through_two_paths_is_cleared_once(tmp_path, capsys):
+    t, home = setup(tmp_path)
+    (home / ".cache" / "oh-my-zsh").mkdir(parents=True)
+    (home / OMZ_CACHE).symlink_to(home / ".cache" / "oh-my-zsh")
+    cache = dump(home, f"{OMZ_FALLBACK_CACHE}/.zcompdump-h-5.9")
+    zsh_cache.refresh_zsh_completion_cache(t)
+    assert not cache.exists()
+    assert "WARNING" not in capsys.readouterr().out
+    assert stored(home) == zsh_cache.fingerprint(home)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lists a directory without read permission")
+def test_a_dump_directory_that_cannot_be_listed_warns_and_is_retried_next_run(tmp_path, capsys):
+    t, home = setup(tmp_path)
+    folder = home / OMZ_CACHE
+    folder.mkdir(parents=True)
+    cache = dump(home, f"{OMZ_CACHE}/.zcompdump-h-5.9")
+    folder.chmod(0o300)
+    try:
+        zsh_cache.refresh_zsh_completion_cache(t)
+    finally:
+        folder.chmod(0o755)
+    assert cache.exists()
+    assert "delete its .zcompdump* files by hand" in capsys.readouterr().out
+    assert not (home / STORE).exists()
+    zsh_cache.refresh_zsh_completion_cache(t)
+    assert not cache.exists()
+
+
 def test_a_new_dump_directory_clears_dumps_on_machines_with_an_older_fingerprint(tmp_path, monkeypatch):
     t, home = setup(tmp_path)
     completer(home, "_dfctl")
-    monkeypatch.setattr(zsh_cache, "DUMP_DIRS", ("",))
-    zsh_cache.refresh_zsh_completion_cache(t)
-    monkeypatch.undo()
+    with monkeypatch.context() as patch:
+        patch.setattr(zsh_cache, "dump_dirs", lambda home: (home,))
+        zsh_cache.refresh_zsh_completion_cache(t)
     (home / OMZ_CACHE).mkdir(parents=True)
     cache = dump(home, f"{OMZ_CACHE}/.zcompdump-h-5.9")
     zsh_cache.refresh_zsh_completion_cache(t)
@@ -220,11 +261,11 @@ def test_a_dump_that_cannot_be_removed_warns_and_is_retried_next_run(tmp_path, m
     def refuse(self, *args, **kwargs):
         raise PermissionError("denied")
 
-    monkeypatch.setattr(Path, "unlink", refuse)
-    zsh_cache.refresh_zsh_completion_cache(t)
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", refuse)
+        zsh_cache.refresh_zsh_completion_cache(t)
     assert "delete it by hand" in capsys.readouterr().out
     assert not (home / STORE).exists()
-    monkeypatch.undo()
     zsh_cache.refresh_zsh_completion_cache(t)
     assert not cache.exists()
 
