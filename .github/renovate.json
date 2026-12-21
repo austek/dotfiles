@@ -120,6 +120,19 @@
     },
     {
       "customType": "regex",
+      "description": "okta/okta-aws-cli release: version constant and the checksums.txt URL; the digest stays stale until re-recorded",
+      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
+      "matchStrings": [
+        "\"package\": \"okta-aws-cli\".*?\"version\": \"(?<currentValue>[^\"]+)\"",
+        "okta/okta-aws-cli/releases/download/v(?<currentValue>\\d[^/\\s\"]*)/",
+        "okta-aws-cli_(?<currentValue>\\d[^_\\s]*)_linux"
+      ],
+      "depNameTemplate": "okta/okta-aws-cli",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v?(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
       "description": "kind CLI release: version constant and the checksums.txt URL; the digest stays stale until re-recorded",
       "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
       "matchStrings": [

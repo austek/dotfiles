@@ -32,6 +32,11 @@ LEGACY = {
         "chip", "0.0.72", "https://github.com/collibra/chip/releases/download/v0.0.72/chip-0.0.72-linux-amd64",
         "chip-0.0.72", "binary",
     ),
+    "okta-aws-cli": (
+        "okta-aws-cli", "2.6.0",
+        "https://github.com/okta/okta-aws-cli/releases/download/v2.6.0/okta-aws-cli_2.6.0_linux_amd64.tar.gz",
+        "okta-aws-cli-2.6.0.tar.gz", "targz",
+    ),
     "kubectl": (
         "kubectl", "v1.36.6", "https://dl.k8s.io/release/v1.36.6/bin/linux/amd64/kubectl", "kubectl-v1.36.6", "binary",
     ),

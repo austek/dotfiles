@@ -8,6 +8,7 @@ c0f3213a3b9ccdf88b005eb91c406c1c0186fbdc3115385907d8cced6313cf41  https://github
 b9cc0d427e2742b63ade28e15332a4b5da37ebf2d777a25ba22cc91bbfd51fbf  https://github.com/istio/istio/releases/download/1.32.0/istio-1.32.0-linux-amd64.tar.gz
 3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz
 45b0dd132d9e6916479d90536b70c9e67dd4efe21c605bada52bdbdb42544e11  https://github.com/collibra/chip/releases/download/v0.0.72/chip-0.0.72-linux-amd64
+c0a4519e868324323ccfaa0f034465914227c2698478ea898cb25d36c57d071e  https://github.com/okta/okta-aws-cli/releases/download/v2.6.0/okta-aws-cli_2.6.0_linux_amd64.tar.gz
 29818b6729dc9262b692307470d0558d027725e738be5dd47c760261868a2634  https://dl.k8s.io/release/v1.36.6/bin/linux/amd64/kubectl
 d1c0278d46beab79582d7e50f5b3dc206944ba8e577cde618513fd07daa53983  https://get.helm.sh/helm-v4.3.2-linux-amd64.tar.gz
 208dd7012c04fedeed5b2d0b6e63df3b15b1c34a381527811685c098bc9f8659  https://github.com/fluxcd/flux2/releases/download/v2.10.0/flux_2.10.0_linux_amd64.tar.gz
