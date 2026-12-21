@@ -80,6 +80,15 @@ def test_project_values_are_the_workspace_projects(tmp_path, line):
     assert f"{line}zsh-thing" in tab(tmp_path, line)
 
 
+def test_an_option_after_a_bare_project_completes(tmp_path):
+    assert tab(tmp_path, "cl new --project --bur").endswith("cl new --project --burst ")
+
+
+def test_wrapper_values_stop_after_a_double_dash(tmp_path):
+    (tmp_path / "home" / "Workspace" / "oss" / "zsh-thing").mkdir(parents=True)
+    assert "zsh-thing" not in tab(tmp_path, "cl new -- --project=oss/")
+
+
 def test_the_project_flag_is_offered(tmp_path):
     assert "cl new --project" in tab(tmp_path, "cl new --proj")
 

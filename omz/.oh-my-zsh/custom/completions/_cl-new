@@ -53,11 +53,17 @@ function _cl-new {
     given_names=(${given_names//_/-})
     names=(${names:|given_names})
 
+    local -a before=("${(@)words[2,CURRENT-1]}")
+    if (( ${before[(Ie)--]} )); then
+        _arguments '*:arg: _default' -- -i '(*\[*)'
+        return
+    fi
+
     local -a projects=(${WORKSPACE_ROOT:-$HOME/Workspace}/*/*(N/))
     projects=(${projects/(#m)*/${MATCH:h:t}/${MATCH:t}})
 
     case $words[CURRENT-1] in
-        --project|--project=) compadd -a projects; return ;;
+        --project|--project=) [[ $PREFIX == -* ]] || { compadd -a projects; return } ;;
         --account|--account=) compadd -a accounts; return ;;
         --mcps|--mcps=) compset -P '*,'; compadd -a names; return ;;
         --plugins|--plugins=) compset -P '*,'; compadd -a plugins; return ;;
