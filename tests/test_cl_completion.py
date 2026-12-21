@@ -36,6 +36,9 @@ def tab(tmp_path, line):
         ("cl --account wo", "cl --account work"),
         ("cl account rem", "cl account remove"),
         ("cl account update wo", "cl account update work"),
+        ("cl account update --he", "cl account update --help"),
+        ("cl account rename --he", "cl account rename --help"),
+        ("cl account remove --he", "cl account remove --help"),
     ],
 )
 def test_cl_completes(tmp_path, line, completed):
@@ -52,5 +55,7 @@ def test_wildcard_hosts_are_not_offered(tmp_path):
 
 def test_start_is_not_offered(tmp_path):
     out = tab(tmp_path, "cl ")
-    assert "attach" in out and "new" in out, out
-    assert "start" not in out.split(), out
+    words = out.split()
+    assert "attach" in out, out
+    assert "new" in out, out
+    assert "start" not in words, out

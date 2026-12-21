@@ -203,7 +203,7 @@ def test_without_project_new_runs_here(tmp_path):
 
 @pytest.mark.parametrize("command", [
     "cl new proj", "cl new g/proj", "cl --burst new proj --model opus", "cl new --burst proj",
-    "cl --account team new proj", "cl new --account=team proj",
+    "cl --account team new proj", "cl new --account=team proj", "cl new --account= team proj",
 ])
 def test_a_first_word_that_names_a_project_starts_nothing(tmp_path, command):
     (tmp_path / "ws" / "g" / "proj").mkdir(parents=True)
@@ -495,6 +495,12 @@ def test_a_bare_project_never_takes_an_option_as_its_query(tmp_path):
 def test_an_empty_project_query_opens_the_picker(tmp_path):
     _new(tmp_path, "", command="cl new --project=")
     assert _log(tmp_path, "offered") == ["g/proj"]
+    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|/next-issue"]
+
+
+def test_an_empty_project_query_takes_the_next_word(tmp_path):
+    _new(tmp_path, "", command="cl new --project= proj")
+    assert _log(tmp_path, "offered") == []
     assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|/next-issue"]
 
 

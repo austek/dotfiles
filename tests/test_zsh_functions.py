@@ -253,6 +253,13 @@ def test_a_detached_session_of_this_folder_and_label_is_named_but_never_reattach
 
 
 @pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
+def test_the_attach_hint_quotes_a_session_name_with_a_space(tmp_path):
+    script = "mkdir '../my work' && cd '../my work'\n" + _start_and_detach("main", "my work") + _start_and_detach("main", "my work-2")
+    _, output = _sessions_and_output(tmp_path, script)
+    assert "cl attach my\\ work returns to it" in output
+
+
+@pytest.mark.skipif(shutil.which("tmux") is None, reason="tmux not installed")
 def test_a_detached_session_with_another_label_is_not_named(tmp_path):
     script = _start_and_detach("main", "work") + _start_and_detach("main-with-idea-7", "work-2")
     names, output = _sessions_and_output(tmp_path, script)

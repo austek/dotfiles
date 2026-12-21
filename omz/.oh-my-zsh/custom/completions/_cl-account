@@ -16,7 +16,7 @@ function _cl-account {
         --telemetry) compadd on off; return ;;
         --label|--unset-label|--otel-account|--api-key-env) return ;;
     esac
-    case $words[2] in
+    [[ $PREFIX == -* ]] || case $words[2] in
         update) (( CURRENT == 3 )) && { compadd -a accounts; return } ;;
         rename) (( CURRENT == 3 )) && { compadd -a accounts; return }; (( CURRENT == 4 )) && return ;;
         remove) (( CURRENT == 3 )) && { compadd -a accounts; return } ;;

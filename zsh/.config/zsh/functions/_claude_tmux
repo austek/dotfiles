@@ -11,6 +11,6 @@ _claude_tmux() {
   fi
   local account=${DOTFILES_CLAUDE_ACCOUNT:-${label%%-(with|plugins)-*}}
   found=$(_claude_tmux_detached "$label" "$account")
-  [[ -n $found ]] && print -ru2 -- "cl: tmux session '${found#*:}' already runs here, detached; cl attach ${found#*:} returns to it"
+  [[ -n $found ]] && print -ru2 -- "cl: tmux session '${found#*:}' already runs here, detached; cl attach ${(q)${found#*:}} returns to it"
   _claude_tmux_create "$label" "$account" "$@"
 }

@@ -3,7 +3,7 @@
 # Usage: _cl_project_word [<_cl_launch-arg>...]
 _cl_project_word() {
   while [[ ${1-} == (--burst|--account=*|--account) ]]; do
-    if [[ $1 == --account ]] && (( $# > 1 )); then shift 2; else shift; fi
+    if [[ $1 == (--account|--account=) ]] && (( $# > 1 )); then shift 2; else shift; fi
   done
   local word=${1-} root=${WORKSPACE_ROOT:-$HOME/Workspace}
   [[ -n $word && $word != (-*|/*|*/|*/*/*|.|..|*/.|*/..|./*|../*) ]] || return 1

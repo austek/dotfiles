@@ -83,6 +83,8 @@ Notes:
   --plugins and --skills cannot be combined with --settings.
   cl new never reattaches. When a detached session for the same directory and account
   exists, it names that session first; `cl attach <name>` returns to it.
+  Inside tmux, when stdin or stdout is not a terminal, without tmux, or with -p/--print,
+  Claude Code runs in place instead of in a new tmux session.
   A first word after the account flags that names a project fails: use --project,
   or put the prompt after `--`.
   Press <Tab> after --project, --mcps, --plugins or --skills to list the names you can use.
