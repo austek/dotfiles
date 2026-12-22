@@ -16,6 +16,7 @@ from dotfiles_setup import (
     claude_tools,
     desktop_defaults,
     flatpak,
+    mise_trust,
     removals,
     secrets_env,
     stale_copies,
@@ -212,6 +213,7 @@ def build_steps(inputs: FlowInputs, packages: frozenset[str], changes: RollbackL
         ("install_system_tools", lambda: tools.install_system_tools(t, packages, inputs.upgrade)),
         ("install_packages", lambda: apt_packages.install_packages(ctx, install=_planned(inputs, "apt"))),
         *_upgrade_steps(inputs, ctx),
+        ("trust_dotfiles_mise", lambda: mise_trust.trust_dotfiles_config(t, inputs.dotfiles_dir, changes)),
         ("install_flatpaks", lambda: failed.extend(
             flatpak.install_flatpaks(t, packages, inputs.upgrade, only=_planned(inputs, "flatpak")))),
         ("remove_flatpaks", lambda: _remove_flatpak_apps(inputs, changes, failed)),

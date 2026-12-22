@@ -69,6 +69,7 @@ def converged(monkeypatch):
     monkeypatch.setattr("dotfiles_setup.apt_components.pending", lambda ctx: False)
     monkeypatch.setattr("dotfiles_setup.secrets_env.pending", lambda home: ())
     monkeypatch.setattr("dotfiles_setup.terminfo.pending", lambda t: ())
+    monkeypatch.setattr("dotfiles_setup.mise_trust.pending", lambda t, dotfiles_dir, installing=(): ())
     monkeypatch.setattr("dotfiles_setup.system_check.snapd_reason", lambda installed: None)
     monkeypatch.setattr("dotfiles_setup.system_steps.docker_group_pending", lambda ctx: False)
     monkeypatch.setattr("dotfiles_setup.zsh_cache.pending", lambda home: False)
