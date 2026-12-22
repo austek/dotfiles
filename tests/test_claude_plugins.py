@@ -46,12 +46,6 @@ def _mutations(calls):
     return [c for c in calls if c[0] in MUTATING or c[:2] in (("marketplace", "add"), ("marketplace", "remove"), ("marketplace", "update"))]
 
 
-def test_cozempic_is_a_legacy_marketplace_whose_plugins_are_uninstalled_and_which_is_removed():
-    labels = _labels(SETTINGS, {"cozempic"}, ["cozempic@cozempic"])
-    assert "uninstall cozempic@cozempic" in labels
-    assert "remove marketplace cozempic" in labels
-
-
 def test_plan_does_not_update_builtin_plugins():
     assert _labels(SETTINGS, {"m", "n"}, ["a@m", "c@n", "d@n", "cc-plugin-privacy@builtin"]) == [
         "refresh marketplaces",

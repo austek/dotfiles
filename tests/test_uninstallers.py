@@ -84,7 +84,7 @@ def test_mcp_is_present_when_claude_json_lists_it_without_running_claude(tmp_pat
 
 
 def test_pipx_tool_is_present_when_pipx_list_names_it(tmp_path):
-    t = make(tmp_path, Machine({("pipx", "list", "--short"): (0, "cozempic 1.0\nserena-agent 1.2\n")}))
+    t = make(tmp_path, Machine({("pipx", "list", "--short"): (0, "other-tool 1.0\nserena-agent 1.2\n")}))
     assert un.is_present(t, un.PipxTool("serena-agent"))
     assert not un.is_present(t, un.PipxTool("serena"))
 
@@ -408,29 +408,13 @@ def test_mcp_removal_targets_the_main_config_even_when_an_account_dir_is_set(tmp
 
 def test_home_path_is_present_for_a_regular_file_and_remove_deletes_it(tmp_path):
     t = make(tmp_path)
-    assert not un.is_present(t, un.HomePath(".claude/cozempic-sessions.json"))
+    assert not un.is_present(t, un.HomePath(".claude/example-sessions.json"))
     (tmp_path / ".claude").mkdir()
-    (tmp_path / ".claude/cozempic-sessions.json").write_text("{}")
-    assert un.is_present(t, un.HomePath(".claude/cozempic-sessions.json"))
-    assert un.remove_action(t, un.HomePath(".claude/cozempic-sessions.json")) is True
-    assert not (tmp_path / ".claude/cozempic-sessions.json").exists()
+    (tmp_path / ".claude/example-sessions.json").write_text("{}")
+    assert un.is_present(t, un.HomePath(".claude/example-sessions.json"))
+    assert un.remove_action(t, un.HomePath(".claude/example-sessions.json")) is True
+    assert not (tmp_path / ".claude/example-sessions.json").exists()
     assert (tmp_path / ".claude").is_dir()
-
-
-def test_remove_cozempic_deletes_its_cli_and_data_and_nothing_else(tmp_path):
-    claude = tmp_path / ".claude"
-    (tmp_path / ".cozempic").mkdir()
-    (tmp_path / ".cozempic/behavioral-digest.json").write_text("{}")
-    (claude / "cozempic-metrics").mkdir(parents=True)
-    for name in ("cozempic-sessions.json", "cozempic-sessions.json.lock", "cozempic-active-sessions.json",
-                 "cozempic-active-sessions.json.lock", ".cozempic-init.lock", "settings.json", "projects.txt"):
-        (claude / name).write_text("x")
-    machine = Machine({("uv", "tool", "list"): (0, "cozempic v1.8.39\n- cozempic\n"), ("pipx", "list", "--short"): (0, "cozempic 1.8\n")})
-    assert un.remove(make(tmp_path, machine), "cozempic") is True
-    assert machine.ran("uv", "tool", "uninstall", "cozempic")
-    assert machine.ran("pipx", "uninstall", "cozempic")
-    assert sorted(p.name for p in claude.iterdir()) == ["projects.txt", "settings.json"]
-    assert not (tmp_path / ".cozempic").exists()
 
 
 def test_remove_grafana_deletes_its_binary_and_mcp_registration_and_nothing_else(tmp_path):
@@ -474,7 +458,7 @@ def test_remove_returns_false_when_a_command_fails_and_still_tries_the_rest(tmp_
 def test_the_shipped_uninstall_file_lists_only_registered_names():
     repo = Path(__file__).resolve().parent.parent
     names = un.load(repo, None).value
-    assert {"serena", "cozempic", "antigravity"} <= set(names)
+    assert {"serena", "antigravity"} <= set(names)
     assert un.unknown(names) == ()
 
 
