@@ -22,6 +22,7 @@ aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d  https://github
 4c074b8d7a4365075d6628a224f65f29e6797d806b0896850973997464346622  https://github.com/bitwarden/clients/releases/download/cli-v2026.11.1/bw-bit-linux-2026.11.1.zip
 9308a3d27aa5f34985ed59ff79bfd29b5378d407eee9d507f86e8f8da5a17919  https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.43.3.zip
 43add3c33c9b86ee560adc8579261e8e26465a101b281720937c6d1d4967b3e4  https://download.jetbrains.com/toolbox/jetbrains-toolbox-3.9.1.89198.tar.gz
+7194c0409cd1b748eaabaaa46f11dcef0f366d03fb9175fe8556a86a91fd22a4  https://download.jetbrains.com/resources/intellij/http-client/263.7307.353/intellij-http-client.zip
 5cd7b9f1e6dc7226a44193df23d0664790496e8267f26152b0cbbd5888025444  https://cdn.zoom.us/prod/7.2.5.6661/zoom_amd64.deb
 
 # Installer scripts. Several track a moving branch, so an upstream change fails the check until re-recorded.

@@ -287,6 +287,24 @@ def _jetbrains_install(t: Tooling, temp_dir: Path, _artifact: Path, _resolved: R
     return True
 
 
+def _ijhttp_launcher(home: Path) -> Path:
+    return home / ".local/share/ijhttp/ijhttp"
+
+
+def _ijhttp_install(t: Tooling, temp_dir: Path, _artifact: Path, _resolved: Resolved) -> bool:
+    launcher = next((p for p in sorted(temp_dir.rglob("ijhttp")) if p.is_file() and (p.parent / "lib").is_dir()), None)
+    if launcher is None:
+        t.logger.error("Could not find the ijhttp launcher and its lib directory in the archive.")
+        return False
+    target = _ijhttp_launcher(t.home)
+    try:
+        shutil.copytree(launcher.parent, target.parent, dirs_exist_ok=True)
+        target.chmod(0o755)
+    except OSError:
+        return False
+    return True
+
+
 def _deb_installed(package: str) -> Callable[[Tooling], bool]:
     return lambda t: re.search(rf"^ii {{2}}{re.escape(package)} ", _dpkg_listing(t), re.MULTILINE) is not None
 
@@ -329,6 +347,7 @@ def _deb_install(package: str) -> Callable[[Tooling, Path, Path, Resolved], bool
 CUSTOM_BEHAVIOR: dict[str, tuple[Callable[[Tooling], bool], Callable[[Tooling, Path, Path, Resolved], bool]]] = {
     "zoom": (_deb_installed("zoom"), _deb_install("zoom")),
     "jetbrains-toolbox": (lambda t: is_executable(_jetbrains_binary(t.home)), _jetbrains_install),
+    "ijhttp": (lambda t: is_executable(_ijhttp_launcher(t.home)), _ijhttp_install),
     "awscli": (_user_bin_installed("aws"), _awscli_install),
 }
 CUSTOM_BINARY_NAMES = {"awscli": "aws"}
@@ -380,7 +399,7 @@ SYSTEM_RELEASE_INSTALLERS = _installers(SYSTEM_SPECS)
 _SPECS = dict(RELEASE_SPECS)
 LAZYDOCKER, ZOOM, JETBRAINS_TOOLBOX = (_SPECS[p] for p in ("lazydocker", "zoom", "jetbrains-toolbox"))
 ISTIOCTL, AWSCLI, ZIZMOR = (_SPECS[p] for p in ("istioctl", "awscli", "zizmor"))
-CHIP = _SPECS["chip"]
+CHIP, IJHTTP = _SPECS["chip"], _SPECS["ijhttp"]
 UPGRADABLE_DEBS: tuple[tuple[str, ReleaseSpec], ...] = (("zoom", ZOOM),)
 UPGRADABLE_BINARIES: tuple[tuple[str, ReleaseSpec], ...] = tuple(
     (package, _SPECS[package]) for package in ("chip", "bw", "okta-aws-cli")
