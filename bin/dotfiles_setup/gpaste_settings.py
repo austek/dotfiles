@@ -1,4 +1,4 @@
-"""Sets the GPaste clipboard manager's preferences: images and history kept, and no global shortcuts, which clash with IntelliJ IDEA."""
+"""Sets the GPaste preferences in `SETTINGS`; the global shortcuts are cleared because they clash with IntelliJ IDEA."""
 from __future__ import annotations
 
 import json
@@ -20,12 +20,17 @@ def _get(t: Tooling, key: str) -> str | None:
     return probe.stdout.strip() if probe.returncode == 0 else None
 
 
-def _differing(t: Tooling) -> list[list[str]]:
-    """`[key, current]` for each key whose value differs from `SETTINGS`; empty when any key cannot be read."""
+def _read(t: Tooling) -> tuple[list[list[str]], list[str]]:
+    """`[key, current]` for each readable key whose value differs from `SETTINGS`, and the keys that cannot be read."""
     current = {key: _get(t, key) for key in SETTINGS}
-    if None in current.values():
-        return []
-    return [[key, value] for key, value in current.items() if value != SETTINGS[key]]
+    unreadable = [key for key, value in current.items() if value is None]
+    return [[key, value] for key, value in current.items() if value is not None and value != SETTINGS[key]], unreadable
+
+
+def _differing(t: Tooling) -> list[list[str]]:
+    """The differing keys, or none when any key cannot be read, so a partial schema is never half-written."""
+    differing, unreadable = _read(t)
+    return [] if unreadable else differing
 
 
 def _applies(packages: Collection[str]) -> bool:
@@ -33,7 +38,7 @@ def _applies(packages: Collection[str]) -> bool:
 
 
 def pending(t: Tooling, packages: Collection[str], installing: Collection[str] = ()) -> tuple[str, ...]:
-    """The keys `configure_gpaste` would set; every key when an earlier step installs GPaste. Read-only."""
+    """Plan lines, `set KEY to VALUE`, for the keys `configure_gpaste` would write; every key when `installing` holds the package. Empty unless the package is in `packages` and `gsettings` is on PATH. Read-only."""
     if not _applies(packages):
         return ()
     keys = list(SETTINGS) if PACKAGE in installing else [key for key, _ in _differing(t)]
@@ -41,7 +46,7 @@ def pending(t: Tooling, packages: Collection[str], installing: Collection[str] =
 
 
 def _write(t: Tooling, differing: list[list[str]], changes: RollbackLog | None) -> str | None:
-    """Records the previous values, then writes each key; returns the first failure, which stops the writes."""
+    """Records the previous values of the differing keys, then writes each one; returns the first failure as `KEY: stderr` and skips the rest."""
     if changes is not None:
         changes.track(f"GSETTINGS_CHANGED:{json.dumps([[SCHEMA, key, value] for key, value in differing])}", dry_run=False)
     for key, _ in differing:
@@ -55,12 +60,17 @@ def configure_gpaste(t: Tooling, packages: Collection[str], changes: RollbackLog
     if not _applies(packages):
         return
     t.logger.step("Step 12: Setting GPaste preferences...")
-    differing = _differing(t)
-    if not differing:
-        t.logger.info(f"GPaste preferences already set, or {SCHEMA} is not readable. Skipping.")
+    differing, unreadable = _read(t)
+    if unreadable:
+        t.logger.warn(f"Could not read {', '.join(unreadable)} from {SCHEMA}; leaving every GPaste preference unchanged.")
+    elif not differing:
+        t.logger.info("GPaste preferences already set. Skipping.")
     elif not dry_run_all(t, f"Would set {', '.join(key for key, _ in differing)} in {SCHEMA}"):
-        failure = _write(t, differing, changes)
-        if failure:
-            t.logger.warn(f"Could not set GPaste preferences ({failure}).")
-        else:
-            t.logger.success("GPaste preferences set.")
+        _report(t, _write(t, differing, changes))
+
+
+def _report(t: Tooling, failure: str | None) -> None:
+    if failure:
+        t.logger.warn(f"Could not set GPaste preferences ({failure}).")
+    else:
+        t.logger.success("GPaste preferences set.")

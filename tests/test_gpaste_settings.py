@@ -11,7 +11,7 @@ PACKAGES = {gp.PACKAGE}
 
 
 class Gsettings:
-    """Fakes gsettings: `get` answers from a dict keyed by key, a missing key fails; `set` is recorded."""
+    """Fakes gsettings: `get` answers from `values`, a missing key fails; `set` is recorded and fails for keys in `failing`."""
 
     def __init__(self, values, failing=()):
         self.values = dict(values)
@@ -41,6 +41,15 @@ def converged(**overrides):
     return {**gp.SETTINGS, **overrides}
 
 
+def test_the_settings_clear_every_shortcut_and_turn_on_every_flag():
+    assert gp.SETTINGS == {
+        "launch-ui": "''", "make-password": "''", "pop": "''", "show-history": "''",
+        "sync-clipboard-to-primary": "''", "sync-primary-to-clipboard": "''", "upload": "''",
+        "growing-lines": "true", "open-centered": "true", "trim-items": "true",
+        "track-extension-state": "true", "images-support": "true", "track-changes": "true",
+    }
+
+
 def test_matching_settings_are_not_pending(tmp_path, on_path):
     assert gp.pending(make(tmp_path, Gsettings(converged())), PACKAGES) == ()
 
@@ -60,8 +69,9 @@ def test_nothing_is_pending_without_the_gpaste_package(tmp_path, on_path):
 
 def test_nothing_is_pending_without_gsettings(tmp_path, on_path):
     on_path.clear()
+    machine = Gsettings(converged(**{"images-support": "false"}))
 
-    assert gp.pending(make(tmp_path, Gsettings({})), PACKAGES) == ()
+    assert gp.pending(make(tmp_path, machine), PACKAGES) == ()
 
 
 def test_an_unreadable_schema_is_not_pending_on_its_own(tmp_path, on_path):
@@ -114,20 +124,32 @@ def test_a_dry_run_writes_and_records_nothing(tmp_path, on_path):
     assert log.entries() == []
 
 
-def test_a_failed_write_stops_the_remaining_writes(tmp_path, on_path):
+def test_a_failed_write_stops_the_remaining_writes_and_keeps_the_record(tmp_path, on_path):
+    log = RollbackLog(tmp_path / "rollback.log")
     machine = Gsettings(converged(**{"pop": "'x'", "images-support": "false"}), failing=("pop",))
 
-    gp.configure_gpaste(make(tmp_path, machine), PACKAGES)
+    gp.configure_gpaste(make(tmp_path, machine), PACKAGES, log)
 
     assert machine.sets == [[gp.SCHEMA, "pop", "''"]]
+    assert log.entries() == [f'GSETTINGS_CHANGED:{json.dumps([[gp.SCHEMA, "pop", "'x'"], [gp.SCHEMA, "images-support", "false"]])}']
 
 
-def test_an_unreadable_schema_writes_nothing(tmp_path, on_path):
-    machine = Gsettings({})
+def test_one_unreadable_key_writes_nothing_and_warns(tmp_path, on_path, capsys):
+    values = converged(**{"images-support": "false"})
+    del values["upload"]
+    machine = Gsettings(values)
 
     gp.configure_gpaste(make(tmp_path, machine), PACKAGES)
 
     assert machine.sets == []
+    assert "Could not read upload" in capsys.readouterr().out
+
+
+def test_one_unreadable_key_is_not_pending(tmp_path, on_path):
+    values = converged(**{"images-support": "false"})
+    del values["upload"]
+
+    assert gp.pending(make(tmp_path, Gsettings(values)), PACKAGES) == ()
 
 
 def test_the_step_skips_without_the_gpaste_package(tmp_path, on_path):
