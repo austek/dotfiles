@@ -106,12 +106,6 @@ type Action = UvTool | PipxTool | ClaudeMcp | HomePath | StaleLink | UserBinary 
 REGISTRY: dict[str, tuple[Action, ...]] = {
     "serena": (UvTool("serena-agent"), PipxTool("serena-agent"), ClaudeMcp("serena"), HomePath(".serena")),
     "grafana": (ClaudeMcp("grafana"), UserBinary("mcp-grafana")),
-    "cozempic": (
-        UvTool("cozempic"), PipxTool("cozempic"), HomePath(".cozempic"), HomePath(".claude/cozempic-metrics"),
-        HomePath(".claude/cozempic-sessions.json"), HomePath(".claude/cozempic-sessions.json.lock"),
-        HomePath(".claude/cozempic-active-sessions.json"), HomePath(".claude/cozempic-active-sessions.json.lock"),
-        HomePath(".claude/.cozempic-init.lock"),
-    ),
     "antigravity": (
         SystemPath("opt/antigravity-ide"), SystemPath("opt/antigravity-ide.staging"), SystemPath("opt/antigravity-ide.old"),
         SystemPath("usr/local/bin/antigravity-ide"), SystemPath(f"{APPLICATIONS_DIR}/antigravity-ide.desktop"),

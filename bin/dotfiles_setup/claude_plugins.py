@@ -16,7 +16,7 @@ from dotfiles_setup.log import Logger
 Settings = dict[str, Any]
 RunFn = Callable[..., Any]
 
-LEGACY_MARKETPLACES = frozenset({"claude-skills", "cozempic"})
+LEGACY_MARKETPLACES = frozenset({"claude-skills"})
 UPDATE_WORKERS = 4
 UNMANAGED_SUFFIXES = ("@builtin", "@synced")
 

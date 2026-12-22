@@ -1,5 +1,3 @@
-import json
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -63,19 +61,6 @@ def test_rtk_dry_run_downloads_nothing(tmp_path, on_path):
     t, downloads = make(tmp_path, Machine(), dry_run=True)
     ct.configure_rtk_cli(t)
     assert downloads == []
-
-
-def test_dfctl_no_longer_installs_or_configures_cozempic():
-    assert not hasattr(ct, "configure_cozempic_cli")
-    assert not hasattr(ct, "_report_cozempic")
-    assert not hasattr(ct, "_tool_env")
-
-
-def test_the_base_settings_carry_no_cozempic_entries():
-    settings = json.loads((Path(__file__).resolve().parent.parent / "claude/.claude/settings.json").read_text())
-    assert [key for key in settings.get("env", {}) if key.startswith("COZEMPIC_")] == []
-    assert "cozempic@cozempic" not in settings["enabledPlugins"]
-    assert "cozempic" not in settings["extraKnownMarketplaces"]
 
 
 def test_version_checks_run_with_the_inherited_environment(tmp_path, on_path):
