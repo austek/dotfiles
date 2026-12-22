@@ -11,6 +11,14 @@
       ],
       "overrideDatasource": "custom.cargo-deny"
     },
+    {
+      "description": "The Bitwarden CLI handles the master passwords. Never automerge it. Its own group, so it does not stop the other updates from automerging.",
+      "matchPackageNames": [
+        "bitwarden/clients"
+      ],
+      "groupName": "Bitwarden CLI",
+      "automerge": false
+    },
     { "matchDatasources": ["docker"], "matchPackageNames": ["ubuntu"], "allowedVersions": "/^\\d{2}\\.04$/" },
     { "matchDepNames": ["astral-sh/uv", "uv"], "groupName": "uv" },
     { "matchDepNames": ["aws/aws-cli"], "allowedVersions": "/^2\\./" },
@@ -33,7 +41,7 @@
       "description": "Releases tagged cli-v<version>, with the digest GitHub publishes for the bw-bit-linux zip. github-release-attachments cannot follow this tag prefix.",
       "defaultRegistryUrlTemplate": "https://api.github.com/repos/bitwarden/clients/releases?per_page=100",
       "transformTemplates": [
-        "{\"releases\": [$[$contains(tag_name, /^cli-v/)].{\"version\": $substringAfter(tag_name, \"cli-v\"), \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[$contains(name, /^bw-bit-linux-[0-9.]+zip$/)].digest, \"sha256:\")}]}"
+        "{\"releases\": [$[$contains(tag_name, /^cli-v/)].{\"version\": $substringAfter(tag_name, \"cli-v\"), \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[$contains(name, /^bw-bit-linux-[0-9.]+zip$/) and digest].digest, \"sha256:\")}]}"
       ]
     }
   },
