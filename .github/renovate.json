@@ -2,23 +2,63 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>austek/renovate-config"],
   "packageRules": [
+    {
+      "matchDatasources": [
+        "github-release-attachments"
+      ],
+      "matchPackageNames": [
+        "EmbarkStudios/cargo-deny"
+      ],
+      "overrideDatasource": "custom.cargo-deny"
+    },
     { "matchDatasources": ["docker"], "matchPackageNames": ["ubuntu"], "allowedVersions": "/^\\d{2}\\.04$/" },
     { "matchDepNames": ["astral-sh/uv", "uv"], "groupName": "uv" },
     { "matchDepNames": ["aws/aws-cli"], "allowedVersions": "/^2\\./" },
+    {
+      "description": "Not release assets, so Renovate cannot update their digest. Kept apart so their failing check blocks no other update; run `mise run pin` on this PR.",
+      "matchDepNames": ["aws/aws-cli", "nvm-sh/nvm", "SonarSource/sonarqube-cli"],
+      "groupName": "downloads pinned by hand"
+    },
     { "matchFileNames": ["bin/dotfiles_setup/claude_tools.py"], "matchDepNames": ["python"], "allowedVersions": "<3.15" }
   ],
+  "customDatasources": {
+    "cargo-deny": {
+      "description": "Releases with the digest GitHub publishes for the x86_64 Linux archive. Its .sha256 files name no archive, so github-release-attachments hashes the .sha256 file instead.",
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases?per_page=100",
+      "transformTemplates": [
+        "{\"releases\": [$.{\"version\": tag_name, \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[$contains(name, /^cargo-deny-[0-9.]+-x86_64-unknown-linux-musl[.]tar[.]gz$/) and digest].digest, \"sha256:\")}]}"
+      ]
+    },
+    "bitwarden-cli": {
+      "description": "Releases tagged cli-v<version>, with the digest GitHub publishes for the bw-bit-linux zip. github-release-attachments cannot follow this tag prefix.",
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/bitwarden/clients/releases?per_page=100",
+      "transformTemplates": [
+        "{\"releases\": [$[$contains(tag_name, /^cli-v/)].{\"version\": $substringAfter(tag_name, \"cli-v\"), \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[$contains(name, /^bw-bit-linux-[0-9.]+zip$/)].digest, \"sha256:\")}]}"
+      ]
+    }
+  },
   "customManagers": [
     {
       "customType": "regex",
       "description": "uv installer script pinned to a release in an astral.sh URL",
-      "managerFilePatterns": ["/^bin/dotfiles_setup/.+\\.py$/", "/^packages/checksums\\.txt$/"],
+      "managerFilePatterns": ["/^bin/dotfiles_setup/.+\\.py$/"],
       "matchStrings": ["https://astral\\.sh/uv/(?<currentValue>\\d[^/\\s\"]*)/install\\.sh"],
       "depNameTemplate": "astral-sh/uv",
       "datasourceTemplate": "github-releases"
     },
     {
       "customType": "regex",
-      "description": "Installer scripts pinned to a tag in a raw.githubusercontent.com URL",
+      "description": "uv installer script in checksums.txt: astral.sh serves the release's uv-installer.sh, so the digest comes from that asset",
+      "managerFilePatterns": ["/^packages/checksums\\.txt$/"],
+      "matchStrings": [
+        "(?<currentDigest>[0-9a-f]{64})  https://astral\\.sh/uv/(?<currentValue>\\d[^/\\s]*)/install\\.sh"
+      ],
+      "depNameTemplate": "astral-sh/uv",
+      "datasourceTemplate": "github-release-attachments"
+    },
+    {
+      "customType": "regex",
+      "description": "Installer scripts pinned to a tag in a raw.githubusercontent.com URL; the digest stays stale until re-recorded",
       "managerFilePatterns": ["/^bin/dotfiles_setup/.+\\.py$/", "/^packages/checksums\\.txt$/"],
       "matchStrings": [
         "https://raw\\.githubusercontent\\.com/(?<depName>[^/\\s\"]+/[^/\\s\"]+)/(?:refs/tags/)?(?<currentValue>v?\\d[^/\\s\"]*)/"
@@ -30,47 +70,58 @@
       "description": "GitHub release .debs: version and filename in github_bins.txt",
       "managerFilePatterns": ["/^packages/github_bins\\.txt$/"],
       "matchStrings": [
-        "(?<lead>^|\\n)(?<depName>[\\w.-]+/[\\w.-]+) (?<currentValue>\\d[\\w.]*) (?<file>\\S+)"
+        "(?:^|\\n)(?<depName>[\\w.-]+/[\\w.-]+) (?<currentValue>\\d[\\w.]*) \\S+"
       ],
-      "autoReplaceStringTemplate": "{{{lead}}}{{{depName}}} {{{newValue}}} {{{replace currentValue newValue file}}}",
       "datasourceTemplate": "github-releases",
       "extractVersionTemplate": "^v?(?<version>.+)$"
     },
     {
       "customType": "regex",
-      "description": "GitHub release .debs: tag and filename in the checksums.txt URL; the digest stays stale until re-recorded",
+      "description": "GitHub release assets in checksums.txt: digest, tag and filename. Tags with another prefix (Bitwarden's cli-v) have their own manager",
       "managerFilePatterns": ["/^packages/checksums\\.txt$/"],
       "matchStrings": [
-        "(?<digest>[0-9a-f]{64})  https://github\\.com/(?<depName>[^/\\s]+/[^/\\s]+)/releases/download/v(?<currentValue>\\d[^/\\s]*)/(?<file>\\S+\\.deb)"
+        "(?<currentDigest>[0-9a-f]{64})  https://github\\.com/(?<depName>[^/\\s]+/[^/\\s]+)/releases/download/(?<currentValue>v?\\d[^/\\s]*)/\\S+"
       ],
-      "autoReplaceStringTemplate": "{{{digest}}}  https://github.com/{{{depName}}}/releases/download/v{{{newValue}}}/{{{replace currentValue newValue file}}}",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v?(?<version>.+)$"
+      "autoReplaceStringTemplate": "{{#if newDigest}}{{{newDigest}}}{{else}}{{{currentDigest}}}{{/if}}{{{replace '^\\S+' '' (replace (replace '^v' '' currentValue) (replace '^v' '' newValue) replaceString)}}}",
+      "datasourceTemplate": "github-release-attachments"
     },
     {
       "customType": "regex",
-      "description": "lazydocker release: version constant and the checksums.txt URL; the digest stays stale until re-recorded",
-      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
+      "description": "release_specs.json: the version is the whole release tag",
+      "managerFilePatterns": ["/^packages/release_specs\\.json$/"],
       "matchStrings": [
-        "\"package\": \"lazydocker\".*?\"version\": \"(?<currentValue>[^\"]+)\"",
-        "jesseduffield/lazydocker/releases/download/v(?<currentValue>\\d[^/\\s\"]*)/",
-        "lazydocker_(?<currentValue>\\d[^_\\s]*)_Linux"
+        "\"version\": \"(?<currentValue>[^\"]+)\", \"url\": \"https://github\\.com/(?<depName>[^/\"]+/[^/\"]+)/releases/download/\\{version\\}/"
       ],
-      "depNameTemplate": "jesseduffield/lazydocker",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v?(?<version>.+)$"
-    },
-    {
-      "customType": "regex",
-      "description": "istioctl release: version constant and the checksums.txt URL; the digest stays stale until re-recorded",
-      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
-      "matchStrings": [
-        "\"package\": \"istioctl\".*?\"version\": \"(?<currentValue>[^\"]+)\"",
-        "istio/istio/releases/download/(?<currentValue>\\d[^/\\s\"]*)/",
-        "istio-(?<currentValue>\\d[\\d.]*)-linux-amd64"
-      ],
-      "depNameTemplate": "istio/istio",
       "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "description": "release_specs.json: the version is the release tag without its v",
+      "managerFilePatterns": ["/^packages/release_specs\\.json$/"],
+      "matchStrings": [
+        "\"version\": \"(?<currentValue>[^\"]+)\", \"url\": \"https://github\\.com/(?<depName>[^/\"]+/[^/\"]+)/releases/download/v\\{version\\}/"
+      ],
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "Bitwarden CLI version in release_specs.json",
+      "managerFilePatterns": ["/^packages/release_specs\\.json$/"],
+      "matchStrings": ["\"package\": \"bw\".*?\"version\": \"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "bitwarden/clients",
+      "datasourceTemplate": "custom.bitwarden-cli"
+    },
+    {
+      "customType": "regex",
+      "description": "Bitwarden CLI digest, tag and filename in checksums.txt",
+      "managerFilePatterns": ["/^packages/checksums\\.txt$/"],
+      "matchStrings": [
+        "(?<currentDigest>[0-9a-f]{64})  https://github\\.com/bitwarden/clients/releases/download/cli-v(?<currentValue>\\d[^/\\s]*)/bw-bit-linux-\\S+\\.zip"
+      ],
+      "autoReplaceStringTemplate": "{{#if newDigest}}{{{newDigest}}}{{else}}{{{currentDigest}}}{{/if}}  https://github.com/bitwarden/clients/releases/download/cli-v{{{newValue}}}/bw-bit-linux-{{{newValue}}}.zip",
+      "depNameTemplate": "bitwarden/clients",
+      "datasourceTemplate": "custom.bitwarden-cli"
     },
     {
       "customType": "regex",
@@ -82,115 +133,6 @@
       ],
       "depNameTemplate": "aws/aws-cli",
       "datasourceTemplate": "github-tags"
-    },
-    {
-      "customType": "regex",
-      "description": "GitHub binary releases (zizmor): tag argument and the checksums.txt URL; the digest stays stale until re-recorded",
-      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
-      "matchStrings": [
-        "\"version\": \"(?<currentValue>v[^\"]+)\", \"url\": \"https://github\\.com/(?<depName>zizmorcore/zizmor)/",
-        "https://github\\.com/(?<depName>zizmorcore/zizmor)/releases/download/(?<currentValue>v[^/\\s]+)/"
-      ],
-      "datasourceTemplate": "github-releases"
-    },
-    {
-      "customType": "regex",
-      "description": "cargo-deny release (tags have no v prefix): version constant and the checksums.txt URL; the digest stays stale until re-recorded",
-      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
-      "matchStrings": [
-        "\"package\": \"cargo-deny\".*?\"version\": \"(?<currentValue>[^\"]+)\"",
-        "EmbarkStudios/cargo-deny/releases/download/(?<currentValue>\\d[^/\\s\"]*)/",
-        "cargo-deny-(?<currentValue>\\d[\\d.]*)-x86_64"
-      ],
-      "depNameTemplate": "EmbarkStudios/cargo-deny",
-      "datasourceTemplate": "github-releases"
-    },
-    {
-      "customType": "regex",
-      "description": "collibra/chip release: version constant and the checksums.txt URL; the digest stays stale until re-recorded",
-      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
-      "matchStrings": [
-        "\"package\": \"chip\".*?\"version\": \"(?<currentValue>[^\"]+)\"",
-        "collibra/chip/releases/download/v(?<currentValue>\\d[^/\\s\"]*)/",
-        "chip-(?<currentValue>\\d[\\d.]*)-linux-amd64"
-      ],
-      "depNameTemplate": "collibra/chip",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v?(?<version>.+)$"
-    },
-    {
-      "customType": "regex",
-      "description": "okta/okta-aws-cli release: version constant and the checksums.txt URL; the digest stays stale until re-recorded",
-      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
-      "matchStrings": [
-        "\"package\": \"okta-aws-cli\".*?\"version\": \"(?<currentValue>[^\"]+)\"",
-        "okta/okta-aws-cli/releases/download/v(?<currentValue>\\d[^/\\s\"]*)/",
-        "okta-aws-cli_(?<currentValue>\\d[^_\\s]*)_linux"
-      ],
-      "depNameTemplate": "okta/okta-aws-cli",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v?(?<version>.+)$"
-    },
-    {
-      "customType": "regex",
-      "description": "kind CLI release: version constant and the checksums.txt URL; the digest stays stale until re-recorded",
-      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
-      "matchStrings": [
-        "\"package\": \"kind\".*?\"version\": \"(?<currentValue>[^\"]+)\"",
-        "kubernetes-sigs/kind/releases/download/(?<currentValue>v\\d[^/\\s\"]*)/"
-      ],
-      "depNameTemplate": "kubernetes-sigs/kind",
-      "datasourceTemplate": "github-releases"
-    },
-    {
-      "customType": "regex",
-      "description": "actionlint release: version constant and the checksums.txt URL; the digest stays stale until re-recorded",
-      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
-      "matchStrings": [
-        "\"package\": \"actionlint\".*?\"version\": \"(?<currentValue>[^\"]+)\"",
-        "rhysd/actionlint/releases/download/v(?<currentValue>\\d[^/\\s\"]*)/",
-        "actionlint_(?<currentValue>\\d[\\d.]*)_linux"
-      ],
-      "depNameTemplate": "rhysd/actionlint",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v?(?<version>.+)$"
-    },
-    {
-      "customType": "regex",
-      "description": "gitleaks release: version constant and the checksums.txt URL; the digest stays stale until re-recorded",
-      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
-      "matchStrings": [
-        "\"package\": \"gitleaks\".*?\"version\": \"(?<currentValue>[^\"]+)\"",
-        "gitleaks/gitleaks/releases/download/v(?<currentValue>\\d[^/\\s\"]*)/",
-        "gitleaks_(?<currentValue>\\d[\\d.]*)_linux"
-      ],
-      "depNameTemplate": "gitleaks/gitleaks",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^v?(?<version>.+)$"
-    },
-    {
-      "customType": "regex",
-      "description": "yq (mikefarah, v4) release: tag argument and the checksums.txt URL; the digest stays stale until re-recorded",
-      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
-      "matchStrings": [
-        "\"package\": \"yq\".*?\"version\": \"(?<currentValue>[^\"]+)\"",
-        "mikefarah/yq/releases/download/(?<currentValue>v\\d[^/\\s\"]*)/"
-      ],
-      "depNameTemplate": "mikefarah/yq",
-      "datasourceTemplate": "github-releases"
-    },
-    {
-      "customType": "regex",
-      "description": "Bitwarden CLI release (tags are cli-v<version>, other clients share the repo): version constant and the checksums.txt URL; the digest stays stale until re-recorded",
-      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
-      "matchStrings": [
-        "\"package\": \"bw\".*?\"version\": \"(?<currentValue>[^\"]+)\"",
-        "bitwarden/clients/releases/download/cli-v(?<currentValue>\\d[^/\\s\"]*)/",
-        "bw-bit-linux-(?<currentValue>\\d[\\d.]*)\\.zip"
-      ],
-      "depNameTemplate": "bitwarden/clients",
-      "datasourceTemplate": "github-releases",
-      "extractVersionTemplate": "^cli-v(?<version>.+)$"
     },
     {
       "customType": "regex",
