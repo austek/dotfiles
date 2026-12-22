@@ -1,13 +1,20 @@
-# Writes the --mcps names of an account, or prints the saved ones when none are given; fails when nothing is saved.
-# Usage: _claude_with_cache <account> [<name>...]
+# Writes the --mcps names and patterns of an account, or prints the saved ones, one per line, when none are given; fails when nothing is saved.
+# The file holds a header line, then one name or pattern per line; a file without the header holds space-separated names, the older format.
+# Usage: _claude_with_cache <account> [<name-or-pattern>...]
 _claude_with_cache() {
-  local file=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/claude-with/$1
+  local file=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/claude-with/$1 header='# cl --mcps selection v2'
   shift
   if (( $# )); then
     local tmp
     mkdir -p -- ${file:h} && tmp=$(mktemp -- $file.XXXXXX) || return
-    { print -r -- "$*" >| $tmp && mv -f -- $tmp $file } || { rm -f -- $tmp; return 1 }
+    { print -rl -- $header "$@" >| $tmp && mv -f -- $tmp $file } || { rm -f -- $tmp; return 1 }
+    return
+  fi
+  [[ -s $file ]] || return 1
+  local -a lines=(${(f)"$(<$file)"})
+  if [[ $lines[1] == "$header" ]]; then
+    print -rl -- ${lines[2,-1]}
   else
-    [[ -s $file ]] && print -r -- "$(<$file)"
+    print -rl -- ${=lines}
   fi
 }

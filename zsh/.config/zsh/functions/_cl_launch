@@ -21,7 +21,7 @@ _cl_launch() {
   _claude_account_manifest_ok $account || return 1
   key=$(_claude_account_key $account) || return
   if (( with_bare )); then
-    with_names=($(_claude_with_cache $account)) || { print -ru2 -- "cl new: no saved --mcps selection for account '$account'"; return 1 }
+    with_names=(${(f)"$(_claude_with_cache $account)"}) || { print -ru2 -- "cl new: no saved --mcps selection for account '$account'"; return 1 }
   fi
   if (( $#with_names )); then
     local -a kept=()
