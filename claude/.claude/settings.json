@@ -108,11 +108,11 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$HOME/.claude/hooks/block-dangerous-rm.py\""
+            "command": "/usr/bin/python3 \"$HOME/.claude/hooks/block-dangerous-rm.py\""
           },
           {
             "type": "command",
-            "command": "python3 \"$HOME/.claude/hooks/allow-compound-bash.py\""
+            "command": "/usr/bin/python3 \"$HOME/.claude/hooks/allow-compound-bash.py\""
           }
         ]
       },
@@ -121,7 +121,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$HOME/.claude/hooks/block-dangerous-rm.py\""
+            "command": "/usr/bin/python3 \"$HOME/.claude/hooks/block-dangerous-rm.py\""
           }
         ]
       }
@@ -132,7 +132,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$HOME/.claude/hooks/api_stall.py\"",
+            "command": "/usr/bin/python3 \"$HOME/.claude/hooks/api_stall.py\"",
             "timeout": 5
           }
         ]
