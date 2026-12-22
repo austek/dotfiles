@@ -9,7 +9,7 @@ _claude_skill_settings() {
   for name in "$@"; do
     found=$(_claude_name_matches $name "${pairs[@]}") || return
     matches=(${(f)found})
-    (( ! ${matches[(Ie)$name]} )) || matches=($name)
+    _claude_name_is_glob $name || (( ! ${matches[(Ie)$name]} )) || matches=($name)
     ids+=(${(f)"$(_claude_name_pick skill $name $file $matches)"}) || return
   done
   jq -cn '{skillOverrides: ($ARGS.positional | map({(.): "on"}) | add)}' --args "${(@o)ids}"

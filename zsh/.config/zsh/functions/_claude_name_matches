@@ -1,11 +1,11 @@
-# Prints each key whose key or alias matches the name, one per line. A glob name (see _claude_name_is_glob) matches with *, ?, [...] and [!...], and its other characters match only themselves; any other name matches only itself. Status 2 for a malformed pattern.
+# Prints each key whose key or alias matches the name, one per line. A glob name (see _claude_name_is_glob) matches with *, ?, [...], [!...] and [^...], and its other characters match only themselves; any other name matches only itself. Status 2 for a malformed pattern.
 # Usage: _claude_name_matches <name> [<key> <alias>]...
 _claude_name_matches() {
-  setopt localoptions extendedglob no_ksh_glob no_sh_glob
+  setopt localoptions no_extended_glob
   local name=$1 pattern=${(b)1} key alias
   shift
   if _claude_name_is_glob $name; then
-    pattern=${name//(#m)[()|<>~^#\\]/\\$MATCH}
+    () { setopt localoptions extendedglob; pattern=${name//(#m)[()|<>\\]/\\$MATCH} }
     ( [[ '' == $~pattern ]] ) 2>/dev/null
     (( $? != 2 )) || { print -ru2 -- "cl new: '$name' is not a valid pattern"; return 2 }
   fi

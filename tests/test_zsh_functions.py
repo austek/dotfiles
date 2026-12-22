@@ -649,6 +649,15 @@ def test_an_mcps_pattern_that_matches_nothing_is_skipped_and_not_saved(tmp_path)
     assert _saved_with(tmp_path) == "sonarqube"
 
 
+def test_a_malformed_mcps_pattern_is_skipped_and_not_saved(tmp_path):
+    _claude_stub(tmp_path)
+    result = _run(tmp_path, "cl new --mcps '[ab',sonarqube -p hi")
+    assert result.returncode == 0, result.stderr
+    assert "'[ab' is not a valid pattern" in result.stderr
+    assert _adds(tmp_path) == ["sonarqube"]
+    assert _saved_with(tmp_path) == "sonarqube"
+
+
 def test_mcps_patterns_that_match_nothing_run_no_claude(tmp_path):
     _claude_stub(tmp_path)
     result = _run(tmp_path, "cl new --mcps 'zz*' -p hi")

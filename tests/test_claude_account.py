@@ -418,19 +418,21 @@ def test_an_empty_account_name_is_rejected(tmp_path, args):
     assert "needs a name" in result.stderr
 
 
-def _plugin_launch(tmp_path: Path, args: str) -> subprocess.CompletedProcess:
+def _plugin_launch(tmp_path: Path, args: str, shell_options: str = "") -> subprocess.CompletedProcess:
     claude_dir = tmp_path / "home" / ".claude"
     claude_dir.mkdir(parents=True, exist_ok=True)
     declared = {"a@m": False, "b@m": True, "twin@m": False, "twin@n": False}
     declared |= {"copy@m": False, "copy@synced": False, "only@synced": False}
     skills = {"solo": "off", "p:shared": "off", "q:shared": "off", "p:lone": "off", "doc": "off", "p:doc": "off"}
+    skills |= {"r:x*": "off", "r:xy": "off"}
     (claude_dir / "settings.json").write_text(json.dumps({"enabledPlugins": declared, "skillOverrides": skills}))
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     stub = bin_dir / "claude"
     stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" >> "$LOG"\n')
     stub.chmod(0o755)
-    return _run(tmp_path, f"cl new {args}")
+    setopt = f"setopt {shell_options}\n" if shell_options else ""
+    return _run(tmp_path, f"{setopt}cl new {args}")
 
 
 @pytest.mark.parametrize("args", ["--plugins a,twin@n -p hi", "--plugins=a --plugins twin@n -p hi"])
@@ -502,12 +504,29 @@ def test_skills_flag_turns_the_named_skills_on_for_the_session(tmp_path, args):
         ("--skills 'p:*'", {"skillOverrides": {"p:shared": "on", "p:lone": "on", "p:doc": "on"}}),
         ("--skills 'sh*'", {"skillOverrides": {"p:shared": "on", "q:shared": "on"}}),
         ("--skills 'do?',solo", {"skillOverrides": {"doc": "on", "p:doc": "on", "solo": "on"}}),
+        ("--skills 'r:x*'", {"skillOverrides": {"r:x*": "on", "r:xy": "on"}}),
+        ("--skills '[^ps]o*'", {"skillOverrides": {"doc": "on", "p:doc": "on", "p:lone": "on"}}),
+        ("--skills '[!ps]o*'", {"skillOverrides": {"doc": "on", "p:doc": "on", "p:lone": "on"}}),
     ],
 )
 def test_a_pattern_selects_every_entry_it_matches(tmp_path, args, expected):
     result = _plugin_launch(tmp_path, args)
     assert result.returncode == 0, result.stderr
     assert json.loads(_log(tmp_path)[1]) == expected
+
+
+@pytest.mark.parametrize("shell_options", ["kshglob", "shglob", "kshglob extendedglob"])
+def test_a_pattern_selects_the_same_entries_whatever_the_callers_glob_options(tmp_path, shell_options):
+    result = _plugin_launch(tmp_path, "--plugins '*@m'", shell_options)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(_log(tmp_path)[1]) == {"enabledPlugins": {"a@m": True, "b@m": True, "twin@m": True, "copy@m": True}}
+
+
+def test_a_caret_outside_brackets_matches_only_itself_even_under_the_callers_extendedglob(tmp_path):
+    result = _plugin_launch(tmp_path, "--skills '^s*'", "extendedglob")
+    assert result.returncode != 0
+    assert "no skill '^s*'" in result.stderr
+    assert _log(tmp_path) == []
 
 
 @pytest.mark.parametrize(
