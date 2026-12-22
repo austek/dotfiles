@@ -167,7 +167,6 @@
   },
   "enabledPlugins": {
     "architecture@ustekai-skills": false,
-    "babysit-pane@ustekai-skills": true,
     "claude-md-management@claude-plugins-official": false,
     "code-craftsmanship@wondelai-skills": false,
     "code-modernization@claude-plugins-official": false,
