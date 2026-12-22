@@ -723,3 +723,11 @@ def test_an_unreadable_gsettings_entry_warns_and_runs_nothing(tmp_path, capsys):
     rollback.perform_rollback(ctx)
     assert machine.argvs() == []
     assert "unreadable gsettings" in capsys.readouterr().out
+
+
+def test_a_trusted_mise_config_is_untrusted_again(tmp_path):
+    machine = Machine()
+    ctx = context(tmp_path, machine)
+    ctx.log.track(f"MISE_TRUSTED:{tmp_path / 'mise.toml'}", dry_run=False)
+    rollback.perform_rollback(ctx)
+    assert machine.argvs() == [["mise", "trust", "--untrust", str(tmp_path / "mise.toml")]]
