@@ -55,16 +55,19 @@ def tarball(member: str) -> bytes:
     return buffer.getvalue()
 
 
-def zipball(member: str) -> bytes:
+def zipball(*members: str) -> bytes:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
-        info = zipfile.ZipInfo(member)
-        info.external_attr = 0o100755 << 16
-        archive.writestr(info, "#!/bin/sh\n")
+        for member in members:
+            info = zipfile.ZipInfo(member)
+            info.external_attr = 0o100755 << 16
+            archive.writestr(info, "#!/bin/sh\n")
     return buffer.getvalue()
 
 
 def payload_for(spec: ri.ReleaseSpec) -> bytes:
+    if spec is ri.IJHTTP:
+        return zipball("ijhttp/ijhttp", "ijhttp/lib/client.jar")
     if spec.kind == "zip":
         return zipball("aws/install" if spec.binary == "aws" else spec.binary)
     if spec.kind == "binary":
@@ -181,10 +184,14 @@ INSTALLERS: dict[str, tuple[Callable[[tools.Tooling], object], Callable[[Machine
     "user stage binaries step": (
         lambda t: ri.install_user_binaries(t, {p for p, _ in ri.USER_BINARY_SPECS}), user_bin_has(*RELEASE_BINARIES),
     ),
-    "tool links": (link_tools, user_bin_has("sonar", "jetbrains-toolbox")),
+    "tool links": (link_tools, user_bin_has("sonar", "jetbrains-toolbox", "ijhttp")),
     "jetbrains-toolbox": (
         dict(tools.TOOL_INSTALLERS)["jetbrains-toolbox"],
         lambda machine, home: ri._jetbrains_binary(home).is_file(),
+    ),
+    "ijhttp": (
+        dict(tools.TOOL_INSTALLERS)["ijhttp"],
+        lambda machine, home: ri._ijhttp_launcher(home).is_file(),
     ),
     "oh-my-zsh": (dict(tools.TOOL_INSTALLERS)["oh-my-zsh"], ran_script_with("sh")),
     "sdkman": (dict(tools.TOOL_INSTALLERS)["sdkman"], ran_script_with("bash")),

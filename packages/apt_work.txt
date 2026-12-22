@@ -2,6 +2,7 @@
 1password-cli
 awscli
 google-cloud-cli
+ijhttp
 istioctl
 postgresql-17
 teleport

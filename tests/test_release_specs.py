@@ -84,6 +84,11 @@ LEGACY = {
         "https://github.com/bitwarden/clients/releases/download/cli-v2026.11.1/bw-bit-linux-2026.11.1.zip",
         "bw-2026.11.1.zip", "zip",
     ),
+    "ijhttp": (
+        "IntelliJ HTTP Client CLI", "263.7307.353",
+        "https://download.jetbrains.com/resources/intellij/http-client/263.7307.353/intellij-http-client.zip",
+        "ijhttp-263.7307.353.zip", "zip",
+    ),
 }
 GOOD = {
     "package": "tool", "name": "Tool", "version": "1.0", "url": "https://example.com/{version}/tool.tgz",

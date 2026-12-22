@@ -126,6 +126,8 @@ def payload_for(spec):
         return zipball("aws/install", 0o755)
     if spec is ri.JETBRAINS_TOOLBOX:
         return tarball("jb/jetbrains-toolbox")
+    if spec is ri.IJHTTP:
+        return ijhttp_zip(("ijhttp/ijhttp", 0o755), ("ijhttp/lib/client.jar", 0o644))
     if spec.kind == "zip":
         return zipball(spec.binary, 0o755)
     return tarball(spec.name)
@@ -138,6 +140,8 @@ def installed(spec, machine, home):
         return any(command[0].endswith("aws/install") for command in machine.commands)
     if spec.binary:
         return (home / ".local" / "bin" / spec.binary).exists()
+    if spec is ri.IJHTTP:
+        return ri._ijhttp_launcher(home).exists()
     return machine.ran("sudo") or ri._jetbrains_binary(home).exists()
 
 
@@ -343,6 +347,44 @@ def test_jetbrains_with_an_existing_binary_is_skipped(tmp_path):
     binary.chmod(0o755)
     t, downloads = make(tmp_path, Machine())
     ri.install_release(t, ri.JETBRAINS_TOOLBOX)
+    assert downloads == []
+
+
+def ijhttp_zip(*members):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for member, mode in members:
+            info = zipfile.ZipInfo(member)
+            info.external_attr = (0o100000 | mode) << 16
+            archive.writestr(info, member)
+    return buffer.getvalue()
+
+
+def test_ijhttp_installs_the_launcher_and_its_lib_tree(tmp_path):
+    payload = ijhttp_zip(("ijhttp/ijhttp", 0o644), ("ijhttp/lib/client.jar", 0o644))
+    t, downloads = make(tmp_path, Machine(), payload=payload)
+    ri.install_release(t, ri.IJHTTP)
+    launcher = ri._ijhttp_launcher(tmp_path)
+    version = ri.SPEC_DATA["ijhttp"].version
+    assert downloads == [f"https://download.jetbrains.com/resources/intellij/http-client/{version}/intellij-http-client.zip"]
+    assert launcher == tmp_path / ".local/share/ijhttp/ijhttp"
+    assert launcher.stat().st_mode & 0o777 == 0o755
+    assert (launcher.parent / "lib" / "client.jar").read_text() == "ijhttp/lib/client.jar"
+
+
+def test_ijhttp_archive_without_the_launcher_installs_nothing(tmp_path):
+    t, _ = make(tmp_path, Machine(), payload=ijhttp_zip(("ijhttp/lib/client.jar", 0o644)))
+    ri.install_release(t, ri.IJHTTP)
+    assert not ri._ijhttp_launcher(tmp_path).parent.exists()
+
+
+def test_ijhttp_with_an_existing_launcher_is_skipped(tmp_path):
+    launcher = ri._ijhttp_launcher(tmp_path)
+    launcher.parent.mkdir(parents=True)
+    launcher.write_text("")
+    launcher.chmod(0o755)
+    t, downloads = make(tmp_path, Machine())
+    ri.install_release(t, ri.IJHTTP)
     assert downloads == []
 
 
@@ -757,7 +799,7 @@ def test_user_stage_tools_never_run_the_sudo_release_installers(tmp_path):
 def test_release_installers_run_after_the_script_installers(tmp_path):
     names = [name for name, _ in tools.TOOL_INSTALLERS]
     assert names == [
-        "oh-my-zsh", "sdkman", "nvm", "jetbrains-toolbox", "coderabbit", "sonarqube-cli", "uv",
+        "oh-my-zsh", "sdkman", "nvm", "jetbrains-toolbox", "ijhttp", "coderabbit", "sonarqube-cli", "uv",
     ]
     assert [name for name, _ in tools.SYSTEM_TOOL_INSTALLERS] == ["zoom"]
 

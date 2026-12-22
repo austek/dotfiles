@@ -13,12 +13,14 @@ from dotfiles_setup.tooling import Tooling, dry_run_all
 USER_LINKS: tuple[tuple[str, str, Callable[[Path], Path]], ...] = (
     ("jetbrains-toolbox", "jetbrains-toolbox", lambda home: home / ".local/share/JetBrains/Toolbox/bin/jetbrains-toolbox"),
     ("sonarqube-cli", "sonar", lambda home: home / ".local/share/sonarqube-cli/bin/sonar"),
+    ("ijhttp", "ijhttp", lambda home: home / ".local/share/ijhttp/ijhttp"),
 )
 
 
 CONSEQUENCES = {
     "sonar": "`sonar` on PATH is not the SonarQube CLI",
     "jetbrains-toolbox": "`jetbrains-toolbox` on PATH is not the Toolbox launcher",
+    "ijhttp": "`ijhttp` on PATH is not the IntelliJ HTTP Client launcher",
     "zoom-unfullscreen": "`zoom-unfullscreen` is not on PATH",
 }
 

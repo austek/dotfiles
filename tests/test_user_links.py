@@ -5,6 +5,7 @@ from dotfiles_setup.log import Logger
 
 JETBRAINS = ".local/share/JetBrains/Toolbox/bin/jetbrains-toolbox"
 SONAR = ".local/share/sonarqube-cli/bin/sonar"
+IJHTTP = ".local/share/ijhttp/ijhttp"
 
 
 class Tracker:
@@ -33,6 +34,7 @@ def user_bin(home):
 @pytest.mark.parametrize(("package", "relative", "name"), [
     ("jetbrains-toolbox", JETBRAINS, "jetbrains-toolbox"),
     ("sonarqube-cli", SONAR, "sonar"),
+    ("ijhttp", IJHTTP, "ijhttp"),
 ])
 def test_an_installed_tool_is_linked_into_the_user_bin_dir(tmp_path, package, relative, name):
     real = real_tool(tmp_path, relative)
@@ -159,9 +161,9 @@ def test_an_uncreatable_directory_warns_and_does_not_fail_the_step(tmp_path, cap
     assert "Could not create" in captured.out + captured.err
 
 
-def test_the_linked_tools_are_jetbrains_toolbox_and_sonar():
+def test_the_linked_tools_are_jetbrains_toolbox_sonar_and_ijhttp():
     assert [(package, name) for package, name, _ in user_links.USER_LINKS] == [
-        ("jetbrains-toolbox", "jetbrains-toolbox"), ("sonarqube-cli", "sonar"),
+        ("jetbrains-toolbox", "jetbrains-toolbox"), ("sonarqube-cli", "sonar"), ("ijhttp", "ijhttp"),
     ]
 
 

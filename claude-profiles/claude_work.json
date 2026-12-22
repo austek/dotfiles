@@ -2,6 +2,9 @@
   "enabledPlugins": {
     "sonarqube@claude-plugins-official": false
   },
+  "skillOverrides": {
+    "design-doc": "off"
+  },
   "hooks": {
     "PreToolUse": [
       {
