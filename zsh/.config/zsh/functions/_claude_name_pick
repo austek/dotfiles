@@ -1,0 +1,9 @@
+# Prints the given matches, one per line. A glob name (see _claude_name_is_glob) needs at least one match and any other name exactly one; otherwise it prints an error and fails.
+# Usage: _claude_name_pick <kind> <name> <source> [<match>...]
+_claude_name_pick() {
+  local kind=$1 name=$2 source=$3
+  shift 3
+  (( $# )) || { print -ru2 -- "cl new: no $kind '$name' in $source"; return 1 }
+  (( $# == 1 )) || _claude_name_is_glob $name || { print -ru2 -- "cl new: '$name' matches ${(j:, :)@}"; return 1 }
+  print -rl -- "$@"
+}

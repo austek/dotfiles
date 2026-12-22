@@ -1,6 +1,6 @@
 # Runs Claude Code on an account, optionally with temporary MCP servers/plugins (see _claude_with), inside a tmux session (see _claude_tmux). cl new calls it.
 # --burst is --account burst; main is ~/.claude and any other account is ~/.claude-<name>, made by cl account create.
-# --mcps <name>[,<name>...] enables entries for the session and saves them per account; a bare --mcps reuses the saved ones.
+# --mcps <name>[,<name>...] enables entries for the session and saves them per account, a pattern unexpanded (see _claude_with_select); a bare --mcps reuses the saved ones.
 # --plugins and --skills <name>[,<name>...] enable entries for this session only (see _claude_plugin_settings, _claude_skill_settings); nothing is saved.
 # Usage: _cl_launch [--account <name> | --burst] [--mcps [<name>[,<name>...]]] [--plugins <name>[,<name>...]] [--skills <name>[,<name>...]] [<claude-args>...]
 _cl_launch() {
@@ -21,11 +21,13 @@ _cl_launch() {
   _claude_account_manifest_ok $account || return 1
   key=$(_claude_account_key $account) || return
   if (( with_bare )); then
-    with_names=($(_claude_with_cache $account)) || { print -ru2 -- "cl new: no saved --mcps selection for account '$account'"; return 1 }
-  elif (( $#with_names )); then
-    local -a known=(${(f)"$(_claude_with_names)"})
-    local -a saved=(${${with_names//_/-}:*known})
-    (( $#saved )) && _claude_with_cache $account $saved
+    with_names=(${(f)"$(_claude_with_cache $account)"}) || { print -ru2 -- "cl new: no saved --mcps selection for account '$account'"; return 1 }
+  fi
+  if (( $#with_names )); then
+    local -a kept=()
+    _claude_with_select $with_names
+    (( with_bare || ! $#kept )) || _claude_with_cache $account $kept
+    (( $#with_names )) || { print -ru2 -- "cl new --mcps: nothing enabled, aborting"; return 1 }
   fi
   local -a env_args=(${(f)"$(claude-otel-env $account)"})
   [[ -n $dir ]] && env_args+=(CLAUDE_CONFIG_DIR=$dir)

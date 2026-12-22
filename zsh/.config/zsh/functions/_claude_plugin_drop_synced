@@ -1,0 +1,10 @@
+# Prints the plugin ids, one per line, without each <plugin>@synced whose <plugin> another given id also names.
+# Usage: _claude_plugin_drop_synced <id>...
+_claude_plugin_drop_synced() {
+  local -a own=(${@:#*@synced})
+  local -a bare=(${own%%@*})
+  local id
+  for id in "$@"; do
+    [[ $id == *@synced ]] && (( ${bare[(Ie)${id%@synced}]} )) || print -r -- $id
+  done
+}

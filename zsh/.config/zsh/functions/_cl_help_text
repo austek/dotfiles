@@ -81,6 +81,10 @@ Flags:
 
 Notes:
   --plugins and --skills cannot be combined with --settings.
+  A name with *, ? or [...] is a pattern that selects every entry it matches, for
+  example --skills 'aws-*'. Quote it so the shell does not expand it. A pattern that
+  matches no plugin or skill fails; one that matches no MCP entry is skipped.
+  --mcps saves a pattern unexpanded, so a bare --mcps also picks up entries added since.
   cl new never reattaches. When a detached session for the same directory, label and
   account exists, it names that session first and prints the `tmux attach -t <id>`
   command that returns to it.
@@ -95,6 +99,7 @@ Examples:
   cl new --project dotfiles
   cl new --project dotfiles --name fix-help -- "Fix the cl help text"
   cl new --skills code-review,simplify
+  cl new --skills 'aws-*' --plugins '*@claude-plugins-official'
   cl new --burst --plugins superpowers --mcps sonarqube
 EOF
     ;;

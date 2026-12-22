@@ -593,8 +593,17 @@ def test_the_removed_with_flag_enables_nothing_and_reaches_claude_code(tmp_path)
     assert "claude --with sonarqube" in _log(tmp_path)
 
 
-def _saved_with(tmp_path: Path, account: str = "main") -> str:
-    return (tmp_path / "home" / ".local" / "state" / "dotfiles" / "claude-with" / account).read_text().strip()
+SAVED_WITH_HEADER = "# cl --mcps selection v2"
+
+
+def _saved_with_file(tmp_path: Path, account: str = "main") -> Path:
+    return tmp_path / "home" / ".local" / "state" / "dotfiles" / "claude-with" / account
+
+
+def _saved_with(tmp_path: Path, account: str = "main") -> list[str]:
+    header, *words = _saved_with_file(tmp_path, account).read_text().splitlines()
+    assert header == SAVED_WITH_HEADER
+    return words
 
 
 def test_an_unknown_with_name_does_not_overwrite_the_saved_selection(tmp_path):
@@ -602,13 +611,89 @@ def test_an_unknown_with_name_does_not_overwrite_the_saved_selection(tmp_path):
     _run(tmp_path, "cl new --mcps sonarqube")
     result = _run(tmp_path, "cl new --mcps hello")
     assert result.returncode == 1
-    assert _saved_with(tmp_path) == "sonarqube"
+    assert _saved_with(tmp_path) == ["sonarqube"]
 
 
 def test_only_known_with_names_are_saved(tmp_path):
     _claude_stub(tmp_path)
     _run(tmp_path, "cl new --mcps nope,sonarqube")
-    assert _saved_with(tmp_path) == "sonarqube"
+    assert _saved_with(tmp_path) == ["sonarqube"]
+
+
+def _extension_entries(tmp_path: Path, *names: str) -> None:
+    ext = tmp_path / "home" / ".config" / "zsh" / "claude-with.d"
+    ext.mkdir(parents=True, exist_ok=True)
+    lines = [f"restore_argv_{n.replace('-', '_')}=(claude mcp add {n})\nrevert_argv_{n.replace('-', '_')}=(claude mcp remove {n})\n" for n in names]
+    (ext / "entries.zsh").write_text("".join(lines))
+
+
+def test_an_mcps_pattern_enables_every_matching_entry_and_is_saved_as_typed(tmp_path):
+    _claude_stub(tmp_path)
+    _extension_entries(tmp_path, "jenkins-a", "jenkins-b", "other")
+    result = _run(tmp_path, "cl new --mcps 'jenkins-*',sonarqube -p hi")
+    assert result.returncode == 0, result.stderr
+    assert sorted(_adds(tmp_path)) == ["jenkins-a", "jenkins-b", "sonarqube"]
+    assert _saved_with(tmp_path) == ["jenkins-*", "sonarqube"]
+
+
+def test_a_saved_pattern_holding_a_space_is_reused_whole_by_a_bare_mcps(tmp_path):
+    _claude_stub(tmp_path)
+    _run(tmp_path, "cl new --mcps '[sx ]onarqube' -p hi")
+    assert _saved_with(tmp_path) == ["[sx ]onarqube"]
+    (tmp_path / "log").unlink()
+    result = _run(tmp_path, "cl new --mcps -p hi")
+    assert result.returncode == 0, result.stderr
+    assert _adds(tmp_path) == ["sonarqube"]
+
+
+def test_a_bare_mcps_reads_a_selection_saved_in_the_older_space_separated_format(tmp_path):
+    _claude_stub(tmp_path)
+    _extension_entries(tmp_path, "alpha", "beta")
+    legacy = _saved_with_file(tmp_path)
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("alpha beta\n")
+    result = _run(tmp_path, "cl new --mcps -p hi")
+    assert result.returncode == 0, result.stderr
+    assert sorted(_adds(tmp_path)) == ["alpha", "beta"]
+
+
+def test_a_bare_mcps_expands_a_saved_pattern_against_the_current_entries(tmp_path):
+    _claude_stub(tmp_path)
+    _extension_entries(tmp_path, "jenkins-a")
+    _run(tmp_path, "cl new --mcps 'jenkins-*' -p hi")
+    _extension_entries(tmp_path, "jenkins-a", "jenkins-b")
+    (tmp_path / "log").unlink()
+    result = _run(tmp_path, "cl new --mcps -p hi")
+    assert result.returncode == 0, result.stderr
+    assert sorted(_adds(tmp_path)) == ["jenkins-a", "jenkins-b"]
+
+
+def test_an_mcps_pattern_that_matches_nothing_is_skipped_and_not_saved(tmp_path):
+    _claude_stub(tmp_path)
+    _run(tmp_path, "cl new --mcps sonarqube -p hi")
+    (tmp_path / "log").unlink()
+    result = _run(tmp_path, "cl new --mcps 'zz*',sonarqube -p hi")
+    assert result.returncode == 0, result.stderr
+    assert "no --mcps entry matches 'zz*'" in result.stderr
+    assert _adds(tmp_path) == ["sonarqube"]
+    assert _saved_with(tmp_path) == ["sonarqube"]
+
+
+def test_a_malformed_mcps_pattern_is_skipped_and_not_saved(tmp_path):
+    _claude_stub(tmp_path)
+    result = _run(tmp_path, "cl new --mcps '[ab',sonarqube -p hi")
+    assert result.returncode == 0, result.stderr
+    assert "'[ab' is not a valid pattern" in result.stderr
+    assert _adds(tmp_path) == ["sonarqube"]
+    assert _saved_with(tmp_path) == ["sonarqube"]
+
+
+def test_mcps_patterns_that_match_nothing_run_no_claude(tmp_path):
+    _claude_stub(tmp_path)
+    result = _run(tmp_path, "cl new --mcps 'zz*' -p hi")
+    assert result.returncode == 1
+    assert "no --mcps entry matches 'zz*'" in result.stderr
+    assert _log(tmp_path) == []
 
 
 def test_a_bare_with_fails_when_the_account_has_no_saved_selection(tmp_path):
