@@ -22,7 +22,7 @@ Read the page for the area you touch before changing it.
 
 ## Architecture rules
 
-- **NEVER** suggest or use `apt-get install` directly to add applications. To add or remove applications, update the text files in the `packages/` directory of the Workspace clone (`~/Workspace/austek/dotfiles/packages/`).
+- To add or remove applications, update the text files in the `packages/` directory of the Workspace clone (`~/Workspace/austek/dotfiles/packages/`). Do not suggest or run `apt-get install` for this: `dfctl apply` installs from those lists, so a manual install does not reach other machines.
 - This is a strictly Snap-Free edition. `snapd` is automatically removed and blocked via an `apt` preference file in the `system/` package. Do not write scripts that rely on snap packages.
 - The setup is preset-aware. `dfctl apply` requires `--preset` only on a machine with no saved preset; otherwise it reuses the saved one, and an explicit `--preset` overrides and replaces it. It builds configuration files based on the chosen preset. Add a machine type by dropping in a new `presets/<name>.json`, not by editing code.
 - `~/.config/dotfiles/packages/<preset>.txt` holds the user's opt-outs. The user hand-edits it; never suggest deleting or regenerating it.
