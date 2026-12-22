@@ -65,6 +65,7 @@ def converged(monkeypatch):
     monkeypatch.setattr("dotfiles_setup.desktop_defaults.shell_change_pending", lambda: False)
     monkeypatch.setattr("dotfiles_setup.desktop_defaults.ibus_hotkey_pending", lambda t: False)
     monkeypatch.setattr("dotfiles_setup.zoom_shortcut.pending", lambda t, packages, dotfiles_dir, installing=(): ())
+    monkeypatch.setattr("dotfiles_setup.gpaste_settings.pending", lambda t, packages, installing=(): ())
     monkeypatch.setattr("dotfiles_setup.system_check.pending_releases", lambda ctx: [])
     monkeypatch.setattr("dotfiles_setup.apt_components.pending", lambda ctx: False)
     monkeypatch.setattr("dotfiles_setup.secrets_env.pending", lambda home: ())

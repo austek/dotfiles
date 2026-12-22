@@ -50,7 +50,7 @@ STEP_ROWS = {
     "configure_claude_tools": CLAUDE_TOOLS,
     "report_stale_copies": CLAUDE_TOOLS, "change_shell": "login shell",
     "set_default_terminal": "default terminal", "disable_ibus_unicode_hotkey": "ibus hotkey",
-    "configure_zoom_shortcut": "zoom shortcut",
+    "configure_zoom_shortcut": "zoom shortcut", "configure_gpaste": "gpaste settings",
 }
 
 

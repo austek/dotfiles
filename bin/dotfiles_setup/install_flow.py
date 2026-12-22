@@ -16,6 +16,7 @@ from dotfiles_setup import (
     claude_tools,
     desktop_defaults,
     flatpak,
+    gpaste_settings,
     mise_trust,
     removals,
     secrets_env,
@@ -236,6 +237,7 @@ def build_steps(inputs: FlowInputs, packages: frozenset[str], changes: RollbackL
         ("set_default_terminal", lambda: desktop_defaults.set_default_terminal(t)),
         ("disable_ibus_unicode_hotkey", lambda: desktop_defaults.disable_ibus_unicode_hotkey(t)),
         ("configure_zoom_shortcut", lambda: zoom_shortcut.configure_zoom_shortcut(t, packages, inputs.dotfiles_dir, changes)),
+        ("configure_gpaste", lambda: gpaste_settings.configure_gpaste(t, packages, changes)),
     ]
 
 

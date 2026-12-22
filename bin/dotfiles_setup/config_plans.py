@@ -8,6 +8,7 @@ from dotfiles_setup import (
     apt_components,
     claude_profile,
     desktop_defaults,
+    gpaste_settings,
     mise_trust,
     release_installers,
     secrets_env,
@@ -93,4 +94,5 @@ def user_rows(
         StepPlan("claude profile", 0, 0, change=tuple(f"remove {p}" for p in claude_profile.pending_files(t.home))),
         StepPlan("ibus hotkey", 0, 0, change=("free Ctrl+Shift+U",) if desktop_defaults.ibus_hotkey_pending(t) else ()),
         StepPlan("zoom shortcut", 0, 0, change=zoom_shortcut.pending(t, packages, dotfiles_dir, installing)),
+        StepPlan("gpaste settings", 0, 0, change=gpaste_settings.pending(t, packages, installing)),
     )
