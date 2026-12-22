@@ -14,14 +14,17 @@ class Tracker:
 
 
 class Mise:
-    def __init__(self, *, status="untrusted", trust_status=0, shown=None):
+    def __init__(self, *, status="untrusted", trust_status=0, shown=None, show_status=0):
         self.status = status
         self.trust_status = trust_status
         self.shown = shown
+        self.show_status = show_status
         self.calls = []
 
     def __call__(self, argv, **kwargs):
         self.calls.append(list(argv))
+        if "--show" in argv and self.show_status != 0:
+            return SimpleNamespace(returncode=self.show_status, stdout="", stderr="mise ERROR")
         if "--show" in argv:
             folder = self.shown or argv[-1]
             return SimpleNamespace(returncode=0, stdout=f"/parent: trusted\n{folder}: {self.status}\n", stderr="")
@@ -109,6 +112,18 @@ def test_a_dry_run_trusts_nothing(repo, mise_on_path):
     mise_trust.trust_dotfiles_config(tooling(repo, machine, dry_run=True), repo, tracker)
     assert machine.trust_calls() == []
     assert tracker.entries == []
+
+
+def test_a_failed_status_read_warns_and_trusts_nothing(repo, mise_on_path, capsys):
+    machine, tracker = Mise(show_status=1), Tracker()
+    mise_trust.trust_dotfiles_config(tooling(repo, machine), repo, tracker)
+    assert machine.trust_calls() == []
+    assert tracker.entries == []
+    assert "Could not read the mise trust status" in capsys.readouterr().out
+
+
+def test_a_failed_status_read_is_not_pending(repo, mise_on_path):
+    assert mise_trust.pending(tooling(repo, Mise(show_status=1)), repo) == []
 
 
 def test_a_failed_trust_warns_and_records_nothing(repo, mise_on_path, capsys):

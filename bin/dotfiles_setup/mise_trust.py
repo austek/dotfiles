@@ -16,10 +16,13 @@ def _status(line: str) -> tuple[Path, str]:
     return Path(folder).expanduser().resolve(), status.strip()
 
 
-def _untrusted(t: Tooling, config: Path) -> bool:
+def _show(t: Tooling, config: Path) -> dict[Path, str] | None:
     shown = t.run(["mise", "trust", "--show", "-C", str(config.parent)], capture_output=True, text=True)
-    statuses = dict(map(_status, shown.stdout.splitlines())) if shown.returncode == 0 else {}
-    return statuses.get(config.parent.resolve()) == "untrusted"
+    return dict(map(_status, shown.stdout.splitlines())) if shown.returncode == 0 else None
+
+
+def _untrusted(t: Tooling, config: Path) -> bool:
+    return (_show(t, config) or {}).get(config.parent.resolve()) == "untrusted"
 
 
 def _needs_trust(t: Tooling, config: Path, installing: Collection[str]) -> bool:
@@ -36,10 +39,20 @@ def pending(t: Tooling, dotfiles_dir: Path, installing: Collection[str] = ()) ->
     return [f"trust {config}"]
 
 
+def _untrusted_or_warn(t: Tooling, config: Path) -> bool:
+    if not config.is_file() or shutil.which("mise") is None:
+        return False
+    statuses = _show(t, config)
+    if statuses is None:
+        t.logger.warn(f"Could not read the mise trust status of {config}; run `mise trust --show` there to see why.")
+        return False
+    return statuses.get(config.parent.resolve()) == "untrusted"
+
+
 def trust_dotfiles_config(t: Tooling, dotfiles_dir: Path, changes: RollbackLog | None = None) -> None:
-    """Trusts the repo config only when it is pending; a failed trust warns and never fails the step."""
+    """Trusts the repo config only when it is pending; a failed status read or trust warns and never fails the step."""
     config = dotfiles_dir / CONFIG
-    if not pending(t, dotfiles_dir):
+    if not _untrusted_or_warn(t, config):
         return
     if dry_run_all(t, f"Would trust {config}"):
         return
