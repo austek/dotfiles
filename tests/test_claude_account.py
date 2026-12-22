@@ -491,6 +491,43 @@ def test_skills_flag_turns_the_named_skills_on_for_the_session(tmp_path, args):
     assert json.loads(settings) == {"skillOverrides": {"solo": "on", "p:lone": "on"}}
 
 
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ("--plugins '*@m'", {"enabledPlugins": {"a@m": True, "b@m": True, "twin@m": True, "copy@m": True}}),
+        ("--plugins 'twin*'", {"enabledPlugins": {"twin@m": True, "twin@n": True}}),
+        ("--plugins 'cop?'", {"enabledPlugins": {"copy@m": True}}),
+        ("--plugins '[ot]*@synced'", {"enabledPlugins": {"only@synced": True}}),
+        ("--plugins 'o*'", {"enabledPlugins": {"only@synced": True}}),
+        ("--skills 'p:*'", {"skillOverrides": {"p:shared": "on", "p:lone": "on", "p:doc": "on"}}),
+        ("--skills 'sh*'", {"skillOverrides": {"p:shared": "on", "q:shared": "on"}}),
+        ("--skills 'do?',solo", {"skillOverrides": {"doc": "on", "p:doc": "on", "solo": "on"}}),
+    ],
+)
+def test_a_pattern_selects_every_entry_it_matches(tmp_path, args, expected):
+    result = _plugin_launch(tmp_path, args)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(_log(tmp_path)[1]) == expected
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        ("--plugins 'zz*'", "no plugin 'zz*'"),
+        ("--skills 'zz*'", "no skill 'zz*'"),
+        ("--skills 's(o|x)lo'", "no skill 's(o|x)lo'"),
+        ("--skills 's(o|x)l*'", "no skill 's(o|x)l*'"),
+        ("--skills 's<1->*'", "no skill 's<1->*'"),
+        ("--plugins '[ab'", "'[ab' is not a valid pattern"),
+    ],
+)
+def test_a_pattern_that_matches_nothing_is_rejected(tmp_path, args, message):
+    result = _plugin_launch(tmp_path, args)
+    assert result.returncode != 0
+    assert message in result.stderr
+    assert _log(tmp_path) == []
+
+
 def test_skills_and_plugins_share_one_settings_argument(tmp_path):
     result = _plugin_launch(tmp_path, "--plugins a --skills solo")
     assert result.returncode == 0, result.stderr

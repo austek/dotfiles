@@ -1,0 +1,19 @@
+# Expands the --mcps words, each `_` read as `-`, against the known entries (see _claude_with_names) into with_names, and puts each word that names or matches an entry into kept, both in the caller's scope. A glob word (see _claude_name_matches) that matches nothing or is malformed is skipped with a warning; any other word is passed on.
+# Usage: _claude_with_select <word>...
+_claude_with_select() {
+  local -a known=(${(f)"$(_claude_with_names)"}) hits
+  local word found
+  with_names=() kept=()
+  for word in ${@//_/-}; do
+    if ! _claude_name_is_glob $word; then
+      with_names+=($word)
+      (( ! ${known[(Ie)$word]} )) || kept+=($word)
+      continue
+    fi
+    found=$(_claude_name_matches $word ${known:^known}) || continue
+    hits=(${(f)found})
+    (( $#hits )) || { print -ru2 -- "cl new: no --mcps entry matches '$word'"; continue }
+    with_names+=($hits) kept+=($word)
+  done
+  with_names=(${(u)with_names})
+}

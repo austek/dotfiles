@@ -1,0 +1,5 @@
+# Succeeds when a cl new name is a glob pattern, that is when it holds *, ? or [.
+# Usage: _claude_name_is_glob <name>
+_claude_name_is_glob() {
+  [[ $1 == *[*?[]* ]]
+}

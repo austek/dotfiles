@@ -1,16 +1,16 @@
-# Prints the --settings JSON that turns the named skills on for one session. A name is a skillOverrides key of ~/.claude/settings.json, or its part after the last colon; an exact key wins, and otherwise a name that matches two keys is an error.
+# Prints the --settings JSON that turns the named skills on for one session. A name is matched against the skillOverrides keys of ~/.claude/settings.json and their part after the last colon; a plain name must match exactly one key, and one equal to a key selects that key alone; a glob name (see _claude_name_matches) at least one.
 # Usage: _claude_skill_settings <name>...
 _claude_skill_settings() {
-  local file=$HOME/.claude/settings.json name found
+  local file=$HOME/.claude/settings.json name key found
   local -aU ids=()
-  local -a matches
+  local -a keys pairs matches
+  keys=(${(f)"$(jq -r '.skillOverrides // {} | keys[]' $file)"}) || return
+  for key in $keys; do pairs+=("$key" "${key##*:}"); done
   for name in "$@"; do
-    found=$(jq -r --arg name "$name" '.skillOverrides // {} | keys[] | select(. == $name or (split(":") | last) == $name)' $file) || return
+    found=$(_claude_name_matches $name "${pairs[@]}") || return
     matches=(${(f)found})
     (( ! ${matches[(Ie)$name]} )) || matches=($name)
-    (( $#matches )) || { print -ru2 -- "cl new: no skill '$name' in $file"; return 1 }
-    (( $#matches == 1 )) || { print -ru2 -- "cl new: '$name' matches ${(j:, :)matches}"; return 1 }
-    ids+=($matches)
+    ids+=(${(f)"$(_claude_name_pick skill $name $file $matches)"}) || return
   done
   jq -cn '{skillOverrides: ($ARGS.positional | map({(.): "on"}) | add)}' --args "${(@o)ids}"
 }

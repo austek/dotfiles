@@ -611,6 +611,52 @@ def test_only_known_with_names_are_saved(tmp_path):
     assert _saved_with(tmp_path) == "sonarqube"
 
 
+def _extension_entries(tmp_path: Path, *names: str) -> None:
+    ext = tmp_path / "home" / ".config" / "zsh" / "claude-with.d"
+    ext.mkdir(parents=True, exist_ok=True)
+    lines = [f"restore_argv_{n.replace('-', '_')}=(claude mcp add {n})\nrevert_argv_{n.replace('-', '_')}=(claude mcp remove {n})\n" for n in names]
+    (ext / "entries.zsh").write_text("".join(lines))
+
+
+def test_an_mcps_pattern_enables_every_matching_entry_and_is_saved_as_typed(tmp_path):
+    _claude_stub(tmp_path)
+    _extension_entries(tmp_path, "jenkins-a", "jenkins-b", "other")
+    result = _run(tmp_path, "cl new --mcps 'jenkins-*',sonarqube -p hi")
+    assert result.returncode == 0, result.stderr
+    assert sorted(_adds(tmp_path)) == ["jenkins-a", "jenkins-b", "sonarqube"]
+    assert _saved_with(tmp_path) == "jenkins-* sonarqube"
+
+
+def test_a_bare_mcps_expands_a_saved_pattern_against_the_current_entries(tmp_path):
+    _claude_stub(tmp_path)
+    _extension_entries(tmp_path, "jenkins-a")
+    _run(tmp_path, "cl new --mcps 'jenkins-*' -p hi")
+    _extension_entries(tmp_path, "jenkins-a", "jenkins-b")
+    (tmp_path / "log").unlink()
+    result = _run(tmp_path, "cl new --mcps -p hi")
+    assert result.returncode == 0, result.stderr
+    assert sorted(_adds(tmp_path)) == ["jenkins-a", "jenkins-b"]
+
+
+def test_an_mcps_pattern_that_matches_nothing_is_skipped_and_not_saved(tmp_path):
+    _claude_stub(tmp_path)
+    _run(tmp_path, "cl new --mcps sonarqube -p hi")
+    (tmp_path / "log").unlink()
+    result = _run(tmp_path, "cl new --mcps 'zz*',sonarqube -p hi")
+    assert result.returncode == 0, result.stderr
+    assert "no --mcps entry matches 'zz*'" in result.stderr
+    assert _adds(tmp_path) == ["sonarqube"]
+    assert _saved_with(tmp_path) == "sonarqube"
+
+
+def test_mcps_patterns_that_match_nothing_run_no_claude(tmp_path):
+    _claude_stub(tmp_path)
+    result = _run(tmp_path, "cl new --mcps 'zz*' -p hi")
+    assert result.returncode == 1
+    assert "no --mcps entry matches 'zz*'" in result.stderr
+    assert _log(tmp_path) == []
+
+
 def test_a_bare_with_fails_when_the_account_has_no_saved_selection(tmp_path):
     _claude_stub(tmp_path)
     _claude_home(tmp_path)
