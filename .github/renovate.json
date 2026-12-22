@@ -4,7 +4,8 @@
   "packageRules": [
     {
       "matchDatasources": [
-        "github-release-attachments"
+        "github-release-attachments",
+        "github-releases"
       ],
       "matchPackageNames": [
         "EmbarkStudios/cargo-deny"
@@ -34,14 +35,14 @@
       "description": "Releases with the digest GitHub publishes for the x86_64 Linux archive. Its .sha256 files name no archive, so github-release-attachments hashes the .sha256 file instead.",
       "defaultRegistryUrlTemplate": "https://api.github.com/repos/EmbarkStudios/cargo-deny/releases?per_page=100",
       "transformTemplates": [
-        "{\"releases\": [$.{\"version\": tag_name, \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[$contains(name, /^cargo-deny-[0-9.]+-x86_64-unknown-linux-musl[.]tar[.]gz$/) and digest].digest, \"sha256:\")}]}"
+        "{\"releases\": [$[$exists(assets[$contains(name, /^cargo-deny-[0-9.]+-x86_64-unknown-linux-musl[.]tar[.]gz$/) and digest])].{\"version\": tag_name, \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[$contains(name, /^cargo-deny-[0-9.]+-x86_64-unknown-linux-musl[.]tar[.]gz$/) and digest].digest, \"sha256:\")}]}"
       ]
     },
     "bitwarden-cli": {
       "description": "Releases tagged cli-v<version>, with the digest GitHub publishes for the bw-bit-linux zip. github-release-attachments cannot follow this tag prefix.",
       "defaultRegistryUrlTemplate": "https://api.github.com/repos/bitwarden/clients/releases?per_page=100",
       "transformTemplates": [
-        "{\"releases\": [$[$contains(tag_name, /^cli-v/)].{\"version\": $substringAfter(tag_name, \"cli-v\"), \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[$contains(name, /^bw-bit-linux-[0-9.]+zip$/) and digest].digest, \"sha256:\")}]}"
+        "{\"releases\": [$[$contains(tag_name, /^cli-v/) and $exists(assets[$contains(name, /^bw-bit-linux-[0-9.]+zip$/) and digest])].{\"version\": $substringAfter(tag_name, \"cli-v\"), \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[$contains(name, /^bw-bit-linux-[0-9.]+zip$/) and digest].digest, \"sha256:\")}]}"
       ]
     }
   },
