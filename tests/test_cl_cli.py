@@ -7,6 +7,7 @@ import sys
 import time
 from pathlib import Path
 
+import cl_cli
 import pytest
 
 HELPER = Path(__file__).resolve().parent.parent / "bin" / "cl-helper"
@@ -102,6 +103,23 @@ def test_stale_cache_is_used_and_refreshed_in_the_background(tmp_path, args, act
     while not (tmp_path / "asked").exists() and time.monotonic() - started < 5:
         time.sleep(0.05)
     assert (tmp_path / "asked").exists()
+
+
+def test_sessions_are_listed_when_the_refresh_cannot_start(tmp_path, monkeypatch, capsys):
+    real_popen = subprocess.Popen
+
+    def popen(command, *args, **kwargs):
+        if "refresh-prs" in command:
+            raise OSError("cannot start")
+        return real_popen(command, *args, **kwargs)
+
+    _claude(tmp_path, _agent())
+    _stub(tmp_path, "tmux", "exit 1")
+    for key, value in _env(tmp_path).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    assert cl_cli.main(["rows", "--running"]) == 0
+    assert "s-run" in capsys.readouterr().out
 
 
 def test_refresh_prs_replaces_the_cache(tmp_path):

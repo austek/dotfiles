@@ -72,7 +72,10 @@ def _cache_path() -> Path:
 def _refresh_in_background() -> None:
     command = [sys.executable, str(Path(__file__).with_name("cl-helper")), "refresh-prs"]
     quiet = subprocess.DEVNULL
-    subprocess.Popen(command, stdin=quiet, stdout=quiet, stderr=quiet, start_new_session=True)
+    try:
+        subprocess.Popen(command, stdin=quiet, stdout=quiet, stderr=quiet, start_new_session=True)
+    except OSError:
+        return  # The refresh is optional: session rows must still print.
 
 
 def _cached_prs() -> dict:
