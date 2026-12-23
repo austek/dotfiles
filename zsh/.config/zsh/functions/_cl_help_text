@@ -36,18 +36,18 @@ Examples:
 EOF
     ;;
     ls|list) cat <<'EOF'
-Usage: cl ls
-       cl list
+Usage: cl ls [--prs]
+       cl list [--prs]
 
 Prints the sessions that need you, one per line, without picking one:
-asking, finished, pull requests that need you, ready to merge, busy.
+asking, finished, busy. --prs adds pull requests that need you or are ready to merge.
 EOF
     ;;
     attach) cat <<'EOF'
 Usage: cl [--account <name> | --burst] attach [<name>]
 
 Attaches to the running session with this name, or resumes it when it has stopped.
-Without a name, it opens the session picker, as a bare `cl` does.
+Without a name, it opens the session picker without pull requests; ctrl-p adds them.
 EOF
     ;;
     find) cat <<'EOF'

@@ -1,17 +1,20 @@
 # Shows `cl-helper rows` in fzf and acts on the chosen row. The caller's flags array goes to the started session.
-# The helper's first row is a header: the key hints and any warning. Without helper args, keys switch the view.
+# The helper's first row is a header: the key hints and any warning. Without helper args, keys switch the view,
+# and `only` from the caller's scope narrows the first, ctrl-r and ctrl-a listings; ctrl-p lists without it.
 # Usage: _cl_pick <query> [<helper-arg>...]
 _cl_pick() {
-  local query=$1 line rows hint='enter: open'
+  local query=$1 line rows hint='enter: open' shown=''
   shift
   (( $+commands[fzf] )) || { _cl_need_fzf; return }
   local -a views=()
   if (( ! $# )); then
-    hint='ctrl-r active  ctrl-f finished  ctrl-a all'
-    local load="reload(cl-helper rows --header ${(qq)hint}"
-    views=(--bind "ctrl-r:$load)" --bind "ctrl-f:$load --stopped --all)" --bind "ctrl-a:$load --with-stopped --all)")
+    shown=${only-}
+    hint="ctrl-r active  ctrl-f finished  ctrl-a all${shown:+  ctrl-p PRs}"
+    local load="reload(cl-helper rows --header ${(qq)hint}" narrow=${shown:+ $shown}
+    views=(--bind "ctrl-r:$load$narrow)" --bind "ctrl-f:$load --stopped --all)" --bind "ctrl-a:$load$narrow --with-stopped --all)")
+    [[ -n $shown ]] && views+=(--bind "ctrl-p:$load)")
   fi
-  rows=$(cl-helper rows --header $hint "$@") || return
+  rows=$(cl-helper rows --header $hint $shown "$@") || return
   line=$(print -r -- "$rows" | fzf --layout=reverse --header-lines=1 --delimiter '\t' --with-nth 1 $views ${query:+--query} ${query:+"$query"})
   local -i rc=$?
   # fzf exits 1 on enter with nothing to pick, which an empty view makes normal.

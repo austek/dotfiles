@@ -149,6 +149,18 @@ def test_ls_prints_labels_only(tmp_path):
     assert _run(tmp_path, "cl ls").stdout == "old  old work\n"
 
 
+@pytest.mark.parametrize(("line", "asked"), [
+    ("cl ls", "rows --running"),
+    ("cl list", "rows --running"),
+    ("cl ls --prs", "rows"),
+    ("cl list --prs", "rows"),
+])
+def test_ls_leaves_out_pull_requests_unless_asked(tmp_path, line, asked):
+    _stubs(tmp_path, [_resume_row(tmp_path)])
+    _run(tmp_path, line)
+    assert _log(tmp_path, "helper") == [asked]
+
+
 def test_find_searches_all_stopped_sessions(tmp_path):
     _stubs(tmp_path, [_resume_row(tmp_path)])
     _run(tmp_path, "cl find old work")
@@ -450,15 +462,21 @@ def test_claude_is_not_shadowed_by_a_function(tmp_path):
     assert _run(tmp_path, "print -r -- ${+functions[claude]}").stdout.strip() == "0"
 
 
-@pytest.mark.parametrize("command", ["cl", "cl attach"])
-def test_the_picker_lists_top_down_and_switches_views_with_keys(tmp_path, command):
+@pytest.mark.parametrize(("command", "only", "prs_hint"), [
+    ("cl", "", ""),
+    ("cl attach", " --running", "  ctrl-p PRs"),
+])
+def test_the_picker_lists_top_down_and_switches_views_with_keys(tmp_path, command, only, prs_hint):
     _stubs(tmp_path, [_resume_row(tmp_path)])
     _run(tmp_path, command)
     fzf = _log(tmp_path, "fzf")[0]
+    hint = f"ctrl-r active  ctrl-f finished  ctrl-a all{prs_hint}"
+    assert (f"ctrl-p:reload(cl-helper rows --header '{hint}')" in fzf) == bool(prs_hint)
     assert "--layout=reverse" in fzf
     assert "--header-lines=1" in fzf
-    for key, flags in [("ctrl-r", ""), ("ctrl-f", " --stopped --all"), ("ctrl-a", " --with-stopped --all")]:
-        assert f"{key}:reload(cl-helper rows --header 'ctrl-r active  ctrl-f finished  ctrl-a all'{flags})" in fzf
+    for key, flags in [("ctrl-r", only), ("ctrl-f", " --stopped --all"), ("ctrl-a", f"{only} --with-stopped --all")]:
+        assert f"{key}:reload(cl-helper rows --header '{hint}'{flags})" in fzf
+    assert _log(tmp_path, "helper")[0] == f"rows --header {hint}{only}"
 
 
 def test_a_search_has_no_view_keys(tmp_path):

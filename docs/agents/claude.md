@@ -23,8 +23,8 @@
 | Command | Does |
 |---|---|
 | `cl` | Picks in `fzf` from the active rows: asking, finished, PRs that need you, ready to merge, busy. `ctrl-f` lists the stopped sessions, `ctrl-a` lists both, `ctrl-r` goes back. |
-| `cl ls` (`cl list`) | Prints the active rows without picking. |
-| `cl attach [<name>]` | Attaches or resumes the session with this name; without one, opens the `cl` picker. |
+| `cl ls [--prs]` (`cl list`) | Prints the active rows without picking; PR rows only with `--prs`. |
+| `cl attach [<name>]` | Attaches or resumes the session with this name; without one, opens the `cl` picker without PR rows, which `ctrl-p` adds. |
 | `cl new [--project [<query>]] [<flags>]` | Starts `claude` in a new tmux session here, or with `--project` in a picked project, after asking for an opening skill and a session name when no Claude Code argument is given. |
 | `cl find <word>...` | Searches stopped sessions and resumes the pick. |
 | `cl account <sub>` | Manages accounts. |
