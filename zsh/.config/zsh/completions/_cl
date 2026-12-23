@@ -37,6 +37,7 @@ case $state in
       help) (( CURRENT == 2 )) && { compadd -- ${subs:#(list|help)} && ret=0; return ret }
         [[ $words[2] == account ]] && (( CURRENT == 3 )) && compadd create update rename remove ls && ret=0 ;;
       ls|list|attach|find) [[ $PREFIX == -* ]] && compadd -- --help && ret=0 ;|
+      ls|list) [[ $PREFIX == -* ]] && compadd -- --prs && ret=0 ;|
       attach) [[ $PREFIX == -* ]] || { names=(${(f)"$(cl-helper rows --running 2>/dev/null | cut -f3)"}); compadd -a names && ret=0 } ;;
       new) _cl-new && ret=0 ;;
       account) _cl-account && ret=0 ;;

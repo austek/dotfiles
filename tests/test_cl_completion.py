@@ -32,6 +32,8 @@ def tab(tmp_path, line):
         ("cl account he", "cl account help"),
         ("cl account remove work --he", "cl account remove work --help"),
         ("cl ls --he", "cl ls --help"),
+        ("cl ls --pr", "cl ls --prs"),
+        ("cl list --pr", "cl list --prs"),
         ("cl -H pi", "cl -H pi-box"),
         ("cl --account wo", "cl --account work"),
         ("cl account rem", "cl account remove"),

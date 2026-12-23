@@ -7,6 +7,7 @@ import sys
 import time
 from pathlib import Path
 
+import cl_cli
 import pytest
 
 HELPER = Path(__file__).resolve().parent.parent / "bin" / "cl-helper"
@@ -17,6 +18,11 @@ def _stub(tmp_path, name, body):
     path.parent.mkdir(exist_ok=True)
     path.write_text(f"#!/bin/sh\n{body}\n")
     path.chmod(0o755)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_gh(tmp_path):
+    _stub(tmp_path, "gh", "exit 1")
 
 
 def _env(tmp_path):
@@ -84,18 +90,36 @@ def test_bad_agents_output_still_lists_stopped_sessions(tmp_path):
     assert "claude agents" in result.stderr
 
 
-def test_stale_cache_is_used_and_refreshed_in_the_background(tmp_path):
+@pytest.mark.parametrize(("args", "actions"), [((), ["none"]), (("--running",), [])])
+def test_stale_cache_is_used_and_refreshed_in_the_background(tmp_path, args, actions):
     _cache(tmp_path, age=3600)
     _claude(tmp_path)
     _stub(tmp_path, "tmux", "exit 1")
     _stub(tmp_path, "gh", f"touch {tmp_path / 'asked'}; sleep 5")
     started = time.monotonic()
-    result = _run(tmp_path, "rows")
+    result = _run(tmp_path, "rows", *args)
     assert time.monotonic() - started < 3
-    assert [row[1] for row in _rows(result)] == ["none"]
+    assert [row[1] for row in _rows(result)] == actions
     while not (tmp_path / "asked").exists() and time.monotonic() - started < 5:
         time.sleep(0.05)
     assert (tmp_path / "asked").exists()
+
+
+def test_sessions_are_listed_when_the_refresh_cannot_start(tmp_path, monkeypatch, capsys):
+    real_popen = subprocess.Popen
+
+    def popen(command, *args, **kwargs):
+        if "refresh-prs" in command:
+            raise OSError("cannot start")
+        return real_popen(command, *args, **kwargs)
+
+    _claude(tmp_path, _agent())
+    _stub(tmp_path, "tmux", "exit 1")
+    for key, value in _env(tmp_path).items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(subprocess, "Popen", popen)
+    assert cl_cli.main(["rows", "--running"]) == 0
+    assert "s-run" in capsys.readouterr().out
 
 
 def test_refresh_prs_replaces_the_cache(tmp_path):

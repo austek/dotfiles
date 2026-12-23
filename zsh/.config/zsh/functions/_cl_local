@@ -2,12 +2,15 @@
 _cl_local() {
   local -a flags=() words=()
   _cl_flags "$@" || return
-  local usage="usage: cl [-H <host>] [--account <name> | --burst] [help [<command>] | ls | attach [<name>] | find [<word>...] | new ... | account ...]"
+  local usage="usage: cl [-H <host>] [--account <name> | --burst] [help [<command>] | ls [--prs] | attach [<name>] | find [<word>...] | new ... | account ...]"
   [[ ${words[1]-} == (help|-h|--help) ]] && { _cl_help "${(@)${(@)words[2,-1]}:#(-h|--help)}"; return }
   [[ ${words[1]-} == (ls|list|attach|find) ]] && (( ${words[(I)(-h|--help)]} )) && { _cl_help $words[1]; return }
+  local only=''
+  [[ ${words[1]-} == (ls|list|attach) ]] && only=--running
   case ${words[1]-} in
     '') _cl_pick "" ;;
-    ls|list) cl-helper rows | cut -f1 ;;
+    ls|list) (( ${words[(I)--prs]} )) && only=''
+      cl-helper rows $only | cut -f1 ;;
     attach) _cl_named "${words[2]-}" ;;
     find) _cl_pick "" --stopped --all -- "${(@)words[2,-1]}" ;;
     account) _cl_account "${(@)words[2,-1]}" ;;

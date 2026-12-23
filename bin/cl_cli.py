@@ -72,13 +72,21 @@ def _cache_path() -> Path:
 def _refresh_in_background() -> None:
     command = [sys.executable, str(Path(__file__).with_name("cl-helper")), "refresh-prs"]
     quiet = subprocess.DEVNULL
-    subprocess.Popen(command, stdin=quiet, stdout=quiet, stderr=quiet, start_new_session=True)
+    try:
+        subprocess.Popen(command, stdin=quiet, stdout=quiet, stderr=quiet, start_new_session=True)
+    except OSError:
+        return  # The refresh is optional: session rows must still print.
 
 
-def _pr_rows(sessions: list[Session], running: list[Row]) -> list[Row]:
+def _cached_prs() -> dict:
+    """Returns the cached pull request answer and starts a refresh when it is stale."""
     payload, stale = read_cache(_cache_path(), time.time())
     if stale:
         _refresh_in_background()
+    return payload
+
+
+def _pr_rows(payload: dict, sessions: list[Session], running: list[Row]) -> list[Row]:
     root = Path(os.environ.get("WORKSPACE_ROOT") or Path.home() / "Workspace")
     return pr_rows(payload, sessions, running, lambda repo: clone_of(repo, root))
 
@@ -113,7 +121,8 @@ def _rows(args: argparse.Namespace) -> list[Row]:
     running = running_rows(agents or [], _panes(), _parent_of)
     sessions = _sessions() if old or active else []
     live = running if args.running or active else []
-    prs = _pr_rows(sessions, running) if active else []
+    payload = _cached_prs()
+    prs = _pr_rows(payload, sessions, running) if active else []
     rows = [row for row in (*live, *prs) if _has_words(row, args.words)]
     if old:
         found = [s for s in sessions if matches(s, args.words)]
