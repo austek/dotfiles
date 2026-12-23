@@ -19,6 +19,11 @@ def _stub(tmp_path, name, body):
     path.chmod(0o755)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_gh(tmp_path):
+    _stub(tmp_path, "gh", "exit 1")
+
+
 def _env(tmp_path):
     return {
         **os.environ, "HOME": str(tmp_path), "PATH": f"{tmp_path / 'stubs'}:{os.environ['PATH']}",
@@ -84,15 +89,16 @@ def test_bad_agents_output_still_lists_stopped_sessions(tmp_path):
     assert "claude agents" in result.stderr
 
 
-def test_stale_cache_is_used_and_refreshed_in_the_background(tmp_path):
+@pytest.mark.parametrize(("args", "actions"), [((), ["none"]), (("--running",), [])])
+def test_stale_cache_is_used_and_refreshed_in_the_background(tmp_path, args, actions):
     _cache(tmp_path, age=3600)
     _claude(tmp_path)
     _stub(tmp_path, "tmux", "exit 1")
     _stub(tmp_path, "gh", f"touch {tmp_path / 'asked'}; sleep 5")
     started = time.monotonic()
-    result = _run(tmp_path, "rows")
+    result = _run(tmp_path, "rows", *args)
     assert time.monotonic() - started < 3
-    assert [row[1] for row in _rows(result)] == ["none"]
+    assert [row[1] for row in _rows(result)] == actions
     while not (tmp_path / "asked").exists() and time.monotonic() - started < 5:
         time.sleep(0.05)
     assert (tmp_path / "asked").exists()
