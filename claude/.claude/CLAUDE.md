@@ -25,6 +25,7 @@ Write plain English that a reader understands on the first pass.
 - **Active Voice**: "Service rejects request", not "Request is rejected". Use the imperative for steps.
 - **One term per thing**: Do not use a synonym for variety. Do not use idioms or metaphors.
 - **Clear references**: Repeat the noun when a pronoun could point to two things. Spell out unfamiliar or domain-specific abbreviations at first use.
+- **Name the actor**: In chat replies, reports, questions and option labels, write "Claude" and "User", never "I", "we" or "you". Name other people too. Quoted text and code stay exact. This rule does not cover commits or external posts. Example: "Should I push, or will you?" becomes "Who pushes the branch: Claude or User?"
 - **Structure**: Bold a lead-in term only at the start of a list item. Use a table to compare three or more items. Do not bold inside a paragraph.
 - **Examples**: Add one short example or before/after when a rule is not obvious.
 - **Reasons**: For design and trade-off questions, give the reason for each option in one sentence.
