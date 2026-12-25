@@ -269,27 +269,32 @@ def test_cl_options_come_first_and_claude_descriptions_are_unwrapped(tmp_path):
     out = tab(tmp_path, "cl new --")
     assert out.index(" CL OPTIONS ") < out.index(" CLAUDE OPTIONS ")
     assert "Print the response and exit" in out
-    assert "--allowed-tools" in out and "--allowedTools" not in out and "Servers" not in out
+    assert "--allowed-tools" in out
+    assert "--allowedTools" not in out
+    assert "Servers" not in out
 
 
 @pytest.mark.parametrize("given", ["--model opus", "--model=opus"])
 def test_a_claude_option_already_given_is_not_offered_again(tmp_path, given):
     _fake_claude_help(tmp_path, "  --model <model>  Model to use", "  --verbose  Say more")
     out = tab(tmp_path, f"cl new {given} --")
-    assert "Say more" in out and "Model to use" not in out
+    assert "Say more" in out
+    assert "Model to use" not in out
 
 
 def test_both_option_groups_align_their_descriptions(tmp_path):
     _fake_claude_help(tmp_path, "  --append-system-prompt <text>  Add to the prompt")
     out = tab(tmp_path, "cl new --")
     rows = [line for line in out.splitlines() if line.startswith("--") and " -- " in line]
-    assert len(rows) == 6 and len({line.index(" -- ") for line in rows}) == 1
+    assert len(rows) == 6
+    assert len({line.index(" -- ") for line in rows}) == 1
 
 
 def test_a_long_description_is_cut_to_the_terminal_width(tmp_path):
     _fake_claude_help(tmp_path, f"  --verbose  Say more {'x' * 100} tail")
     out = tab(tmp_path, "cl new --")
-    assert "Say more" in out and "tail" not in out
+    assert "Say more" in out
+    assert "tail" not in out
 
 
 def test_claude_help_runs_once_when_it_lists_no_options(tmp_path):
