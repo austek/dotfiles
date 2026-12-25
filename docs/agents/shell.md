@@ -15,6 +15,11 @@
 - `registry pull-secrets` replaces the whole `imagePullSecrets` list of the service account with the secrets it names, so it is idempotent but drops pull secrets it did not create.
 - The zsh completion is `omz/.oh-my-zsh/custom/completions/_registry`; it completes hosts by running `registry hosts`. Keep `tests/test_registry.py` in step, and the `completions` task in `mise.toml` lists the completion for its syntax check.
 
+## Secrets file
+
+- `.zshrc` sources `~/.config/dotfiles/secrets.env` with `set -a` (refusing it unless group/other have no access) and `bin/claude-env-load` loads it as data for the foothold and `claude-remote` sessions, so it is the single place for env-var secrets.
+- `dfctl apply` creates it empty with mode 0600 and tightens a looser mode it owns; it also restricts `~/.config/dotfiles` to 0700 (with a warning), since a group-writable directory would let others replace the file, and the step fails (offering rollback) when it leaves the file unprotected.
+
 ## Git Configuration
 
 - The repository uses a layered Git configuration.
