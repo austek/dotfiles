@@ -1,6 +1,7 @@
 """The boot-time Claude Code Remote Control session, run as a tmux-hosted systemd user unit.
 
-The session is named after the machine's hostname. A preset gets it by listing `main` in its `footholds` list.
+The Remote Control session is named after the machine's hostname; the tmux session is `claude-foothold`.
+A preset gets it by listing `main` in its `footholds` list.
 """
 from __future__ import annotations
 
@@ -20,8 +21,8 @@ ACCOUNT = "main"
 ALL = "all"
 SESSION = "claude-foothold"
 UNIT = f"{SESSION}.service"
-# systemd expands %H to the hostname when the unit starts, so a renamed machine needs no rewrite.
-REMOTE_CONTROL_NAME = "%H"
+_SYSTEMD_HOSTNAME_AT_EACH_UNIT_START = "%H"
+REMOTE_CONTROL_NAME = _SYSTEMD_HOSTNAME_AT_EACH_UNIT_START
 _OUTSIDE_SESSIONS = ("systemd-run", "--user", "--wait", "--collect", "--quiet", "--")
 _CHECK_TIMEOUT_SECONDS = 5
 _BOUNDED_OUTSIDE_SESSIONS = (*_OUTSIDE_SESSIONS[:-1], f"--property=RuntimeMaxSec={_CHECK_TIMEOUT_SECONDS}", "--")
@@ -46,7 +47,7 @@ def _own_tmux(session: str = SESSION, runtime_dir: str | None = None) -> tuple[s
 
 
 def _legacy_units(unit_dir: Path) -> list[Path]:
-    """Every claude-foothold-*.service, the names older installs wrote."""
+    """Every claude-foothold-*.service, all treated as older installs' units; the hyphen excludes the current one."""
     return sorted(unit_dir.glob("claude-foothold-*.service"))
 
 
@@ -386,9 +387,10 @@ def _perform(logger: Logger, verb: str, steps: Iterable[Callable[[], bool]], don
 
 
 def _restart_then_end_old_session(logger: Logger, run) -> bool:
-    """Ends the old session only once the restart succeeds and the replacement session is confirmed.
+    """Restarts the unit and ends the old default-server session.
 
-    When this process runs in the foothold session nothing after the restart runs, so the old session ends first.
+    The old session ends only after the replacement is confirmed, except when this process runs in a session named
+    after the foothold: nothing after the restart would run, so the old session ends first.
     """
     if _callers_tmux_server() == SESSION and _callers_session(run) in (SESSION, ""):
         return _end_old_then_restart(logger, run)
