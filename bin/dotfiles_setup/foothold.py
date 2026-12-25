@@ -295,8 +295,8 @@ def _retire_unit(logger: Logger, unit: Path, run) -> None:
     """Disables the unit, ends its session on its own and the default tmux server, and removes the unit file.
 
     Leaves the unit whose session runs this process, since stopping it would kill this run before it finishes.
-    Keeps the unit file when the disable fails or either session may still be running, so a later `dfctl apply`
-    retries the cleanup. After a failed disable, it makes no call to end a session.
+    Tries to end both sessions even when the disable fails. Keeps the unit file when the disable fails or either
+    session may still be running, so a later `dfctl apply` retries the cleanup.
     """
     session = unit.name.removesuffix(".service")
     if not unit.is_file() or _hosts_this_command(logger, unit, session, run):
@@ -304,11 +304,10 @@ def _retire_unit(logger: Logger, unit: Path, run) -> None:
     if logger.dry_run_notice(f"Would retire {unit.name} and its tmux session."):
         return
     try:
-        if not _run_command(("systemctl", "--user", "disable", "--now", unit.name), logger, run):
-            logger.warn(f"Keeping {unit.name} so the next `dfctl apply` retries disabling it.")
-            return
-        if not _end_sessions(session, logger, run):
-            logger.warn(f"Keeping {unit.name} so the next `dfctl apply` retries ending its session.")
+        disabled = _run_command(("systemctl", "--user", "disable", "--now", unit.name), logger, run)
+        ended = _end_sessions(session, logger, run)
+        if not (disabled and ended):
+            logger.warn(f"Keeping {unit.name} so the next `dfctl apply` retries the cleanup.")
             return
         unit.unlink()
         _run_command(("systemctl", "--user", "daemon-reload"), logger, run)

@@ -521,6 +521,13 @@ def test_start_rejects_the_account_argument_an_older_unit_passes(tmp_path):
     assert calls == []
 
 
+def test_pane_rejects_the_account_argument_an_older_unit_passes(tmp_path):
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        _run_launcher(tmp_path, "echo started", ["host", "burst"])
+    assert failure.value.returncode == 2
+    assert failure.value.stdout == ""
+
+
 def test_start_fails_clearly_when_tmux_is_absent(tmp_path):
     result, _ = _run_start(tmp_path, ["sess", "/w", "host"], session_checks=[], with_tmux=False)
     assert result.returncode == 127
@@ -1538,14 +1545,16 @@ def test_retire_keeps_the_unit_file_when_the_own_server_session_cannot_be_confir
     assert "Keeping claude-foothold.service" in capsys.readouterr().out
 
 
-def test_retire_keeps_the_unit_file_and_ends_no_session_when_disable_fails(tmp_path, capsys):
+def test_retire_ends_the_sessions_and_keeps_the_unit_file_when_disable_fails(tmp_path, capsys):
     unit = _retirable(tmp_path)
     disable = ("systemctl", "--user", "disable", "--now", "claude-foothold.service")
     run, calls = _answering({disable: (1, "Failed to connect to bus")})
 
     foothold.retire_foothold(Logger(dry_run=False), unit_dir=tmp_path, run=run)
 
-    assert calls == [disable]
+    assert calls[0] == disable
+    assert OLD_SESSION_END["main"] in calls
+    assert any("kill-session" in call and "-S" in call for call in calls)
     assert unit.is_file()
     assert "Keeping claude-foothold.service" in capsys.readouterr().out
 

@@ -42,4 +42,5 @@ if [ "${1:-}" = --start ]; then
     exit 0
 fi
 
+[ $# -eq 1 ] || { echo "usage: $0 <remote-control-name>" >&2; exit 2; }
 exec env CLAUDE_OTEL_ACCOUNT=main "$bin_dir/claude-env-load" claude --remote-control "$1"
