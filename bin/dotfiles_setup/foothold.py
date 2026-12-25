@@ -296,7 +296,7 @@ def _retire_unit(logger: Logger, unit: Path, run) -> None:
 
     Leaves the unit whose session runs this process, since stopping it would kill this run before it finishes.
     Keeps the unit file when the disable fails or either session may still be running, so a later `dfctl apply`
-    retries the cleanup. A failed disable also ends neither session.
+    retries the cleanup. After a failed disable, it makes no call to end a session.
     """
     session = unit.name.removesuffix(".service")
     if not unit.is_file() or _hosts_this_command(logger, unit, session, run):
