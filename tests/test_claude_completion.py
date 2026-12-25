@@ -74,14 +74,14 @@ def test_account_values_are_offered(tmp_path, line):
     assert all(name in out for name in ("main", "work", "burst"))
 
 
-@pytest.mark.parametrize("line", ["cl new --project oss/", "cl new --project=oss/", "cl new --burst --project oss/"])
+@pytest.mark.parametrize("line", ["cl new --project oss/", "cl new --project=oss/", "cl new --account work --project oss/"])
 def test_project_values_are_the_workspace_projects(tmp_path, line):
     (tmp_path / "home" / "Workspace" / "oss" / "zsh-thing").mkdir(parents=True)
     assert f"{line}zsh-thing" in tab(tmp_path, line)
 
 
 def test_an_option_after_a_bare_project_completes(tmp_path):
-    assert tab(tmp_path, "cl new --project --bur").endswith("cl new --project --burst ")
+    assert tab(tmp_path, "cl new --project --mc").endswith("cl new --project --mcps ")
 
 
 def test_wrapper_values_stop_after_a_double_dash(tmp_path):
@@ -201,7 +201,7 @@ def test_with_continues_after_a_comma(tmp_path):
 
 @pytest.mark.parametrize(
     ("prefix", "completed"),
-    [("--acc", "--account "), ("--bur", "--burst "), ("--mc", "--mcps ")],
+    [("--acc", "--account "), ("--mc", "--mcps ")],
 )
 def test_wrapper_flag_names_complete(tmp_path, prefix, completed):
     assert tab(tmp_path, f"cl new {prefix}").endswith(f"cl new {completed}")
@@ -210,10 +210,9 @@ def test_wrapper_flag_names_complete(tmp_path, prefix, completed):
 @pytest.mark.parametrize(
     ("line", "completed"),
     [
-        ("cl new --burst --acc", "cl new --burst --account "),
         ("cl new --account work --mc", "cl new --account work --mcps "),
-        ("cl --burst new --mc", "cl --burst new --mcps "),
-        ("cl --account=work new --burst --mc", "cl --account=work new --burst --mcps "),
+        ("cl --account work new --mc", "cl --account work new --mcps "),
+        ("cl --account=work new --mc", "cl --account=work new --mcps "),
     ],
 )
 def test_flags_after_an_account_flag_still_complete(tmp_path, line, completed):
@@ -221,7 +220,7 @@ def test_flags_after_an_account_flag_still_complete(tmp_path, line, completed):
 
 
 def test_mcp_names_follow_an_account_flag(tmp_path):
-    assert "sonarqube" in tab(tmp_path, "cl new --burst --mcps=")
+    assert "sonarqube" in tab(tmp_path, "cl new --account work --mcps=")
 
 
 def test_account_names_follow_an_equals_sign_that_has_a_space_after_it(tmp_path):

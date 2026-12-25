@@ -90,7 +90,7 @@ case $state in
             '--dry-run[show what would be done without executing commands]' \
             '(-v --verbose)'{-v,--verbose}'[confirm what was done]' \
             '(-h --help)'{-h,--help}'[show help message]' \
-            '1:account:(all main burst)'
+            '1:account:(all main)'
         fi
         ;;
     esac

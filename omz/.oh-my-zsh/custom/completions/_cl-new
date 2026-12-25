@@ -1,6 +1,6 @@
 #autoload
 
-# Completes cl new's flags (--project, --account, --burst, --mcps, disabled --plugins, off --skills), without names already given.
+# Completes cl new's flags (--project, --account,--mcps, disabled --plugins, off --skills), without names already given.
 # Claude Code's options come from its --help; -i skips the wrapped help text
 # that reads `--system-prompt[-file]` and is not a valid option definition.
 function _cl-new {
@@ -117,7 +117,6 @@ function _cl-new {
         done
         local -a cl_opts=(
             '--account:run on an account'
-            '--burst:use the burst account'
             '--mcps:enable MCP servers and save the names'
             '--plugins:enable plugins for this session'
             '--skills:enable skills for this session'

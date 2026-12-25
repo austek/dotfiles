@@ -15,7 +15,7 @@ setopt HIST_SAVE_NO_DUPS
 setopt HIST_FIND_NO_DUPS
 
 # The trailing (| *) makes each entry match bare or with arguments, but not prefixes: ls is ignored, lsof is saved.
-HISTORY_IGNORE='(git reset*|git status|git log|git diff|git branch|reboot|shutdown|cat|cd|cp|echo|exit|export|history|less|ll|ln|ls|man|mkdir|mv|ps|pwd|rm|tail|head|multitail|tar|tree|touch|unzip|wc|wget|whence|where|which|zip|apt|apt-get|dpkg|pacman|clear|df|du|free|ping|dig|nslookup|ip|ifconfig|netstat|ss|nmap|lsusb|lsmod|lspci|dmidecode|glxinfo|kill|killall|source|deactivate|claude --resume*|cl new --resume*|claude-burst --resume*|chmod *|..|~)(| *)'
+HISTORY_IGNORE='(git reset*|git status|git log|git diff|git branch|reboot|shutdown|cat|cd|cp|echo|exit|export|history|less|ll|ln|ls|man|mkdir|mv|ps|pwd|rm|tail|head|multitail|tar|tree|touch|unzip|wc|wget|whence|where|which|zip|apt|apt-get|dpkg|pacman|clear|df|du|free|ping|dig|nslookup|ip|ifconfig|netstat|ss|nmap|lsusb|lsmod|lspci|dmidecode|glxinfo|kill|killall|source|deactivate|claude --resume*|cl new --resume*|chmod *|..|~)(| *)'
 
 plugins=(
   1password
@@ -62,7 +62,7 @@ autoload -Uz $fpath[1]/*(:t)
 # --- END NEW FUNCTION LOADING ---
 
 # Hides the helper executables that units call from command completion.
-zstyle ':completion:*:*:-command-:*' ignored-patterns 'claude-(account-link|account-seed|burst-link|env-load|foothold-launch|otel-env)' 'claude_session_find.py'
+zstyle ':completion:*:*:-command-:*' ignored-patterns 'claude-(account-link|account-seed|env-load|foothold-launch|otel-env)' 'claude_session_find.py'
 
 # Base PATH is defined in .zshenv.
 

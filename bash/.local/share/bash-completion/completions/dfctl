@@ -61,9 +61,9 @@ _dfctl_completions() {
             ;;
         foothold)
             if [[ "${COMP_WORDS[2]}" =~ ^(start|stop|restart)$ ]]; then
-                local accounts="all main burst" i
+                local accounts="all main" i
                 for ((i = 3; i < COMP_CWORD; i++)); do
-                    [[ "${COMP_WORDS[i]}" =~ ^(all|main|burst)$ ]] && accounts=""
+                    [[ "${COMP_WORDS[i]}" =~ ^(all|main)$ ]] && accounts=""
                 done
                 COMPREPLY=($(compgen -W "$accounts --dry-run -v --verbose -h --help" -- "$cur"))
             else

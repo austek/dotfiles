@@ -13,7 +13,7 @@ local -a names hosts fields flags subs=(
   'help:show the help for cl or one command'
 )
 
-# Everything after new belongs to cl new, so cl's own options must not read its --burst or --account.
+# Everything after new belongs to cl new, so cl's own options must not read its --account.
 autoload -Uz _cl_new_index
 local -i new=$(_cl_new_index "${(@)words[2,CURRENT-1]}" 2>/dev/null)
 if (( new )); then
@@ -26,8 +26,7 @@ fi
 _arguments -C \
   '-H[run on an SSH host]:host:->host' \
   '(- *)'{-h,--help}'[show the help]' \
-  '(--account)--burst[use the burst account]' \
-  '(--burst)--account[use an account]:account:->account' \
+  '--account[use an account]:account:->account' \
   '1: :->command' \
   '*:: :->args' && ret=0
 

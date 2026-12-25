@@ -1,7 +1,6 @@
 #!/bin/sh
 # Foothold entry point: the unit runs it with --start; tmux then runs it again in the pane.
-# Pane usage: claude-foothold-launch <remote-control-name> [burst]. With `burst`, claude runs on the burst
-# account (see claude-burst-link). secrets.env is loaded by claude-env-load; the unit has no EnvironmentFile.
+# Pane usage: claude-foothold-launch <remote-control-name>. secrets.env is loaded by claude-env-load; the unit has no EnvironmentFile.
 set -eu
 
 secrets="$HOME/.config/dotfiles/secrets.env"
@@ -27,10 +26,10 @@ stay_active_until_three_session_checks_in_a_row_fail() {
     done
 }
 
-# Unit entry point: claude-foothold-launch --start <tmux-session> <start-dir> <remote-control-name> [burst]
+# Unit entry point: claude-foothold-launch --start <tmux-session> <start-dir> <remote-control-name>
 # Runs under systemd, so the secrets warnings reach the journal; they never block the start.
 if [ "${1:-}" = --start ]; then
-    [ $# -ge 4 ] && [ $# -le 5 ] || { echo "usage: $0 --start <session> <dir> <name> [burst]" >&2; exit 2; }
+    [ $# -eq 4 ] || { echo "usage: $0 --start <session> <dir> <name>" >&2; exit 2; }
     command -v tmux >/dev/null || { echo "claude-foothold-launch: tmux not found" >&2; exit 127; }
     shift
     socket="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/claude-foothold/$1"
@@ -43,8 +42,4 @@ if [ "${1:-}" = --start ]; then
     exit 0
 fi
 
-if [ "${2:-}" = burst ]; then
-    burst_dir=$("$bin_dir/claude-burst-link")
-    exec env CLAUDE_OTEL_ACCOUNT=burst "$bin_dir/claude-env-load" env CLAUDE_CONFIG_DIR="$burst_dir" claude --remote-control "$1"
-fi
 exec env CLAUDE_OTEL_ACCOUNT=main "$bin_dir/claude-env-load" claude --remote-control "$1"

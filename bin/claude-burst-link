@@ -1,3 +1,0 @@
-#!/bin/sh
-# Prepares ~/.claude-burst and prints its path; see claude-account-link. Used by claude-foothold-launch.
-exec "${0%/*}/claude-account-link" burst

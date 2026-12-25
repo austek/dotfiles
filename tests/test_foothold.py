@@ -8,6 +8,14 @@ from dotfiles_setup import foothold
 from dotfiles_setup.log import Logger
 
 PATH_ENTRIES = ("~/.local/bin", "~/.dotfiles/bin", "/usr/bin")
+SHIPPED_ACCOUNTS = foothold.ACCOUNTS
+# A sample second account keeps the multi-account behaviour covered.
+ACCOUNTS = ("main", "burst")
+
+
+@pytest.fixture(autouse=True)
+def two_accounts(monkeypatch):
+    monkeypatch.setattr(foothold, "ACCOUNTS", ACCOUNTS)
 
 
 @pytest.fixture(autouse=True)
@@ -33,19 +41,11 @@ def _recording_run(returncode=0, stderr="", fail_on=None):
     return run, calls
 
 
-def _install(tmp_path, account="main", dry_run=False, run=None, burst_dir=None):
+def _install(tmp_path, account="main", dry_run=False, run=None):
     run = run or _recording_run()[0]
     return foothold.install_foothold(
-        Logger(dry_run=dry_run), account, unit_dir=tmp_path, run=run, burst_dir=burst_dir or tmp_path / "no-burst",
-        path_entries=PATH_ENTRIES,
+        Logger(dry_run=dry_run), account, unit_dir=tmp_path, run=run, path_entries=PATH_ENTRIES,
     )
-
-
-def _logged_in_burst(tmp_path):
-    burst = tmp_path / "burst"
-    burst.mkdir(exist_ok=True)
-    (burst / ".credentials.json").write_text("{}")
-    return burst
 
 
 def test_main_names_are_plain_foothold_and_the_hostname():
@@ -66,9 +66,9 @@ def test_rendered_main_unit_names_the_remote_control_session_after_the_hostname(
     assert "--settings" not in unit
 
 
-def test_rendered_burst_unit_runs_the_burst_account_as_hostname_burst():
+def test_another_accounts_unit_uses_its_own_session_and_remote_control_name():
     unit = foothold.render_unit("burst", PATH_ENTRIES)
-    assert _exec_start(unit).endswith("--start claude-foothold-burst %h/Workspace %H-burst burst")
+    assert _exec_start(unit).endswith("--start claude-foothold-burst %h/Workspace %H-burst")
     assert ("ExecStopPost=-/usr/bin/env tmux -S %t/claude-foothold/claude-foothold-burst "
             "kill-session -t =claude-foothold-burst\n") in unit
 
@@ -77,7 +77,7 @@ def _exec_start(unit):
     return next(line for line in unit.splitlines() if line.startswith("ExecStart="))
 
 
-@pytest.mark.parametrize("account", foothold.ACCOUNTS)
+@pytest.mark.parametrize("account", ACCOUNTS)
 def test_sec012_rendered_unit_has_no_shell_string(account):
     unit = foothold.render_unit(account, PATH_ENTRIES)
     line = _exec_start(unit)
@@ -118,7 +118,7 @@ def test_rendered_unit_resolves_curl_through_path():
     assert "ExecStartPre=/usr/bin/env curl " in foothold.render_unit("main", PATH_ENTRIES)
 
 
-@pytest.mark.parametrize("account", foothold.ACCOUNTS)
+@pytest.mark.parametrize("account", ACCOUNTS)
 def test_rendered_unit_is_started_once_the_launcher_reports_its_session_and_active_while_it_runs(account):
     service = foothold.render_unit(account, PATH_ENTRIES).splitlines()
     assert "Type=notify" in service
@@ -138,7 +138,7 @@ def test_rendered_unit_finds_the_sonarqube_cli_through_the_user_bin_dir_link():
     assert "sonarqube-cli" not in unit
 
 
-@pytest.mark.parametrize("account", foothold.ACCOUNTS)
+@pytest.mark.parametrize("account", ACCOUNTS)
 def test_rendered_unit_reads_no_secrets_file(account):
     unit = foothold.render_unit(account, PATH_ENTRIES)
     assert "EnvironmentFile" not in unit
@@ -167,33 +167,33 @@ def _restart(tmp_path, account="main", dry_run=False, run=None):
 PROBE = ("curl", "-s", "--max-time", "5", "-o", "/dev/null", foothold.NETWORK_PROBE_URL)
 OUTSIDE_SESSIONS = ("systemd-run", "--user", "--wait", "--collect", "--quiet", "--")
 SOCKET = {
-    account: f"/run/user/{os.getuid()}/claude-foothold/{foothold.session_name(account)}" for account in foothold.ACCOUNTS
+    account: f"/run/user/{os.getuid()}/claude-foothold/{foothold.session_name(account)}" for account in ACCOUNTS
 }
 HAS_SESSION = {
     account: ("tmux", "-S", SOCKET[account], "has-session", "-t", f"={foothold.session_name(account)}")
-    for account in foothold.ACCOUNTS
+    for account in ACCOUNTS
 }
 BOUNDED_OUTSIDE_SESSIONS = (*OUTSIDE_SESSIONS[:-1], "--property=RuntimeMaxSec=5", "--")
 OLD_SESSION_END = {
     account: (*BOUNDED_OUTSIDE_SESSIONS, "tmux", "-L", "default", "kill-session", "-t",
               f"={foothold.session_name(account)}")
-    for account in foothold.ACCOUNTS
+    for account in ACCOUNTS
 }
 OLD_SESSION_CHECK = {
     account: (*BOUNDED_OUTSIDE_SESSIONS[:-1], "--pipe", "--", "tmux", "-L", "default", "has-session", "-t",
               f"={foothold.session_name(account)}")
-    for account in foothold.ACCOUNTS
+    for account in ACCOUNTS
 }
 INVOCATION = {
     account: ("systemctl", "--user", "show", "-p", "ActiveState", "-p", "InvocationID", foothold.unit_name(account))
-    for account in foothold.ACCOUNTS
+    for account in ACCOUNTS
 }
 
 
 def _stdout(argv):
     return "ActiveState=active\nInvocationID=aaa\n" if tuple(argv) in INVOCATION.values() else ""
-MISSING_SESSION_CHECKS = {account: [HAS_SESSION[account]] * 3 for account in foothold.ACCOUNTS}
-ENABLE = {account: ("systemctl", "--user", "enable", foothold.unit_name(account)) for account in foothold.ACCOUNTS}
+MISSING_SESSION_CHECKS = {account: [HAS_SESSION[account]] * 3 for account in ACCOUNTS}
+ENABLE = {account: ("systemctl", "--user", "enable", foothold.unit_name(account)) for account in ACCOUNTS}
 RELOAD = ("systemctl", "--user", "daemon-reload")
 RESTART = ("systemd-run", "--user", "--wait", "--collect", "--quiet", "--", "systemctl", "--user", "restart", "claude-foothold.service")
 
@@ -314,12 +314,6 @@ def test_launcher_labels_the_otel_account_main(tmp_path):
     assert "account=main" in attrs.split(",")
 
 
-@needs_jq
-def test_launcher_labels_the_otel_account_burst(tmp_path):
-    out = _run_launcher(tmp_path, SHOW_OTEL, ["n", "burst"], preset="personal")
-    assert "account=burst" in out.splitlines()[-1].split("|")[1].split(",")
-
-
 def test_rule029_launcher_ignores_group_readable_secrets(tmp_path):
     out = _run_launcher(tmp_path, 'echo "[$FOO]"', ["n"], secrets="FOO=leak\n", secrets_mode=0o644)
     assert out == "[]"
@@ -407,13 +401,6 @@ def test_launcher_runs_claude_without_a_secrets_file(tmp_path):
     assert _run_launcher(tmp_path, "echo ok", ["n"]) == "ok"
 
 
-def test_launcher_runs_the_burst_account_with_its_config_dir(tmp_path):
-    out = _run_launcher(tmp_path, 'echo "$CLAUDE_CONFIG_DIR|$1|$2"', ["host-burst", "burst"])
-    burst = tmp_path / "home" / ".claude-burst"
-    assert out == f"{burst}|--remote-control|host-burst"
-    assert burst.is_dir()
-
-
 def _fake_tool(fake_bin, name, body):
     tool = fake_bin / name
     tool.write_text(f"#!/bin/sh\n{body}")
@@ -499,10 +486,10 @@ def test_start_bounds_every_monitor_check_with_a_timeout(tmp_path):
 
 
 def test_start_creates_a_detached_session_in_the_directory_running_the_launcher(tmp_path):
-    result, calls = _run_start(tmp_path, ["sess", "/work dir", "host", "burst"], session_checks=[False, True])
+    result, calls = _run_start(tmp_path, ["sess", "/work dir", "host"], session_checks=[False, True])
     launcher = str(Path(__file__).parent.parent / "bin" / "claude-foothold-launch")
     assert result.returncode == 0
-    assert _on_own_socket(calls)[1][:-1] == ["new-session", "-d", "-s", "sess", "-c", "/work dir", launcher, "host", "burst"]
+    assert _on_own_socket(calls)[1][:-1] == ["new-session", "-d", "-s", "sess", "-c", "/work dir", launcher, "host"]
 
 
 def test_start_keeps_running_until_its_session_ends(tmp_path):
@@ -633,7 +620,7 @@ def test_launcher_runs_the_main_account_without_a_config_dir(tmp_path):
     assert _run_launcher(tmp_path, 'echo "[${CLAUDE_CONFIG_DIR-}]"', ["host"]) == "[]"
 
 
-@pytest.mark.parametrize("account", foothold.ACCOUNTS)
+@pytest.mark.parametrize("account", ACCOUNTS)
 def test_rendered_unit_hardcodes_no_home_directory(account):
     assert "/home/" not in foothold.render_unit(account, PATH_ENTRIES)
 
@@ -838,7 +825,7 @@ def test_retire_legacy_leaves_the_legacy_session_this_command_runs_in(tmp_path, 
 
 def test_retire_still_retires_a_foothold_other_than_the_one_this_command_runs_in(tmp_path, monkeypatch):
     monkeypatch.setenv("TMUX", "/tmp/tmux-1000/claude-foothold,123,4")
-    _install(tmp_path, account="burst", burst_dir=_logged_in_burst(tmp_path))
+    _install(tmp_path, account="burst")
     run, calls = _recording_run()
     foothold.retire_foothold(Logger(dry_run=False), "burst", unit_dir=tmp_path, run=run)
     assert ("systemctl", "--user", "disable", "--now", "claude-foothold-burst.service") in calls
@@ -855,7 +842,7 @@ def test_install_starts_the_unit_outside_every_foothold_session(tmp_path):
 def test_install_names_the_attach_command_of_the_footholds_own_server(tmp_path, capsys):
     foothold.install_foothold(
         Logger(dry_run=False, verbosity=1), "main", unit_dir=tmp_path, run=_recording_run()[0],
-        burst_dir=tmp_path / "no-burst", path_entries=PATH_ENTRIES,
+        path_entries=PATH_ENTRIES,
     )
     assert f"Installed claude-foothold.service; attach with `tmux -S {SOCKET['main']} attach`." in capsys.readouterr().out
 
@@ -929,17 +916,9 @@ def test_install_still_starts_the_unit_when_enabling_linger_fails(tmp_path):
     assert (*START, "claude-foothold.service") in calls
 
 
-def test_install_skips_the_burst_unit_until_the_burst_account_has_logged_in(tmp_path, capsys):
+def test_install_sets_up_another_accounts_unit(tmp_path):
     run, calls = _recording_run()
-    assert _install(tmp_path, account="burst", run=run) is False
-    assert calls == []
-    assert not (tmp_path / "claude-foothold-burst.service").exists()
-    assert "cl new --burst" in capsys.readouterr().out
-
-
-def test_install_sets_up_the_burst_unit_once_logged_in(tmp_path):
-    run, calls = _recording_run()
-    assert _install(tmp_path, account="burst", run=run, burst_dir=_logged_in_burst(tmp_path)) is True
+    assert _install(tmp_path, account="burst", run=run) is True
     assert (tmp_path / "claude-foothold-burst.service").read_text() == foothold.render_unit("burst", PATH_ENTRIES)
     assert calls[-4:] == [
         ENABLE["burst"], (*START, "claude-foothold-burst.service"), HAS_SESSION["burst"], OLD_SESSION_END["burst"],
@@ -962,7 +941,7 @@ def test_install_rewrites_a_stale_unit(tmp_path):
 
 
 def test_retire_disables_ends_the_session_and_removes_the_unit(tmp_path):
-    _install(tmp_path, account="burst", burst_dir=_logged_in_burst(tmp_path))
+    _install(tmp_path, account="burst")
     run, calls = _recording_run()
     foothold.retire_foothold(Logger(dry_run=False), "burst", unit_dir=tmp_path, run=run)
     assert calls == [
@@ -1008,12 +987,9 @@ def test_retire_legacy_never_touches_an_account_unit(tmp_path):
     assert _units(tmp_path) == ["claude-foothold-burst.service", "claude-foothold.service"]
 
 
-def _sync(tmp_path, wanted, run=None, burst_dir=None):
+def _sync(tmp_path, wanted, run=None):
     run = run or _recording_run()[0]
-    foothold.sync_footholds(
-        Logger(dry_run=False), wanted, unit_dir=tmp_path, run=run, burst_dir=burst_dir or tmp_path / "no-burst",
-        path_entries=PATH_ENTRIES,
-    )
+    foothold.sync_footholds(Logger(dry_run=False), wanted, unit_dir=tmp_path, run=run, path_entries=PATH_ENTRIES)
 
 
 def _units(tmp_path):
@@ -1022,13 +998,16 @@ def _units(tmp_path):
 
 def test_sync_installs_both_accounts_and_retires_the_legacy_unit(tmp_path):
     (tmp_path / "claude-foothold-homelab.service").write_text("old")
-    _sync(tmp_path, ("main", "burst"), burst_dir=_logged_in_burst(tmp_path))
+    _sync(tmp_path, ("main", "burst"))
     assert _units(tmp_path) == ["claude-foothold-burst.service", "claude-foothold.service"]
 
 
-def test_sync_without_a_burst_login_still_installs_main_and_retires_the_legacy_unit(tmp_path):
-    (tmp_path / "claude-foothold-homelab.service").write_text("old")
-    _sync(tmp_path, ("main", "burst"))
+def test_sync_retires_the_burst_unit_an_older_install_wrote(tmp_path, monkeypatch):
+    monkeypatch.setattr(foothold, "ACCOUNTS", SHIPPED_ACCOUNTS)
+    (tmp_path / "claude-foothold-burst.service").write_text("old")
+    run, calls = _recording_run()
+    _sync(tmp_path, ("main",), run=run)
+    assert ("systemctl", "--user", "disable", "--now", "claude-foothold-burst.service") in calls
     assert _units(tmp_path) == ["claude-foothold.service"]
 
 
@@ -1045,23 +1024,23 @@ def test_sync_keeps_the_legacy_unit_when_main_fails_to_install(tmp_path):
     assert "claude-foothold-homelab.service" in _units(tmp_path)
 
 
-def test_sync_keeps_the_legacy_unit_when_a_burst_only_preset_cannot_start_burst(tmp_path):
+def test_sync_keeps_the_legacy_unit_when_a_preset_without_main_cannot_start_its_account(tmp_path):
+    (tmp_path / "claude-foothold-homelab.service").write_text("old")
+    _sync(tmp_path, ("burst",), run=_recording_run(returncode=1, fail_on="systemctl")[0])
+    assert "claude-foothold-homelab.service" in _units(tmp_path)
+
+
+def test_sync_retires_the_legacy_unit_once_a_preset_without_main_starts_its_account(tmp_path):
     (tmp_path / "claude-foothold-homelab.service").write_text("old")
     _sync(tmp_path, ("burst",))
-    assert _units(tmp_path) == ["claude-foothold-homelab.service"]
-
-
-def test_sync_retires_the_legacy_unit_once_a_burst_only_preset_starts_burst(tmp_path):
-    (tmp_path / "claude-foothold-homelab.service").write_text("old")
-    _sync(tmp_path, ("burst",), burst_dir=_logged_in_burst(tmp_path))
     assert _units(tmp_path) == ["claude-foothold-burst.service"]
 
 
 def test_a_legacy_unit_left_by_a_failed_install_is_retired_on_a_later_one(tmp_path):
     (tmp_path / "claude-foothold-oldpreset.service").write_text("old")
-    _sync(tmp_path, ("burst",))
+    _sync(tmp_path, ("burst",), run=_recording_run(returncode=1, fail_on="systemctl")[0])
     assert "claude-foothold-oldpreset.service" in _units(tmp_path)
-    _sync(tmp_path, ("burst",), burst_dir=_logged_in_burst(tmp_path))
+    _sync(tmp_path, ("burst",))
     assert _units(tmp_path) == ["claude-foothold-burst.service"]
 
 

@@ -59,8 +59,8 @@ def test_main_foothold_start_starts_the_named_account(tmp_path, monkeypatch):
         "dotfiles_setup.foothold.start_footholds",
         lambda logger, run, path_entries, account: started.append((path_entries, account)) or True,
     )
-    assert main(["foothold", "start", "burst"], Env(state_dir=tmp_path)) == 0
-    assert started == [(path_dirs.load(Env().dotfiles_dir, None).value, "burst")]
+    assert main(["foothold", "start", "main"], Env(state_dir=tmp_path)) == 0
+    assert started == [(path_dirs.load(Env().dotfiles_dir, None).value, "main")]
 
 
 def test_main_foothold_stop_stops_every_account_by_default(tmp_path, monkeypatch):

@@ -4,7 +4,6 @@ _claude_parse_args() {
   while (( $# )); do
     case $1 in
       --) rest+=("$@"); return ;;
-      --burst) accounts+=(burst) ;;
       # An empty `--account=` or `--mcps=` takes the next word, but never a literal `--`, and for `--mcps` never a word starting with `-`.
       --account|--account=*)
         local name=${${1#--account}#=}

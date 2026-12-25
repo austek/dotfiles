@@ -1,7 +1,7 @@
 """Boot-time Claude Code Remote Control sessions, one per account, each run as a tmux-hosted systemd user unit.
 
-The main account's session is named after the machine's hostname and the burst account's (see bin/claude-burst-link)
-after the hostname plus `-burst`. Which accounts get one is the preset's `footholds` list.
+The main account's session is named after the machine's hostname, and any other account's after the hostname plus
+`-<account>`. Which accounts get one is the preset's `footholds` list.
 """
 from __future__ import annotations
 
@@ -17,8 +17,7 @@ from dotfiles_setup import path_dirs
 from dotfiles_setup.log import Logger
 
 UNIT_DIR = Path.home() / ".config" / "systemd" / "user"
-BURST_DIR = Path.home() / ".claude-burst"
-ACCOUNTS = ("main", "burst")
+ACCOUNTS = ("main",)
 ALL = "all"
 _OUTSIDE_SESSIONS = ("systemd-run", "--user", "--wait", "--collect", "--quiet", "--")
 _CHECK_TIMEOUT_SECONDS = 5
@@ -57,14 +56,13 @@ def remote_control_name(account: str) -> str:
 
 
 def _legacy_units(unit_dir: Path) -> list[Path]:
-    """Units were named after the preset (claude-foothold-<preset>.service) before they were named after the hostname."""
+    """Every claude-foothold-*.service of no known account, such as one an older install named after the preset."""
     current = {unit_name(account) for account in ACCOUNTS}
     return sorted(u for u in unit_dir.glob("claude-foothold-*.service") if u.name not in current)
 
 
 def _launch_command(account: str) -> str:
-    command = f"{LAUNCHER} --start {session_name(account)} %h/Workspace {remote_control_name(account)}"
-    return command if account == "main" else f"{command} {account}"
+    return f"{LAUNCHER} --start {session_name(account)} %h/Workspace {remote_control_name(account)}"
 
 
 def _service_section(account: str, path_entries: tuple[str, ...]) -> tuple[str, ...]:
@@ -582,17 +580,10 @@ def stop_footholds(logger: Logger, unit_dir: Path = UNIT_DIR, run=subprocess.run
 
 
 def install_foothold(
-    logger: Logger, account: str, unit_dir: Path = UNIT_DIR, run=subprocess.run, burst_dir: Path = BURST_DIR,
-    *, path_entries: tuple[str, ...],
+    logger: Logger, account: str, unit_dir: Path = UNIT_DIR, run=subprocess.run, *, path_entries: tuple[str, ...],
 ) -> bool:
-    """Installs and enables an account's unit and lingering. Returns whether it succeeded; warns instead of raising.
-
-    The burst unit waits for the burst account's first login, since Remote Control cannot start without one.
-    """
+    """Installs and enables an account's unit and lingering. Returns whether it succeeded; warns instead of raising."""
     unit = unit_dir / unit_name(account)
-    if account == "burst" and not (burst_dir / ".credentials.json").is_file():
-        logger.warn(f"Skipping {unit.name}: log in once with `cl new --burst` then /login, and re-run the install.")
-        return False
     if logger.dry_run_notice(f"Would install {unit}, enable linger and start {unit.name}."):
         return True
     if missing := _missing_tools():
@@ -629,7 +620,7 @@ def _enable_linger_then_start(account: str, logger: Logger, run) -> bool:
 
 def sync_footholds(
     logger: Logger, wanted: tuple[str, ...], path_entries: tuple[str, ...],
-    unit_dir: Path = UNIT_DIR, run=subprocess.run, burst_dir: Path = BURST_DIR,
+    unit_dir: Path = UNIT_DIR, run=subprocess.run,
 ) -> None:
     """Installs the wanted accounts' units and retires the rest, plus any preset-named unit an older install wrote.
 
@@ -642,7 +633,7 @@ def sync_footholds(
     installed: dict[str, bool] = {}
     for account in ACCOUNTS:
         if account in wanted:
-            installed[account] = install_foothold(logger, account, unit_dir, run, burst_dir, path_entries=path_entries)
+            installed[account] = install_foothold(logger, account, unit_dir, run, path_entries=path_entries)
         else:
             retire_foothold(logger, account, unit_dir, run)
     if installed["main"] if "main" in installed else all(installed.values()):

@@ -25,8 +25,8 @@ def test_subcommand_options_are_offered(tmp_path, line, options):
 @pytest.mark.parametrize("action", ["start", "stop", "restart"])
 def test_foothold_accounts_are_offered(tmp_path, action):
     out = tab(tmp_path, f"dfctl foothold {action} ")
-    assert all(account in out for account in ("all", "main", "burst")), out
+    assert all(account in out for account in ("all", "main")), out
 
 
 def test_foothold_account_completes_from_a_prefix(tmp_path):
-    assert "dfctl foothold restart burst" in tab(tmp_path, "dfctl foothold restart b")
+    assert "dfctl foothold restart main" in tab(tmp_path, "dfctl foothold restart m")

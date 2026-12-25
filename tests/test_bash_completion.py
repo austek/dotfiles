@@ -27,10 +27,10 @@ def test_completes_overlay_clone_subcommand_and_options():
 
 
 def test_offers_a_foothold_account_until_one_is_given():
-    assert {"all", "main", "burst"} <= set(_complete(["dfctl", "foothold", "stop", ""], 3))
+    assert {"all", "main"} <= set(_complete(["dfctl", "foothold", "stop", ""], 3))
     after_one = _complete(["dfctl", "foothold", "stop", "main", ""], 4)
     assert "--dry-run" in after_one
-    assert not {"all", "main", "burst"} & set(after_one)
+    assert not {"all", "main"} & set(after_one)
 
 
 def test_completes_preset_equals_form():
