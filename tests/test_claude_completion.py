@@ -35,7 +35,7 @@ def _shell(tmp_path: Path) -> tuple[subprocess.Popen, int]:
     home = tmp_path / "home"
     for account in ("work", "burst"):
         (home / f".claude-{account}").mkdir(parents=True, exist_ok=True)
-    env = {"HOME": str(home), "TERM": "dumb", "PATH": "/usr/bin:/bin"}
+    env = {"HOME": str(home), "TERM": "dumb", "PATH": f"{home / 'bin'}:/usr/bin:/bin"}
     master, slave = pty.openpty()
     proc = subprocess.Popen(
         [ZSH or "zsh", "-f"],
@@ -201,7 +201,7 @@ def test_with_continues_after_a_comma(tmp_path):
 
 @pytest.mark.parametrize(
     ("prefix", "completed"),
-    [("--acc", "--account="), ("--bur", "--burst "), ("--mc", "--mcps=")],
+    [("--acc", "--account "), ("--bur", "--burst "), ("--mc", "--mcps ")],
 )
 def test_wrapper_flag_names_complete(tmp_path, prefix, completed):
     assert tab(tmp_path, f"cl new {prefix}").endswith(f"cl new {completed}")
@@ -210,10 +210,10 @@ def test_wrapper_flag_names_complete(tmp_path, prefix, completed):
 @pytest.mark.parametrize(
     ("line", "completed"),
     [
-        ("cl new --burst --acc", "cl new --burst --account="),
-        ("cl new --account work --mc", "cl new --account work --mcps="),
-        ("cl --burst new --mc", "cl --burst new --mcps="),
-        ("cl --account=work new --burst --mc", "cl --account=work new --burst --mcps="),
+        ("cl new --burst --acc", "cl new --burst --account "),
+        ("cl new --account work --mc", "cl new --account work --mcps "),
+        ("cl --burst new --mc", "cl --burst new --mcps "),
+        ("cl --account=work new --burst --mc", "cl --account=work new --burst --mcps "),
     ],
 )
 def test_flags_after_an_account_flag_still_complete(tmp_path, line, completed):
@@ -222,10 +222,6 @@ def test_flags_after_an_account_flag_still_complete(tmp_path, line, completed):
 
 def test_mcp_names_follow_an_account_flag(tmp_path):
     assert "sonarqube" in tab(tmp_path, "cl new --burst --mcps=")
-
-
-def test_valued_flags_complete_without_a_trailing_space(tmp_path):
-    assert not tab(tmp_path, "cl new --acc").endswith(" ")
 
 
 def test_account_names_follow_an_equals_sign_that_has_a_space_after_it(tmp_path):
@@ -237,3 +233,36 @@ def test_account_value_does_not_fall_back_to_files(tmp_path):
     (tmp_path / "home" / "pyproject.toml").parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / "home" / "pyproject.toml").write_text("")
     assert "pyproject.toml" not in tab(tmp_path, "cl new --account=")
+
+
+@pytest.mark.parametrize(
+    ("line", "description"),
+    [
+        ("cl ", "open a new Claude Code session"),
+        ("cl help ", "manage Claude accounts"),
+        ("cl account ", "delete an account and its login"),
+        ("cl help account ", "delete an account and its login"),
+        ("cl account help ", "delete an account and its login"),
+        ("cl account update work --", "add an OTel label"),
+        ("cl account remove work --", "delete without asking"),
+        ("cl account update work --telemetry o", "stop OTel metrics"),
+        ("cl ls --", "add the pull requests that need you"),
+        ("cl new --", "enable skills for this session"),
+    ],
+)
+def test_candidates_have_descriptions(tmp_path, line, description):
+    assert description in tab(tmp_path, line)
+
+
+def test_cl_options_come_first_and_claude_descriptions_are_unwrapped(tmp_path):
+    claude = tmp_path / "home" / "bin" / "claude"
+    claude.parent.mkdir(parents=True)
+    claude.write_text(
+        "#!/bin/sh\nprintf '%s\\n' 'Options:' '  -p, --print  Print the' '      response and exit'"
+        " '  --allowedTools, --allowed-tools <tools...>' '      Tools to allow' 'Commands:' '  mcp  Servers'\n"
+    )
+    claude.chmod(0o755)
+    out = tab(tmp_path, "cl new --")
+    assert out.index(" CL OPTIONS ") < out.index(" CLAUDE OPTIONS ")
+    assert "Print the response and exit" in out
+    assert "--allowed-tools" in out and "--allowedTools" not in out and "Servers" not in out
