@@ -70,7 +70,7 @@ Flags:
                          Create one with `cl account create`.
   --mcps [<name>,...]    Enable MCP servers for this session and save the names for the account.
                          A bare --mcps reuses the saved names.
-                         Built-in names: sonarqube, coralogix, idea, gdrive.
+                         Built-in names: sonarqube, coralogix, idea, gdrive, vmware.
   --plugins <name>,...   Enable plugins for this session only. Saves nothing. A name is
                          <plugin>@<marketplace>, or a bare name that matches one enabledPlugins entry.
   --skills <name>,...    Enable skills for this session only. Saves nothing. A name is a

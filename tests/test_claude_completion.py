@@ -163,9 +163,9 @@ def test_a_plugin_already_given_is_not_offered_again(tmp_path, line):
 @pytest.mark.parametrize(
     "line",
     [
-        "cl new --mcps=sonarqube,coralogix,idea,",
-        "cl new --mcps sonarqube,idea --mcps=coralogix,",
-        "cl new --mcps= sonarqube,coralogix,idea,",
+        "cl new --mcps=sonarqube,coralogix,idea,vmware,",
+        "cl new --mcps sonarqube,idea,vmware --mcps=coralogix,",
+        "cl new --mcps= sonarqube,coralogix,idea,vmware,",
     ],
 )
 def test_an_mcp_entry_already_given_is_not_offered_again(tmp_path, line):
@@ -176,7 +176,7 @@ def test_an_mcp_entry_given_with_underscores_is_not_offered_again(tmp_path):
     extensions = tmp_path / "home" / ".config" / "zsh" / "claude-with.d"
     extensions.mkdir(parents=True)
     (extensions / "ext.zsh").write_text("restore_argv_my_tool=(true)\n")
-    line = "cl new --mcps=my_tool,sonarqube,coralogix,idea,"
+    line = "cl new --mcps=my_tool,sonarqube,coralogix,idea,vmware,"
     out = tab(tmp_path, line)
     assert out.rstrip().endswith(f"{line}gdrive"), out
 

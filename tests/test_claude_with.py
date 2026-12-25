@@ -110,6 +110,17 @@ def test_builtin_idea_adds_the_ide_server_for_one_session(tmp_path):
     assert calls[-1] == ["claude", "mcp", "remove", "idea", "-s", "local"]
 
 
+def test_builtin_vmware_runs_the_server_installed_under_home(tmp_path):
+    env = _setup(tmp_path)
+    result = _run(tmp_path, "_claude_with vmware", env)
+    assert result.returncode == 0, result.stderr
+    calls = _calls(tmp_path)
+    root = f"{env['HOME']}/.local/share/vmware-mcp"
+    server = [f"{root}/venv/bin/python3", f"{root}/vmware_mcp.py"]
+    assert calls[0] == ["claude", "mcp", "add", "vmware", "-s", "local", "--", *server]
+    assert calls[-1] == ["claude", "mcp", "remove", "vmware", "-s", "local"]
+
+
 def test_builtin_gdrive_keeps_the_client_secret_off_the_command_line(tmp_path):
     env = _setup(tmp_path) | {
         "GOOGLE_MCP_CLIENT_ID": "client-1",
