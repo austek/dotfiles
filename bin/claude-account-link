@@ -1,6 +1,6 @@
 #!/bin/sh
 # Prepares ~/.claude-<name> for an extra Claude account and prints its path: every ~/.claude entry except .credentials.json, .claude.json and backups is symlinked in, so the account shares settings, sessions and plugins and keeps its own login.
-# Run on every launch to pick up new entries. Called by _claude_account_ensure; claude-burst-link runs it for burst, as claude-foothold-launch does.
+# Run on every launch to pick up new entries. Called by _claude_account_ensure.
 # Usage: claude-account-link <name>
 set -eu
 

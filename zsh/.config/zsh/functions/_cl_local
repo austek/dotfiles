@@ -2,7 +2,7 @@
 _cl_local() {
   local -a flags=() words=()
   _cl_flags "$@" || return
-  local usage="usage: cl [-H <host>] [--account <name> | --burst] [help [<command>] | ls [--prs] | attach [<name>] | find [<word>...] | new ... | account ...]"
+  local usage="usage: cl [-H <host>] [--account <name>] [help [<command>] | ls [--prs] | attach [<name>] | find [<word>...] | new ... | account ...]"
   [[ ${words[1]-} == (help|-h|--help) ]] && { _cl_help "${(@)${(@)words[2,-1]}:#(-h|--help)}"; return }
   [[ ${words[1]-} == (ls|list|attach|find) ]] && (( ${words[(I)(-h|--help)]} )) && { _cl_help $words[1]; return }
   local only=''

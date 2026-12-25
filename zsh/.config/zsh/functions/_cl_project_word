@@ -2,7 +2,7 @@
 # as <name> or <group>/<name>; fails otherwise.
 # Usage: _cl_project_word [<_cl_launch-arg>...]
 _cl_project_word() {
-  while [[ ${1-} == (--burst|--account=*|--account) ]]; do
+  while [[ ${1-} == (--account=*|--account) ]]; do
     if [[ $1 == (--account|--account=) ]] && (( $# > 1 )); then shift 2; else shift; fi
   done
   local word=${1-} root=${WORKSPACE_ROOT:-$HOME/Workspace}

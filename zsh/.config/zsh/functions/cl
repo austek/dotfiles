@@ -1,8 +1,8 @@
 # One command for Claude Code sessions: pick what needs you, attach or resume it (see _cl_run), or start one (see _cl_new_cmd).
-# --account <name> and --burst choose the account for a resumed or new session.
+# --account <name> chooses the account for a resumed or new session.
 # -H <host> runs the other arguments as cl on that SSH host; new hands every other argument to _cl_new_cmd unchanged, -H included.
 # help, -h and --help print the help in _cl_help, for cl or for the command they follow.
-# Usage: cl [-H <host>] [--account <name> | --burst] [help [<command>] | ls | attach [<name>] | find [<word>...] | new ... | account ...]
+# Usage: cl [-H <host>] [--account <name>] [help [<command>] | ls | attach [<name>] | find [<word>...] | new ... | account ...]
 cl() {
   local at=${@[(ie)-H]}
   local -i new=$(_cl_new_index "$@")

@@ -711,6 +711,16 @@ def test_remove_refuses_a_foothold_account(tmp_path):
     assert (result.returncode, (tmp_path / "home" / ".claude-burst").is_dir()) == (1, True)
 
 
+def test_remove_refuses_an_account_whose_old_boot_unit_is_still_installed(tmp_path):
+    _run(tmp_path, "cl account create burst")
+    unit = tmp_path / "home" / ".config" / "systemd" / "user" / "claude-foothold-burst.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text("old")
+    result = _run(tmp_path, "cl account remove burst --yes")
+    assert (result.returncode, (tmp_path / "home" / ".claude-burst").is_dir()) == (1, True)
+    assert "claude-foothold-burst.service" in result.stderr
+
+
 def test_remove_finishes_cleanup_when_only_the_manifest_remains(tmp_path):
     _run(tmp_path, "cl account create old")
     shutil.rmtree(tmp_path / "home" / ".claude-old")

@@ -35,7 +35,7 @@ def _shell(tmp_path: Path) -> tuple[subprocess.Popen, int]:
     home = tmp_path / "home"
     for account in ("work", "burst"):
         (home / f".claude-{account}").mkdir(parents=True, exist_ok=True)
-    env = {"HOME": str(home), "TERM": "dumb", "PATH": "/usr/bin:/bin"}
+    env = {"HOME": str(home), "TERM": "dumb", "PATH": f"{home / 'bin'}:/usr/bin:/bin"}
     master, slave = pty.openpty()
     proc = subprocess.Popen(
         [ZSH or "zsh", "-f"],
@@ -74,14 +74,14 @@ def test_account_values_are_offered(tmp_path, line):
     assert all(name in out for name in ("main", "work", "burst"))
 
 
-@pytest.mark.parametrize("line", ["cl new --project oss/", "cl new --project=oss/", "cl new --burst --project oss/"])
+@pytest.mark.parametrize("line", ["cl new --project oss/", "cl new --project=oss/", "cl new --account work --project oss/"])
 def test_project_values_are_the_workspace_projects(tmp_path, line):
     (tmp_path / "home" / "Workspace" / "oss" / "zsh-thing").mkdir(parents=True)
     assert f"{line}zsh-thing" in tab(tmp_path, line)
 
 
 def test_an_option_after_a_bare_project_completes(tmp_path):
-    assert tab(tmp_path, "cl new --project --bur").endswith("cl new --project --burst ")
+    assert tab(tmp_path, "cl new --project --mc").endswith("cl new --project --mcps ")
 
 
 def test_wrapper_values_stop_after_a_double_dash(tmp_path):
@@ -201,7 +201,7 @@ def test_with_continues_after_a_comma(tmp_path):
 
 @pytest.mark.parametrize(
     ("prefix", "completed"),
-    [("--acc", "--account="), ("--bur", "--burst "), ("--mc", "--mcps=")],
+    [("--acc", "--account "), ("--mc", "--mcps ")],
 )
 def test_wrapper_flag_names_complete(tmp_path, prefix, completed):
     assert tab(tmp_path, f"cl new {prefix}").endswith(f"cl new {completed}")
@@ -210,10 +210,9 @@ def test_wrapper_flag_names_complete(tmp_path, prefix, completed):
 @pytest.mark.parametrize(
     ("line", "completed"),
     [
-        ("cl new --burst --acc", "cl new --burst --account="),
-        ("cl new --account work --mc", "cl new --account work --mcps="),
-        ("cl --burst new --mc", "cl --burst new --mcps="),
-        ("cl --account=work new --burst --mc", "cl --account=work new --burst --mcps="),
+        ("cl new --account work --mc", "cl new --account work --mcps "),
+        ("cl --account work new --mc", "cl --account work new --mcps "),
+        ("cl --account=work new --mc", "cl --account=work new --mcps "),
     ],
 )
 def test_flags_after_an_account_flag_still_complete(tmp_path, line, completed):
@@ -221,11 +220,7 @@ def test_flags_after_an_account_flag_still_complete(tmp_path, line, completed):
 
 
 def test_mcp_names_follow_an_account_flag(tmp_path):
-    assert "sonarqube" in tab(tmp_path, "cl new --burst --mcps=")
-
-
-def test_valued_flags_complete_without_a_trailing_space(tmp_path):
-    assert not tab(tmp_path, "cl new --acc").endswith(" ")
+    assert "sonarqube" in tab(tmp_path, "cl new --account work --mcps=")
 
 
 def test_account_names_follow_an_equals_sign_that_has_a_space_after_it(tmp_path):
@@ -237,3 +232,80 @@ def test_account_value_does_not_fall_back_to_files(tmp_path):
     (tmp_path / "home" / "pyproject.toml").parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / "home" / "pyproject.toml").write_text("")
     assert "pyproject.toml" not in tab(tmp_path, "cl new --account=")
+
+
+@pytest.mark.parametrize(
+    ("line", "description"),
+    [
+        ("cl ", "open a new Claude Code session"),
+        ("cl help ", "manage Claude accounts"),
+        ("cl account ", "delete an account and its login"),
+        ("cl help account ", "delete an account and its login"),
+        ("cl account help ", "delete an account and its login"),
+        ("cl account update work --", "add an OTel label"),
+        ("cl account remove work --", "delete without asking"),
+        ("cl account update work --telemetry o", "stop OTel metrics"),
+        ("cl ls --", "add the pull requests that need you"),
+        ("cl new --", "enable skills for this session"),
+    ],
+)
+def test_candidates_have_descriptions(tmp_path, line, description):
+    assert description in tab(tmp_path, line)
+
+
+def _fake_claude_help(tmp_path, *option_lines):
+    claude = tmp_path / "home" / "bin" / "claude"
+    claude.parent.mkdir(parents=True)
+    lines = " ".join(shlex.quote(line) for line in ("Options:", *option_lines, "Commands:", "  mcp  Servers"))
+    claude.write_text(f"#!/bin/sh\nprintf '%s\\n' {lines}\n")
+    claude.chmod(0o755)
+
+
+def test_cl_options_come_first_and_claude_descriptions_are_unwrapped(tmp_path):
+    _fake_claude_help(
+        tmp_path, "  -p, --print  Print the", "      response and exit",
+        "  --allowedTools, --allowed-tools <tools...>", "      Tools to allow",
+    )
+    out = tab(tmp_path, "cl new --")
+    assert out.index(" CL OPTIONS ") < out.index(" CLAUDE OPTIONS ")
+    assert "Print the response and exit" in out
+    assert "--allowed-tools" in out
+    assert "--allowedTools" not in out
+    assert "Servers" not in out
+
+
+@pytest.mark.parametrize("given", ["--model opus", "--model=opus"])
+def test_a_claude_option_already_given_is_not_offered_again(tmp_path, given):
+    _fake_claude_help(tmp_path, "  --model <model>  Model to use", "  --verbose  Say more")
+    out = tab(tmp_path, f"cl new {given} --")
+    assert "Say more" in out
+    assert "Model to use" not in out
+
+
+def test_both_option_groups_align_their_descriptions(tmp_path):
+    _fake_claude_help(tmp_path, "  --append-system-prompt <text>  Add to the prompt")
+    out = tab(tmp_path, "cl new --")
+    rows = [line for line in out.splitlines() if line.startswith("--") and " -- " in line]
+    assert len(rows) == 6
+    assert len({line.index(" -- ") for line in rows}) == 1
+
+
+def test_a_long_description_is_cut_to_the_terminal_width(tmp_path):
+    _fake_claude_help(tmp_path, f"  --verbose  Say more {'x' * 100} tail")
+    out = tab(tmp_path, "cl new --")
+    assert "Say more" in out
+    assert "tail" not in out
+
+
+def test_claude_help_runs_once_when_it_lists_no_options(tmp_path):
+    claude = tmp_path / "home" / "bin" / "claude"
+    claude.parent.mkdir(parents=True)
+    claude.write_text('#!/bin/sh\necho call >> "$HOME/help.log"\n')
+    claude.chmod(0o755)
+    tab(tmp_path, "cl new --")
+    assert (tmp_path / "home" / "help.log").read_text().splitlines() == ["call"]
+
+
+def test_an_option_value_after_an_equals_sign_offers_no_option_names(tmp_path):
+    _fake_claude_help(tmp_path, "  --model <model>  Model to use")
+    assert "CL OPTIONS" not in tab(tmp_path, "cl new --model=")

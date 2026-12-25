@@ -140,7 +140,7 @@ def test_a_failed_install_runs_no_doctor_checks(isolated_dotfiles, doctor_report
 
 def test_install_sets_up_the_presets_footholds(isolated_dotfiles, foothold_syncs):
     assert main(["apply", "--preset", "homelab"]) == 0
-    assert foothold_syncs == [("main", "burst")]
+    assert foothold_syncs == [("main",)]
 
 
 def test_install_of_a_preset_without_footholds_asks_for_none(isolated_dotfiles, foothold_syncs):
@@ -153,7 +153,7 @@ def test_install_syncs_the_new_presets_footholds_when_the_preset_changes(isolate
     _add_preset(dotfiles_dir, "personal")
     assert main(["apply", "--preset", "homelab"]) == 0
     assert main(["apply", "--preset", "personal"]) == 0
-    assert foothold_syncs == [("main", "burst"), ()]
+    assert foothold_syncs == [("main",), ()]
 
 
 def test_install_skips_the_foothold_when_the_install_fails(isolated_dotfiles, foothold_syncs, monkeypatch):

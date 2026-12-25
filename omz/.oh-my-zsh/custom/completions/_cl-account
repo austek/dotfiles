@@ -2,30 +2,51 @@
 
 # Completes cl account subcommands, account names (from ~/.claude-*) and the create/update options.
 function _cl-account {
-    local -a subs=(create update rename remove ls help) accounts=(main)
+    local -a accounts=(main) flags states subs=(
+        'create:create an account'
+        "update:change an account's manifest"
+        'rename:rename an account'
+        'remove:delete an account and its login'
+        'ls:list the accounts'
+        'help:show the help for an account command'
+    )
     local dir
     for dir in ~/.claude-*(N/); do
         accounts+=(${dir:t:s/.claude-/})
     done
 
     if (( CURRENT == 2 )); then
-        compadd -a subs
+        _describe 'command' subs
         return
     fi
     case $words[CURRENT-1] in
-        --telemetry) compadd on off; return ;;
+        --telemetry)
+            states=('on:send OTel metrics' 'off:stop OTel metrics')
+            _describe 'state' states
+            return ;;
         --label|--unset-label|--otel-account|--api-key-env) return ;;
     esac
     [[ $PREFIX == -* ]] || case $words[2] in
         update) (( CURRENT == 3 )) && { compadd -a accounts; return } ;;
         rename) (( CURRENT == 3 )) && { compadd -a accounts; return }; (( CURRENT == 4 )) && return ;;
         remove) (( CURRENT == 3 )) && { compadd -a accounts; return } ;;
-        help) (( CURRENT == 3 )) && compadd -a 'subs[1,-2]'; return ;;
+        help) (( CURRENT == 3 )) && { subs=(${subs:#help:*}); _describe 'command' subs }; return ;;
     esac
     case $words[2] in
-        create|update) compadd -- --telemetry --label --unset-label --otel-account --no-otel-account --api-key-env --no-api-key --help ;;
-        rename) compadd -- --relabel --help ;;
-        remove) compadd -- --yes --help ;;
-        ls) compadd -- --help ;;
+        create|update) flags=(
+            '--telemetry:send or stop OTel metrics'
+            '--label:add an OTel label'
+            '--unset-label:remove an OTel label'
+            '--otel-account:report the account under this label'
+            '--no-otel-account:report the account under its own name'
+            '--api-key-env:export a secrets.env variable as ANTHROPIC_API_KEY'
+            '--no-api-key:stop exporting an API key'
+        ) ;;
+        rename) flags=('--relabel:move the OTel account label to the new name') ;;
+        remove) flags=('--yes:delete without asking') ;;
+        ls) ;;
+        *) return 1 ;;
     esac
+    flags+=('--help:show the help')
+    _describe 'option' flags
 }

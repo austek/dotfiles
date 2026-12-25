@@ -63,7 +63,7 @@ def test_resume_cds_and_starts_a_new_tmux_session(tmp_path):
     assert _log(tmp_path, "claude") == [f"{tmp_path / 'work'}|--resume abc"]
 
 
-@pytest.mark.parametrize("flags", ["--burst", "--account team"])
+@pytest.mark.parametrize("flags", ["--account=team", "--account team"])
 def test_resume_passes_the_account_flag(tmp_path, flags):
     _stubs(tmp_path, [_resume_row(tmp_path)])
     _run(tmp_path, f"cl {flags}")
@@ -186,14 +186,14 @@ def test_project_picks_project_skill_and_name(tmp_path):
 
 
 def test_none_skill_and_empty_name_pass_neither(tmp_path):
-    _new(tmp_path, "", skill="echo none", command="cl new --project --burst")
-    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|--burst"]
+    _new(tmp_path, "", skill="echo none", command="cl new --project --account=team")
+    assert _started(tmp_path) == [f"{tmp_path / 'ws/g/proj'}|--account=team"]
 
 
 @pytest.mark.parametrize(("command", "args"), [
     ("cl new --project proj", "/next-issue"),
     ("cl new --project=proj", "/next-issue"),
-    ("cl --burst new --project proj", "--burst /next-issue"),
+    ("cl --account=team new --project proj", "--account=team /next-issue"),
     ("cl new --project proj --", "/next-issue"),
 ])
 def test_named_project_skips_the_project_picker(tmp_path, command, args):
@@ -214,7 +214,7 @@ def test_without_project_new_runs_here(tmp_path):
 
 
 @pytest.mark.parametrize("command", [
-    "cl new proj", "cl new g/proj", "cl --burst new proj --model opus", "cl new --burst proj",
+    "cl new proj", "cl new g/proj", "cl --account=team new proj --model opus", "cl new --account team proj",
     "cl --account team new proj", "cl new --account=team proj", "cl new --account= team proj",
 ])
 def test_a_first_word_that_names_a_project_starts_nothing(tmp_path, command):
@@ -250,7 +250,6 @@ def test_a_glob_word_never_matches_another_project(tmp_path):
     ("cl new --model proj", "--model proj"),
     ("cl new --account proj", "--account proj"),
     ("cl new --account", "--account"),
-    ("cl new --burst", "--burst"),
 ])
 def test_a_word_that_names_no_project_reaches_claude(tmp_path, command, passed):
     (tmp_path / "ws" / "g" / "proj").mkdir(parents=True)
@@ -296,14 +295,14 @@ def _ssh_stub(tmp_path):
 
 @pytest.mark.parametrize(
     "script",
-    ["cl -H box find \"it's here\" 'a b' --burst", "cl find -H box \"it's here\" 'a b' --burst"],
+    ["cl -H box find \"it's here\" 'a b' --all", "cl find -H box \"it's here\" 'a b' --all"],
 )
 def test_host_runs_cl_on_the_server(tmp_path, script):
     _ssh_stub(tmp_path)
     result = _run(tmp_path, script)
     assert result.returncode == 0, result.stderr
     assert _log(tmp_path, "ssh") == ["-t -- box"]
-    assert _remote_words(tmp_path) == ["cl", "find", "it's here", "a b", "--burst"]
+    assert _remote_words(tmp_path) == ["cl", "find", "it's here", "a b", "--all"]
 
 
 def test_a_bare_host_opens_the_remote_picker(tmp_path):
@@ -412,7 +411,7 @@ def test_a_row_without_a_name_is_not_matched_by_its_folder(tmp_path):
     assert _log(tmp_path, "fzf") != []
 
 
-@pytest.mark.parametrize("flags", ["--burst", "--account team", "--account=team --burst"])
+@pytest.mark.parametrize("flags", ["--account=team", "--account team"])
 def test_account_flags_before_the_account_command_are_ignored(tmp_path, flags):
     _stub(tmp_path, "jq", "exit 0")
     result = _run(tmp_path, f'_claude_account_ls() {{ print -r -- listed }}; cl {flags} account ls')
@@ -440,11 +439,10 @@ def test_a_warning_row_is_a_header_that_cannot_be_picked(tmp_path):
     ("cl new", ""),
     ("cl new -H box --resume abc", "-H box --resume abc"),
     ("cl new account -- --burst", "account -- --burst"),
-    ("cl --burst new hi", "--burst hi"),
+    ("cl --account=team new hi", "--account=team hi"),
     ("cl new hi --account team", "hi --account team"),
-    ("cl --burst new a -- --burst b", "--burst a -- --burst b"),
+    ("cl --account=team new a -- --burst b", "--account=team a -- --burst b"),
     ("cl --account team new -H x", "--account team -H x"),
-    ("cl --account=team --burst new", "--account=team --burst"),
     ("cl --account= team new hi", "--account= team hi"),
 ])
 def test_new_hands_its_arguments_to_the_launcher(tmp_path, command, passed):
@@ -544,7 +542,7 @@ def test_start_is_no_longer_a_command(tmp_path):
     assert _started(tmp_path) == []
 
 
-@pytest.mark.parametrize("line", ["cl help", "cl --help", "cl -h", "cl --burst help"])
+@pytest.mark.parametrize("line", ["cl help", "cl --help", "cl -h", "cl --account team help"])
 def test_help_lists_the_commands_and_starts_nothing(tmp_path, line):
     _stubs(tmp_path, [])
     result = _run(tmp_path, line)
@@ -564,7 +562,7 @@ def test_help_lists_the_commands_and_starts_nothing(tmp_path, line):
     ("cl --help attach", "attach [<name>]"),
     ("cl help help", "Usage: cl help"),
     ("cl new --help", "new [<flag>...]"),
-    ("cl --burst new --skills x -h", "new [<flag>...]"),
+    ("cl --account team new --skills x -h", "new [<flag>...]"),
     ("cl help new", "new [<flag>...]"),
     ("cl account --help", "Usage: cl account <command>"),
     ("cl account help", "Usage: cl account <command>"),
@@ -591,7 +589,7 @@ def test_every_command_prints_its_own_help_and_runs_nothing(tmp_path, line, usag
 
 def test_new_help_lists_every_flag(tmp_path):
     result = _run(tmp_path, "cl new --help")
-    assert all(flag in result.stdout for flag in ("--project", "--account", "--burst", "--mcps", "--plugins", "--skills"))
+    assert all(flag in result.stdout for flag in ("--project", "--account", "--mcps", "--plugins", "--skills"))
 
 
 def test_account_create_and_update_help_list_the_options(tmp_path):

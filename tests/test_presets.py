@@ -97,7 +97,7 @@ def test_resolve_packages_returns_err_for_missing_files(tmp_path):
     )
 
 
-@pytest.mark.parametrize(("name", "footholds"), [("personal", ("main", "burst")), ("homelab", ("main", "burst")), ("work", ())])
+@pytest.mark.parametrize(("name", "footholds"), [("personal", ("main",)), ("homelab", ("main",)), ("work", ())])
 def test_shipped_presets_run_footholds_only_on_personal_and_homelab(name, footholds):
     presets_dir = Path(__file__).resolve().parent.parent / "presets"
     assert load_preset(presets_dir, name).value.footholds == footholds

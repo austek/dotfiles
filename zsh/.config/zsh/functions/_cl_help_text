@@ -3,7 +3,7 @@
 _cl_help_text() {
   case $1 in
     cl) cat <<'EOF'
-Usage: cl [-H <host>] [--account <name> | --burst] [<command>]
+Usage: cl [-H <host>] [--account <name>] [<command>]
 
 Starts, finds and resumes Claude Code sessions.
 
@@ -19,7 +19,6 @@ Commands:
 Options:
   -H <host>            Run the command on an SSH host from ~/.ssh/config.
   --account <name>     Use the account ~/.claude-<name> for a new or resumed session.
-  --burst              Same as --account burst.
   -h, --help           Show this help.
 
 Run `cl <command> --help` for the help for one command.
@@ -44,20 +43,20 @@ asking, finished, busy. --prs adds pull requests that need you or are ready to m
 EOF
     ;;
     attach) cat <<'EOF'
-Usage: cl [--account <name> | --burst] attach [<name>]
+Usage: cl [--account <name>] attach [<name>]
 
 Attaches to the running session with this name, or resumes it when it has stopped.
 Without a name, it opens the session picker without pull requests; ctrl-p adds them.
 EOF
     ;;
     find) cat <<'EOF'
-Usage: cl [--account <name> | --burst] find [<word>...]
+Usage: cl [--account <name>] find [<word>...]
 
-Lists stopped and active sessions that contain every word, then resumes the one you pick.
+Lists stopped sessions that contain every word, then resumes the one you pick.
 EOF
     ;;
     new) cat <<'EOF'
-Usage: cl [--account <name> | --burst] new [<flag>...] [--] [<claude-arg>...]
+Usage: cl [--account <name>] new [<flag>...] [--] [<claude-arg>...]
 
 Starts Claude Code in a new tmux session: in the current directory, or in a project with --project.
 Flags may stand in any order before a literal `--`. Every other word goes to Claude Code.
@@ -69,7 +68,6 @@ Flags:
                          session name. The skills come from ~/.config/dotfiles/cl-skills.txt.
   --account <name>       Run on the account ~/.claude-<name> (main is ~/.claude).
                          Create one with `cl account create`.
-  --burst                Same as --account burst.
   --mcps [<name>,...]    Enable MCP servers for this session and save the names for the account.
                          A bare --mcps reuses the saved names.
                          Built-in names: sonarqube, coralogix, idea, gdrive.
@@ -100,7 +98,7 @@ Examples:
   cl new --project dotfiles --name fix-help -- "Fix the cl help text"
   cl new --skills code-review,simplify
   cl new --skills 'aws-*' --plugins '*@claude-plugins-official'
-  cl new --burst --plugins superpowers --mcps sonarqube
+  cl new --account work --plugins superpowers --mcps sonarqube
 EOF
     ;;
     account) cat <<'EOF'

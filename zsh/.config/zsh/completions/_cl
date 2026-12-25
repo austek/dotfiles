@@ -3,9 +3,17 @@
 # Completes cl subcommands, running session names, accounts and the hosts in ~/.ssh/config.
 local context state state_descr line ret=1
 typeset -A opt_args
-local -a names hosts fields subs=(ls list attach find new account help)
+local -a names hosts fields flags subs=(
+  'ls:print the sessions that need you'
+  'list:print the sessions that need you'
+  'attach:attach to or resume a session by name'
+  'find:search stopped sessions and resume the pick'
+  'new:open a new Claude Code session'
+  'account:manage Claude accounts'
+  'help:show the help for cl or one command'
+)
 
-# Everything after new belongs to cl new, so cl's own options must not read its --burst or --account.
+# Everything after new belongs to cl new, so cl's own options must not read its --account.
 autoload -Uz _cl_new_index
 local -i new=$(_cl_new_index "${(@)words[2,CURRENT-1]}" 2>/dev/null)
 if (( new )); then
@@ -18,13 +26,12 @@ fi
 _arguments -C \
   '-H[run on an SSH host]:host:->host' \
   '(- *)'{-h,--help}'[show the help]' \
-  '(--account)--burst[use the burst account]' \
-  '(--burst)--account[use an account]:account:->account' \
+  '--account[use an account]:account:->account' \
   '1: :->command' \
   '*:: :->args' && ret=0
 
 case $state in
-  command) compadd -a subs && ret=0 ;;
+  command) _describe 'command' subs && ret=0 ;;
   account) names=(main ~/.claude-*(N/:t:s/.claude-/)); compadd -a names && ret=0 ;;
   host)
     while read -r line; do
@@ -34,10 +41,24 @@ case $state in
     compadd -a hosts && ret=0 ;;
   args)
     case $words[1] in
-      help) (( CURRENT == 2 )) && { compadd -- ${subs:#(list|help)} && ret=0; return ret }
-        [[ $words[2] == account ]] && (( CURRENT == 3 )) && compadd create update rename remove ls && ret=0 ;;
-      ls|list|attach|find) [[ $PREFIX == -* ]] && compadd -- --help && ret=0 ;|
-      ls|list) [[ $PREFIX == -* ]] && compadd -- --prs && ret=0 ;|
+      help) if (( CURRENT == 2 )); then
+          subs=(${subs:#(list|help):*})
+          _describe 'command' subs && ret=0
+        elif [[ $words[2] == account ]] && (( CURRENT == 3 )); then
+          subs=(
+            'create:create an account'
+            "update:change an account's manifest"
+            'rename:rename an account'
+            'remove:delete an account and its login'
+            'ls:list the accounts'
+          )
+          _describe 'command' subs && ret=0
+        fi ;;
+      ls|list|attach|find) if [[ $PREFIX == -* ]]; then
+          flags=('--help:show the help')
+          [[ $words[1] == (ls|list) ]] && flags+=('--prs:add the pull requests that need you')
+          _describe 'option' flags && ret=0
+        fi ;|
       attach) [[ $PREFIX == -* ]] || { names=(${(f)"$(cl-helper rows --running 2>/dev/null | cut -f3)"}); compadd -a names && ret=0 } ;;
       new) _cl-new && ret=0 ;;
       account) _cl-account && ret=0 ;;

@@ -3,7 +3,7 @@
 _cl_flags() {
   while (( $# )); do
     case $1 in
-      --burst|--account=*) flags+=($1) ;;
+      --account=*) flags+=($1) ;;
       --account)
         (( $# > 1 )) || { print -ru2 -- "cl: --account needs a name"; return 2 }
         flags+=($1 $2); shift ;;

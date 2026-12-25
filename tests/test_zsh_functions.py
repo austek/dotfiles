@@ -376,7 +376,7 @@ def test_cl_new_burst_runs_claude_with_its_own_config_dir(tmp_path):
     _claude_stub(tmp_path, 'echo "cfg $CLAUDE_CONFIG_DIR" >> "$LOG"')
     _claude_home(tmp_path)
     (tmp_path / "home" / ".claude-burst").mkdir()
-    result = _run(tmp_path, "cl new --burst --resume abc")
+    result = _run(tmp_path, "cl new --account burst --resume abc")
     assert result.returncode == 0
     assert _log(tmp_path) == ["claude --resume abc", f"cfg {tmp_path / 'home' / '.claude-burst'}"]
 
@@ -399,7 +399,7 @@ def _two_accounts(tmp_path: Path) -> tuple[Path, Path]:
 def test_main_and_burst_accounts_each_use_their_own_login_in_one_shell(tmp_path):
     (tmp_path / "bin").mkdir()
     _two_accounts(tmp_path)
-    script = "cl new one; cl new --burst two; cl new three; print -r -- ${CLAUDE_CONFIG_DIR-unset}"
+    script = "cl new one; cl new --account burst two; cl new three; print -r -- ${CLAUDE_CONFIG_DIR-unset}"
     result = _run(tmp_path, script)
     assert result.returncode == 0
     assert _log(tmp_path) == ["main-login one", "burst-login two", "main-login three"]
@@ -409,7 +409,7 @@ def test_main_and_burst_accounts_each_use_their_own_login_in_one_shell(tmp_path)
 def test_sessions_from_either_account_are_visible_to_the_other(tmp_path):
     (tmp_path / "bin").mkdir()
     main, burst = _two_accounts(tmp_path)
-    _run(tmp_path, "cl new from-main; cl new --burst from-burst")
+    _run(tmp_path, "cl new from-main; cl new --account burst from-burst")
     expected = ["from-burst.jsonl", "from-main.jsonl"]
     assert sorted(p.name for p in (main / "projects/demo").iterdir()) == expected
     assert sorted(p.name for p in (burst / "projects/demo").iterdir()) == expected
@@ -419,7 +419,7 @@ def test_a_burst_launch_leaves_the_main_account_untouched(tmp_path):
     (tmp_path / "bin").mkdir()
     main, _ = _two_accounts(tmp_path)
     before ={p.name: p.read_text() for p in main.iterdir() if p.is_file()}
-    _run(tmp_path, "cl new --burst")
+    _run(tmp_path, "cl new --account burst")
     assert {p.name: p.read_text() for p in main.iterdir() if p.is_file()} == before
     assert not (main / ".claude.json").exists()
 
@@ -428,7 +428,7 @@ def test_settings_changed_by_an_install_reach_the_burst_account(tmp_path):
     _claude_stub(tmp_path)
     main = _claude_home(tmp_path)
     (tmp_path / "home" / ".claude-burst").mkdir()
-    _run(tmp_path, "cl new --burst")
+    _run(tmp_path, "cl new --account burst")
     (main / "settings.json").write_text("regenerated")
     assert (tmp_path / "home/.claude-burst/settings.json").read_text() == "regenerated"
 
@@ -511,17 +511,9 @@ def test_cl_new_account_flag_selects_that_accounts_config_dir(tmp_path, flags):
     assert _log(tmp_path) == ["claude hi", f"cfg={work2} otel=unset res=unset"]
 
 
-def test_cl_new_burst_flag_is_the_burst_account(tmp_path):
-    _env_stub(tmp_path)
-    _claude_home(tmp_path)
-    burst = _account_dir(tmp_path, "burst")
-    _run(tmp_path, "cl new --burst")
-    assert _log(tmp_path)[1].startswith(f"cfg={burst} ")
-
-
 def test_cl_new_rejects_conflicting_accounts(tmp_path):
     _env_stub(tmp_path)
-    result = _run(tmp_path, "cl new --account other --burst")
+    result = _run(tmp_path, "cl new --account other --account work2")
     assert (result.returncode, _log(tmp_path)) == (2, [])
     assert "conflicting accounts" in result.stderr
 
@@ -546,18 +538,18 @@ def test_cl_new_passes_everything_after_a_double_dash_untouched(tmp_path):
     _env_stub(tmp_path)
     _claude_home(tmp_path)
     _account_dir(tmp_path, "burst")
-    _run(tmp_path, "cl new --burst -- --burst --with x")
+    _run(tmp_path, "cl new --account burst -- --burst --with x")
     assert _log(tmp_path)[0] == "claude -- --burst --with x"
 
 
 @pytest.mark.skipif(shutil.which("jq") is None, reason="jq not installed")
-@pytest.mark.parametrize(("flags", "account"), [("", "main"), ("--account work2", "work2"), ("--burst", "burst")])
+@pytest.mark.parametrize(("flags", "account"), [("", "main"), ("--account work2", "work2")])
 def test_cl_new_labels_telemetry_with_the_account(tmp_path, flags, account):
     _env_stub(tmp_path)
     _claude_home(tmp_path)
     _preset(tmp_path, "homelab")
-    for extra in {"work2", "burst"} & {account}:
-        _account_dir(tmp_path, extra)
+    if account == "work2":
+        _account_dir(tmp_path, account)
     _run(tmp_path, f"cl new {flags}")
     assert f"otel=1 res=account={account},host=homelab,machine=" in _log(tmp_path)[1]
 
@@ -702,7 +694,7 @@ def test_a_bare_with_fails_when_the_account_has_no_saved_selection(tmp_path):
     _account_dir(tmp_path, "burst")
     _run(tmp_path, "cl new --mcps sonarqube")
     (tmp_path / "log").unlink()
-    result = _run(tmp_path, "cl new --burst --mcps")
+    result = _run(tmp_path, "cl new --account burst --mcps")
     assert (result.returncode, _log(tmp_path)) == (1, [])
     assert "no saved --mcps selection for account 'burst'" in result.stderr
 
@@ -744,7 +736,7 @@ def test_cl_new_mcps_runs_every_claude_call_on_the_chosen_account(tmp_path):
     _env_stub(tmp_path)
     _claude_home(tmp_path)
     burst = _account_dir(tmp_path, "burst")
-    result = _run(tmp_path, "cl new --burst --mcps sonarqube")
+    result = _run(tmp_path, "cl new --account burst --mcps sonarqube")
     assert result.returncode == 0
     cfgs = [line for line in _log(tmp_path) if line.startswith("cfg=")]
     assert len(cfgs) == 3

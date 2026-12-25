@@ -3,5 +3,5 @@
   "package_files": ["apt_common.txt", "apt_k8s.txt", "apt_rust.txt", "apt_homelab.txt"],
   "backend_overrides": {},
   "claude_settings": "claude_homelab.json",
-  "footholds": ["main", "burst"]
+  "footholds": ["main"]
 }

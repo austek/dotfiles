@@ -5,7 +5,7 @@ _cl_new_index() {
   while (( i <= $# )); do
     case ${@[i]} in
       new) print -r -- $i; return ;;
-      --burst|--account=?*) (( i++ )) ;;
+      --account=?*) (( i++ )) ;;
       --account|--account=) (( i += 2 )) ;;
       *) break ;;
     esac
