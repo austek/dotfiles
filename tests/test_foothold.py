@@ -1538,6 +1538,18 @@ def test_retire_keeps_the_unit_file_when_the_own_server_session_cannot_be_confir
     assert "Keeping claude-foothold.service" in capsys.readouterr().out
 
 
+def test_retire_keeps_the_unit_file_and_ends_no_session_when_disable_fails(tmp_path, capsys):
+    unit = _retirable(tmp_path)
+    disable = ("systemctl", "--user", "disable", "--now", "claude-foothold.service")
+    run, calls = _answering({disable: (1, "Failed to connect to bus")})
+
+    foothold.retire_foothold(Logger(dry_run=False), unit_dir=tmp_path, run=run)
+
+    assert calls == [disable]
+    assert unit.is_file()
+    assert "Keeping claude-foothold.service" in capsys.readouterr().out
+
+
 def test_restart_from_the_footholds_session_still_restarts_when_the_old_session_cannot_be_ended(
     tmp_path, monkeypatch,
 ):
