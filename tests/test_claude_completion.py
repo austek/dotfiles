@@ -253,15 +253,54 @@ def test_candidates_have_descriptions(tmp_path, line, description):
     assert description in tab(tmp_path, line)
 
 
-def test_cl_options_come_first_and_claude_descriptions_are_unwrapped(tmp_path):
+def _fake_claude_help(tmp_path, *option_lines):
     claude = tmp_path / "home" / "bin" / "claude"
     claude.parent.mkdir(parents=True)
-    claude.write_text(
-        "#!/bin/sh\nprintf '%s\\n' 'Options:' '  -p, --print  Print the' '      response and exit'"
-        " '  --allowedTools, --allowed-tools <tools...>' '      Tools to allow' 'Commands:' '  mcp  Servers'\n"
-    )
+    lines = " ".join(shlex.quote(line) for line in ("Options:", *option_lines, "Commands:", "  mcp  Servers"))
+    claude.write_text(f"#!/bin/sh\nprintf '%s\\n' {lines}\n")
     claude.chmod(0o755)
+
+
+def test_cl_options_come_first_and_claude_descriptions_are_unwrapped(tmp_path):
+    _fake_claude_help(
+        tmp_path, "  -p, --print  Print the", "      response and exit",
+        "  --allowedTools, --allowed-tools <tools...>", "      Tools to allow",
+    )
     out = tab(tmp_path, "cl new --")
     assert out.index(" CL OPTIONS ") < out.index(" CLAUDE OPTIONS ")
     assert "Print the response and exit" in out
     assert "--allowed-tools" in out and "--allowedTools" not in out and "Servers" not in out
+
+
+@pytest.mark.parametrize("given", ["--model opus", "--model=opus"])
+def test_a_claude_option_already_given_is_not_offered_again(tmp_path, given):
+    _fake_claude_help(tmp_path, "  --model <model>  Model to use", "  --verbose  Say more")
+    out = tab(tmp_path, f"cl new {given} --")
+    assert "Say more" in out and "Model to use" not in out
+
+
+def test_both_option_groups_align_their_descriptions(tmp_path):
+    _fake_claude_help(tmp_path, "  --append-system-prompt <text>  Add to the prompt")
+    out = tab(tmp_path, "cl new --")
+    rows = [line for line in out.splitlines() if line.startswith("--") and " -- " in line]
+    assert len(rows) == 6 and len({line.index(" -- ") for line in rows}) == 1
+
+
+def test_a_long_description_is_cut_to_the_terminal_width(tmp_path):
+    _fake_claude_help(tmp_path, f"  --verbose  Say more {'x' * 100} tail")
+    out = tab(tmp_path, "cl new --")
+    assert "Say more" in out and "tail" not in out
+
+
+def test_claude_help_runs_once_when_it_lists_no_options(tmp_path):
+    claude = tmp_path / "home" / "bin" / "claude"
+    claude.parent.mkdir(parents=True)
+    claude.write_text('#!/bin/sh\necho call >> "$HOME/help.log"\n')
+    claude.chmod(0o755)
+    tab(tmp_path, "cl new --")
+    assert (tmp_path / "home" / "help.log").read_text().splitlines() == ["call"]
+
+
+def test_an_option_value_after_an_equals_sign_offers_no_option_names(tmp_path):
+    _fake_claude_help(tmp_path, "  --model <model>  Model to use")
+    assert "CL OPTIONS" not in tab(tmp_path, "cl new --model=")

@@ -70,7 +70,7 @@ def _run_foothold(args: argparse.Namespace, env: Env) -> int:
         logger.error("No preset saved on this machine; run 'dfctl apply --preset <name>' first.")
         return 2
     if args.foothold_command == "stop":
-        return 0 if foothold.stop_footholds(logger, run=env.run, account=args.account) else 1
+        return 0 if foothold.stop_footholds(logger, run=env.run) else 1
     match path_dirs.load(env.dotfiles_dir, overlay.find_overlay_root()):
         case Err(error=message):
             logger.error(message)
@@ -81,7 +81,7 @@ def _run_foothold(args: argparse.Namespace, env: Env) -> int:
 
 def _start_or_restart(args: argparse.Namespace, env: Env, logger: Logger, path_entries: tuple[str, ...]) -> bool:
     action = foothold.start_footholds if args.foothold_command == "start" else foothold.restart_footholds
-    return action(logger, run=env.run, path_entries=path_entries, account=args.account)
+    return action(logger, run=env.run, path_entries=path_entries)
 
 
 def _parse(parser: argparse.ArgumentParser, argv: list[str] | None) -> argparse.Namespace:

@@ -562,7 +562,7 @@ def test_help_lists_the_commands_and_starts_nothing(tmp_path, line):
     ("cl --help attach", "attach [<name>]"),
     ("cl help help", "Usage: cl help"),
     ("cl new --help", "new [<flag>...]"),
-    ("cl --account team new --skills x -h","new [<flag>...]"),
+    ("cl --account team new --skills x -h", "new [<flag>...]"),
     ("cl help new", "new [<flag>...]"),
     ("cl account --help", "Usage: cl account <command>"),
     ("cl account help", "Usage: cl account <command>"),

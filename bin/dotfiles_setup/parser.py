@@ -159,7 +159,7 @@ _FOOTHOLD_COMMANDS = (
 def _build_foothold_command_parser(foothold_sub: Any, name: str, summary: str, done: str) -> None:
     command_p = foothold_sub.add_parser(name, help=summary)
     command_p.add_argument(
-        "account", nargs="?", default=foothold.ALL, choices=(foothold.ALL, *foothold.ACCOUNTS),
+        "account", nargs="?", default=foothold.ALL, choices=(foothold.ALL, foothold.ACCOUNT),
         help="the foothold to act on (default: all)",
     )
     command_p.add_argument("--dry-run", action="store_true", help=_DRY_RUN_HELP)

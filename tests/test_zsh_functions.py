@@ -548,8 +548,8 @@ def test_cl_new_labels_telemetry_with_the_account(tmp_path, flags, account):
     _env_stub(tmp_path)
     _claude_home(tmp_path)
     _preset(tmp_path, "homelab")
-    for extra in {"work2"} & {account}:
-        _account_dir(tmp_path, extra)
+    if account == "work2":
+        _account_dir(tmp_path, account)
     _run(tmp_path, f"cl new {flags}")
     assert f"otel=1 res=account={account},host=homelab,machine=" in _log(tmp_path)[1]
 

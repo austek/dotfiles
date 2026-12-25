@@ -52,7 +52,7 @@ EOF
     find) cat <<'EOF'
 Usage: cl [--account <name>] find [<word>...]
 
-Lists stopped and active sessions that contain every word, then resumes the one you pick.
+Lists stopped sessions that contain every word, then resumes the one you pick.
 EOF
     ;;
     new) cat <<'EOF'

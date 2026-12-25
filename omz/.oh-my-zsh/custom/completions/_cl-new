@@ -1,6 +1,6 @@
 #autoload
 
-# Completes cl new's flags (--project, --account,--mcps, disabled --plugins, off --skills), without names already given.
+# Completes cl new's flags (--project, --account, --mcps,disabled --plugins, off --skills), without names already given.
 # Claude Code's options come from its --help; -i skips the wrapped help text
 # that reads `--system-prompt[-file]` and is not a valid option definition.
 function _cl-new {
@@ -95,52 +95,71 @@ function _cl-new {
 
     # Option names are listed here, not by _arguments, to group them and to join the help text's wrapped lines.
     if [[ $PREFIX == -* && $PREFIX != *=* ]]; then
-        local -a claude_opts=(${(f)"$(_call_program options claude --help 2>/dev/null | awk '
-            function flush(   n, i, part) {
-                n = split(names, part, /[ ,]+/)
-                for (i = 1; i <= n; i++) if (part[i] ~ /^--/ && part[i] !~ /[A-Z]/) print part[i] ":" desc
-                names = desc = ""
-            }
-            /^Options:/ { on = 1; next }
-            on && /^[^ ]/ { exit }
-            on && /^  -/ {
-                flush()
-                sub(/^  /, "")
-                if (match($0, /  +/)) { names = substr($0, 1, RSTART - 1); desc = substr($0, RSTART + RLENGTH) } else names = $0
-                next
-            }
-            on && names != "" { sub(/^ +/, ""); desc = desc (desc == "" ? "" : " ") $0 }
-            END { flush() }')"})
-        local name
-        for name in ${before:#^-*}; do
-            claude_opts=(${claude_opts:#$name:*})
-        done
-        local -a cl_opts=(
-            '--account:run on an account'
-            '--mcps:enable MCP servers and save the names'
-            '--plugins:enable plugins for this session'
-            '--skills:enable skills for this session'
-            '--project:start in a project, picked or matching a query'
-        )
-        local rule=${(l:26::─:):-}
-        # Not _describe: it pads each group on its own, so the two description columns would differ.
-        local -i width=0
-        local entry
-        for entry in $cl_opts $claude_opts; do
-            (( ${#entry%%:*} > width )) && width=${#entry%%:*}
-        done
-        local group head
-        local -a names lines
-        for group head in cl_opts "$rule CL OPTIONS $rule${rule[1,4]}" claude_opts "$rule CLAUDE OPTIONS $rule"; do
-            names=() lines=()
-            for entry in "${(@P)group}"; do
-                names+=(${entry%%:*})
-                entry="${(r:width:)names[-1]}  -- ${entry#*:}"
-                lines+=("${entry[1,COLUMNS-1]}")
-            done
-            compadd -l -V $group -X $head -d lines -a names
-        done
+        _cl_new_option_names
         return
     fi
     _arguments '*:arg: _default' -- -i '(*\[*)'
 }
+
+typeset -ga _cl_new_opts=(
+    '--account:run on an account'
+    '--mcps:enable MCP servers and save the names'
+    '--plugins:enable plugins for this session'
+    '--skills:enable skills for this session'
+    '--project:start in a project, picked or matching a query'
+)
+
+# Turns the Options section of `claude --help` into one `name:description` line per long option.
+typeset -g _cl_new_help_awk='
+    function flush(   n, i, part) {
+        n = split(names, part, /[ ,]+/)
+        for (i = 1; i <= n; i++) if (part[i] ~ /^--/ && part[i] !~ /[A-Z]/) print part[i] ":" desc
+        names = desc = ""
+    }
+    /^Options:/ { on = 1; next }
+    on && /^[^ ]/ { exit }
+    on && /^  -/ {
+        flush()
+        sub(/^  /, "")
+        if (match($0, /  +/)) { names = substr($0, 1, RSTART - 1); desc = substr($0, RSTART + RLENGTH) } else names = $0
+        next
+    }
+    on && names != "" { sub(/^ +/, ""); desc = desc (desc == "" ? "" : " ") $0 }
+    END { flush() }'
+
+# Sets the caller's claude_opts, without the options already in the caller's `before` words.
+function _cl_new_claude_options {
+    claude_opts=(${(f)"$(_call_program options claude --help 2>/dev/null | awk "$_cl_new_help_awk")"})
+    local name
+    for name in ${before:#^-*}; do
+        claude_opts=(${claude_opts:#${name%%=*}:*})
+    done
+}
+
+# Adds the entries of the array named $1 under heading $2, with names padded to the caller's width.
+function _cl_new_add_group {
+    local -a names=() lines=()
+    local entry
+    for entry in "${(@P)1}"; do
+        names+=(${entry%%:*})
+        entry="${(r:width:)names[-1]}  -- ${entry#*:}"
+        lines+=("${entry[1,COLUMNS-1]}")
+    done
+    compadd -l -V $1 -X $2 -d lines -a names
+}
+
+# Not _describe: it pads each group on its own, so the two description columns would differ.
+function _cl_new_option_names {
+    local -a claude_opts
+    _cl_new_claude_options
+    local rule=${(l:26::─:):-} entry
+    local -i width=0 ret=1
+    for entry in $_cl_new_opts $claude_opts; do
+        (( ${#entry%%:*} > width )) && width=${#entry%%:*}
+    done
+    _cl_new_add_group _cl_new_opts "$rule CL OPTIONS $rule${rule[1,4]}" && ret=0
+    _cl_new_add_group claude_opts "$rule CLAUDE OPTIONS $rule" && ret=0
+    return ret
+}
+
+_cl-new "$@"
