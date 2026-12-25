@@ -547,6 +547,7 @@ def sync_footholds(
         retire_foothold(logger, unit_dir, run)
     elif not install_foothold(logger, unit_dir, run, path_entries=path_entries):
         for unit in _legacy_units(unit_dir):
-            logger.warn(f"Keeping {unit.name} until {UNIT} installs; run `dfctl apply` again.")
+            logger.warn(f"Keeping {unit.name} until {UNIT} installs; run `dfctl apply` again. "
+                        f"If it keeps failing, stop it with `systemctl --user disable --now {unit.name}`.")
         return
     retire_legacy_footholds(logger, unit_dir, run)

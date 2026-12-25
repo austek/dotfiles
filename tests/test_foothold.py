@@ -957,6 +957,22 @@ def test_retire_legacy_keeps_the_unit_whose_own_server_session_survives(tmp_path
     assert "Keeping claude-foothold-burst.service" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("stderr", ["no server running on /x", "error connecting to /x (No such file or directory)"])
+def test_retire_legacy_removes_the_unit_whose_session_already_ended_on_its_own_server(tmp_path, stderr):
+    (tmp_path / "claude-foothold-burst.service").write_text("old")
+    run, _ = _answering({_own_burst("kill-session"): (1, ""), _own_burst("has-session"): (1, stderr)})
+    foothold.retire_legacy_footholds(Logger(dry_run=False), unit_dir=tmp_path, run=run)
+    assert _units(tmp_path) == []
+
+
+def test_retire_legacy_leaves_the_unit_whose_own_server_session_runs_this_command(tmp_path, monkeypatch):
+    (tmp_path / "claude-foothold-burst.service").write_text("old")
+    run, calls = _inside_session(monkeypatch, "claude-foothold-burst", "claude-foothold-burst")
+    foothold.retire_legacy_footholds(Logger(dry_run=False), unit_dir=tmp_path, run=run)
+    assert not any("disable" in call for call in calls)
+    assert (tmp_path / "claude-foothold-burst.service").is_file()
+
+
 def _sync(tmp_path, wanted, run=None):
     run = run or _recording_run()[0]
     foothold.sync_footholds(Logger(dry_run=False), wanted, unit_dir=tmp_path, run=run, path_entries=PATH_ENTRIES)
