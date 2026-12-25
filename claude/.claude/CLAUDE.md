@@ -61,7 +61,7 @@ Every rule in this section exists to cut token cost: big outputs stay in context
 
 # Tickets & Modifying Code
 - **Verify**: Use `verifying-code-claims` skill to trace a change's actual effect.
-- **Review and tickets**: After finishing a code change, and before committing, pushing, opening a PR or writing a ticket, read `~/.dotfiles/claude/.claude/REVIEW.md`.
+- **Review and tickets**: Read `~/.dotfiles/claude/.claude/REVIEW.md` after finishing a code change, and before committing, pushing or opening a PR. Read it before writing a ticket too, with or without a code change.
 - **Guards**: Never silently absorb/disable security or lint guards. Never add NOSONAR or `#[allow]` to clear an issue; fix the code. A guard exemption needs a written reason in the config and the user's approval. Fix idempotently.
 - **Merge Safety**: Before any merge or push that overwrites content (`-s ours`, force, squash of divergent trees), list what it discards (files, dependency bumps, security fixes) and ask.
 - **PRs**: Keep mechanical cleanup and semantic changes in separate commits, and in separate PRs where PR Batching does not apply. Run `pr-review-toolkit:comment-analyzer` on the diff before opening or updating a PR — a hook can grep for markers, not judge whether a comment is load-bearing.
