@@ -373,7 +373,9 @@ def test_a_usage_error_prints_the_help_of_its_command(box, args):
         ["login", "docker", "helm"],
         ["check", "helm", "docker"],
         ["login", "docker", "--bogus"],
+        ["login", "docker.one.example", "--bogus"],
         ["check", "--bogus"],
+        ["check", "docker.one.example", "helm"],
         ["pull-secrets", "--bogus"],
         ["pull-secrets", "docker.one.example", "--bogus"],
         ["pull-secrets", "docker.one.example", "-n", "ns"],
@@ -393,6 +395,8 @@ def test_tags_on_an_unlisted_host_does_not_suggest_naming_a_kind(box):
     result = _run(["tags", "unlisted.example", "repo"], box[3])
     assert result.returncode == 1
     assert "docker|helm" not in result.stderr
+    assert "add it there" in result.stderr
+    assert _calls(box[3]) == []
 
 
 def test_help_for_an_unknown_command_is_a_usage_error(box):
@@ -426,6 +430,15 @@ def test_completion_offers_one_kind_only(box, line, second_kind):
 
 
 @pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh not installed")
+@pytest.mark.parametrize("line", ["registry login docker cha", "registry pull-secrets cha"])
+def test_completion_leaves_out_helm_hosts_where_docker_hosts_belong(box, line):
+    env = {**box[3], "PATH": f"{REGISTRY.parent}:/usr/bin:/bin", "XDG_CONFIG_HOME": str(box[2] / ".config")}
+    screen = tab(box[0] / "zsh-home", line, COMPLETION.parent, env=env)
+    assert line in screen
+    assert "charts.example" not in screen
+
+
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh not installed")
 def test_completion_file_parses_in_zsh():
     assert subprocess.run(["zsh", "-n", str(COMPLETION)], check=False).returncode == 0
 
@@ -434,6 +447,9 @@ def test_completion_file_parses_in_zsh():
 @pytest.mark.parametrize(
     ("line", "completed"),
     [
+        ("registry hosts do", "registry hosts docker"),
+        ("registry login he", "registry login helm"),
+        ("registry login docker.one.example cha", "registry login docker.one.example charts.example"),
         ("registry login cha", "registry login charts.example"),
         ("registry login docker docker.o", "registry login docker docker.one.example"),
         ("registry tags cha", "registry tags charts.example"),
