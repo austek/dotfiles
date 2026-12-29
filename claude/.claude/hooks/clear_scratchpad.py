@@ -19,7 +19,7 @@ def owned_scratchpad(path, session_id):
 
 
 def in_use(directory):
-    """Return True if a process of this user has its working directory or an open file in the directory."""
+    """Return True if a process visible in `/proc` has its working directory or an open file in the directory."""
     target = str(directory.resolve())
     links = (link for pattern in ("cwd", "fd/*") for link in glob.iglob(f"/proc/[0-9]*/{pattern}"))
     return any(is_inside(link_target(link), target) for link in links)
