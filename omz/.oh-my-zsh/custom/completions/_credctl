@@ -1,6 +1,6 @@
-#compdef registry
+#compdef credctl
 
-_registry_hosts() {
+_credctl_hosts() {
     local -a hosts compadd_options
     local kind
     compadd_options=("$@")
@@ -9,12 +9,12 @@ _registry_hosts() {
         kind=${compadd_options[-1]}
         compadd_options[-1]=()
     fi
-    hosts=(${(f)"$(registry hosts $kind 2>/dev/null)"})
+    hosts=(${(f)"$(credctl hosts $kind 2>/dev/null)"})
     hosts=(${hosts//:/\\:})
     _describe -t hosts "${kind:-registry} host" hosts "${compadd_options[@]}"
 }
 
-_registry() {
+_credctl() {
     local context state state_descr line
     typeset -A opt_args
 
@@ -34,7 +34,7 @@ _registry() {
                 'repo-add:add or refresh a Helm repository'
                 'pull-secrets:create image pull secrets for a service account'
             )
-            _describe -t commands 'registry command' commands
+            _describe -t commands 'credctl command' commands
             ;;
         args)
             case $line[1] in
@@ -45,15 +45,15 @@ _registry() {
                     if (( CURRENT == 2 )); then
                         _alternative \
                             'kinds:kind:(docker helm)' \
-                            'hosts:host:_registry_hosts'
+                            'hosts:host:_credctl_hosts'
                     elif [[ $words[2] == (docker|helm) ]]; then
-                        _alternative "hosts:host:_registry_hosts $words[2]"
+                        _alternative "hosts:host:_credctl_hosts $words[2]"
                     else
-                        _registry_hosts
+                        _credctl_hosts
                     fi
                     ;;
                 tags)
-                    _arguments '1:host:_registry_hosts' '2:repository:'
+                    _arguments '1:host:_credctl_hosts' '2:repository:'
                     ;;
                 repo-add)
                     _arguments '1:name:' '2:url:_urls'
@@ -62,11 +62,11 @@ _registry() {
                     _arguments \
                         '(-n --namespace)'{-n,--namespace}'[namespace of the service account]:namespace:' \
                         '(-a --account)'{-a,--account}'[service account to patch (default: default)]:service account:' \
-                        '*:docker host:_registry_hosts docker'
+                        '*:docker host:_credctl_hosts docker'
                     ;;
             esac
             ;;
     esac
 }
 
-_registry "$@"
+_credctl "$@"

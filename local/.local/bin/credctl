@@ -3,7 +3,9 @@
 set -o nounset -o errexit -o noglob
 
 PROG=$(basename "$0")
-CONF=${REGISTRY_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/registries.conf}
+CONF_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles
+CONF=${REGISTRY_CONF:-$CONF_DIR/credctl.conf}
+OLD_CONF=$CONF_DIR/registries.conf
 PROPS=${GRADLE_PROPERTIES:-$HOME/.gradle/gradle.properties}
 
 usage() {
@@ -176,8 +178,13 @@ conf_lines() {
   awk '{ sub(/\r$/, ""); sub(/#.*/, "") } NF' "$CONF"
 }
 
+missing_conf() {
+  [ -n "${REGISTRY_CONF:-}" ] || [ -e "$CONF" ] || [ ! -e "$OLD_CONF" ] || die "no registry list at $CONF; rename $OLD_CONF to $CONF"
+  die "no registry list at $CONF; run '$PROG --help' for the format"
+}
+
 validate_conf() {
-  [ -r "$CONF" ] || die "no registry list at $CONF; run '$PROG --help' for the format"
+  [ -r "$CONF" ] || missing_conf
   bad=$(awk '{ sub(/\r$/, ""); sub(/#.*/, "") } NF && !(($1 == "docker" || $1 == "helm") && NF == 2) && !($1 == "credentials" && NF == 3) { print "  line " NR ": " $0 }' "$CONF")
   [ -z "$bad" ] || die "invalid entries in $CONF:
 $bad"

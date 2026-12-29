@@ -17,7 +17,7 @@ Read the page for the area you touch before changing it.
 | `docs/agents/presets.md` | Preset manifests, opt-outs, removals, `uninstall.txt`, the overlay and its migration. |
 | `docs/agents/claude.md` | `cl new` and accounts, generated `settings.json`, plugin sync, `dfctl doctor`, footholds. |
 | `docs/agents/apply.md` | Stow flags, stages, exit codes, the plan, rollback, `dfctl propose`. |
-| `docs/agents/shell.md` | The completion cache, `dfctl-update-check`, the `registry` login script and its host list, the secrets file, git layering and `git tidy`. |
+| `docs/agents/shell.md` | The completion cache, `dfctl-update-check`, the `credctl` login script and its host list, the secrets file, git layering and `git tidy`. |
 
 ## Architecture rules
 

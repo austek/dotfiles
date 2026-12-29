@@ -36,7 +36,7 @@ description = "Syntax-check the zsh and bash completions"
 run = [
   "zsh -n zsh/.config/zsh/completions/_cl",
   "zsh -n zsh/.config/zsh/completions/_dfctl",
-  "zsh -n omz/.oh-my-zsh/custom/completions/_registry",
+  "zsh -n omz/.oh-my-zsh/custom/completions/_credctl",
   "zsh -n omz/.oh-my-zsh/custom/completions/_cdp",
   "zsh -n omz/.oh-my-zsh/custom/completions/_git-tidy",
   "zsh -n omz/.oh-my-zsh/custom/completions/_claude-account-names",

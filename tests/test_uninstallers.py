@@ -356,14 +356,31 @@ def test_a_parent_opened_while_swapped_outside_home_is_refused(tmp_path, monkeyp
 
 def test_the_deprecated_commands_entry_unlinks_the_links_of_the_removed_files(tmp_path):
     t = make(tmp_path)
-    links = [action.link.relative for action in un.REGISTRY["deprecated-commands"]]
-    for relative in links:
-        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
-        (tmp_path / relative).symlink_to(tmp_path / "removed" / relative)
+    links = [un.stale_link_path(t, action) for action in un.REGISTRY["deprecated-commands"]]
+    for link in links:
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(tmp_path / "removed" / link.name)
     assert un.pending(t, ["deprecated-commands"]) == ("deprecated-commands",)
     assert un.remove(t, "deprecated-commands") is True
-    assert not any((tmp_path / relative).is_symlink() for relative in links)
+    assert not any(link.is_symlink() for link in links)
     assert un.pending(t, ["deprecated-commands"]) == ()
+
+
+def test_the_deprecated_commands_entry_covers_the_renamed_registry_command(tmp_path):
+    t = make(tmp_path)
+    links = {un.stale_link_path(t, action) for action in un.REGISTRY["deprecated-commands"]}
+    assert {tmp_path / ".local/bin/registry", tmp_path / ".oh-my-zsh/custom/completions/_registry"} <= links
+
+
+def test_a_live_user_binary_is_not_a_stale_link(tmp_path):
+    t = make(tmp_path)
+    action = un.StaleLink(un.UserBinary("registry"))
+    path = tmp_path / ".local/bin/registry"
+    path.parent.mkdir(parents=True)
+    path.write_text("mine")
+    assert un.is_present(t, action) is False
+    un.remove_action(t, action)
+    assert path.read_text() == "mine"
 
 
 def test_pending_lists_only_registered_names_with_something_present(tmp_path):
