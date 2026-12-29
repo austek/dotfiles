@@ -2,12 +2,14 @@ import os
 import shutil
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 from hook_support import load_hook, run_hook
 
 hook = load_hook("clear_scratchpad.py")
 SESSION = "072a3fde-85f8-4d2e-b7aa-b2955900b1a0"
+needs_proc = pytest.mark.skipif(not Path("/proc/self/cwd").exists(), reason="the check reads /proc")
 
 
 @pytest.fixture
@@ -52,6 +54,7 @@ def test_another_sessions_scratchpad_is_kept(scratchpad, tmp_path):
     assert (scratchpad / "target" / "artifact").is_file()
 
 
+@needs_proc
 def test_a_scratchpad_in_use_is_kept(scratchpad, tmp_path):
     with subprocess.Popen(["sleep", "30"], cwd=scratchpad / "target") as process:
         try:
@@ -61,6 +64,7 @@ def test_a_scratchpad_in_use_is_kept(scratchpad, tmp_path):
             process.kill()
 
 
+@needs_proc
 def test_a_scratchpad_with_a_file_open_elsewhere_is_kept(scratchpad, tmp_path):
     with (scratchpad / "log").open("w") as log, subprocess.Popen(["sleep", "30"], cwd="/", stdout=log) as process:
         log.close()
@@ -71,6 +75,7 @@ def test_a_scratchpad_with_a_file_open_elsewhere_is_kept(scratchpad, tmp_path):
             process.kill()
 
 
+@needs_proc
 def test_a_scratchpad_with_a_running_program_is_kept(scratchpad, tmp_path):
     program = shutil.copy(shutil.which("sleep"), scratchpad / "sleep")
     with subprocess.Popen([program, "30"], cwd="/") as process:
