@@ -143,6 +143,17 @@ def test_install_sets_up_the_presets_footholds(isolated_dotfiles, foothold_syncs
     assert foothold_syncs == [("main",)]
 
 
+def test_install_passes_the_merged_settings_to_the_boot_cleanup(isolated_dotfiles, monkeypatch):
+    dotfiles_dir, _ = isolated_dotfiles
+    profile = {"env": {"CLAUDE_CODE_TMPDIR": "/somewhere"}}
+    (dotfiles_dir / "claude-profiles" / "claude_homelab.json").write_text(json.dumps(profile))
+    seen = []
+    monkeypatch.setattr("dotfiles_setup.claude_tmpdir.enable_boot_cleanup",
+                        lambda logger, settings: seen.append(settings["env"]["CLAUDE_CODE_TMPDIR"]))
+    assert main(["apply", "--preset", "homelab"]) == 0
+    assert seen == ["/somewhere"]
+
+
 def test_install_of_a_preset_without_footholds_asks_for_none(isolated_dotfiles, foothold_syncs):
     assert main(["apply", "--preset", "work"]) == 0
     assert foothold_syncs == [()]

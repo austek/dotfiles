@@ -7,6 +7,7 @@ from typing import Any
 
 from dotfiles_setup import (
     claude_plugins,
+    claude_tmpdir,
     doctor_cmd,
     foothold,
     install_flow,
@@ -205,6 +206,7 @@ def _finish_install(
     )
     doctor_cmd.report_after_apply(inputs.t, inputs.packages, env, dry_run=args.dry_run)
     _sync_foothold(logger, plan.preset, path_entries)
+    claude_tmpdir.enable_boot_cleanup(logger, claude_settings)
     if not (args.dry_run or _persist(logger, env, plan, inputs)):
         return PERSIST_FAILED_EXIT_CODE
     if not args.dry_run:

@@ -1,4 +1,7 @@
 {
+  "env": {
+    "CLAUDE_CODE_TMPDIR": "$HOME/.cache/claude-tmp"
+  },
   "enabledPlugins": {
     "rust-analyzer-lsp@claude-plugins-official": true,
     "proficiently@proficiently": false,
@@ -32,6 +35,18 @@
             "type": "command",
             "command": "f=\"$HOME/.claude/hooks/sonar-secrets/build-scripts/pretool-secrets.sh\"; [ -x \"$f\" ] || exit 0; timeout 55 \"$f\" || exit 2",
             "timeout": 60
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"$HOME/.claude/hooks/clear_scratchpad.py\"",
+            "timeout": 10
           }
         ]
       }
