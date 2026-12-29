@@ -55,7 +55,7 @@
 - **`/clear`**: `claude/.claude/hooks/clear_scratchpad.py`, a `SessionEnd` hook with the `clear` matcher, deletes the scratchpad of the session that ended. It leaves the session's `tasks/` folder, which background tasks may still write to. It skips a scratchpad that is a symlink, that belongs to another session, or in which a running process has its working directory or an open file. A background task that works elsewhere and has no file open there at that moment is not detected and loses its files. The check needs `/proc`: on macOS the hook deletes a scratchpad even while a process uses it. It renames the folder first and deletes it in a detached process, so a large folder does not hold up `/clear`. A cleared session that is resumed later has no scratchpad files.
 - **Boot**: `claude/.config/user-tmpfiles.d/claude-tmp.conf` empties the whole directory when the systemd user manager starts. When the merged settings set `CLAUDE_CODE_TMPDIR`, `dfctl apply` enables `systemd-tmpfiles-setup.service` for the user (`bin/dotfiles_setup/claude_tmpdir.py`), but does not start it, so running sessions keep their files. Without lingering, the user manager starts at each first login instead of once at boot.
 
-Keep the path in the rule equal to the one in the profile; the rule's `%C` is `~/.cache` only while `XDG_CACHE_HOME` is unset. Keep `tests/test_hook_clear_scratchpad.py` and `tests/test_claude_tmpdir.py` in step.
+Keep the path in the rule equal to the one in the profile. Keep `tests/test_hook_clear_scratchpad.py` and `tests/test_claude_tmpdir.py` in step.
 
 ## Claude Remote Foothold
 

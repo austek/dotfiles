@@ -52,4 +52,4 @@ def test_the_boot_rule_covers_the_configured_directory():
     profile = json.loads((ROOT / "claude-profiles/claude_personal.json").read_text())
     rule = (ROOT / "claude/.config/user-tmpfiles.d/claude-tmp.conf").read_text().splitlines()[-1].split()
     assert rule[0] == "D!"
-    assert rule[1].replace("%C", "$HOME/.cache") == profile["env"]["CLAUDE_CODE_TMPDIR"]
+    assert rule[1].replace("%h", "$HOME") == profile["env"]["CLAUDE_CODE_TMPDIR"]
