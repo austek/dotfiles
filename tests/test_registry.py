@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from _zsh_pty import tab
 
 ROOT = Path(__file__).resolve().parent.parent
 REGISTRY = ROOT / "local" / ".local" / "bin" / "registry"
@@ -325,6 +326,122 @@ def test_pull_secrets_rejects_an_unknown_option(box):
     assert _run(["pull-secrets", "--bogus"], box[3]).returncode == 2
 
 
+COMMANDS = ["hosts", "login", "check", "tags", "repo-add", "pull-secrets"]
+
+
+@pytest.mark.parametrize("command", COMMANDS)
+@pytest.mark.parametrize("form", ["{} --help", "{} -h", "help {}"])
+def test_each_command_has_its_own_help(box, command, form):
+    result = _run(form.format(command).split(), box[3])
+    assert result.returncode == 0
+    assert result.stdout.startswith(f"Usage: registry {command}")
+    assert "Commands:" not in result.stdout
+    assert _calls(box[3]) == []
+
+
+@pytest.mark.parametrize("command", ["hosts", "login", "check"])
+def test_help_is_recognised_after_a_kind(box, command):
+    result = _run([command, "docker", "--help"], box[3])
+    assert result.stdout.startswith(f"Usage: registry {command}")
+    assert _calls(box[3]) == []
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["hosts", "npm"],
+        ["login", "docker", "helm"],
+        ["check", "helm", "docker"],
+        ["tags"],
+        ["repo-add", "name"],
+        ["pull-secrets", "--bogus"],
+        ["pull-secrets", "-n"],
+    ],
+)
+def test_a_usage_error_prints_the_help_of_its_command(box, args):
+    result = _run(args, box[3])
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert result.stderr.startswith("registry: ")
+    assert f"Usage: registry {args[0]}" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["hosts", "npm"],
+        ["login", "docker", "helm"],
+        ["check", "helm", "docker"],
+        ["login", "docker", "--bogus"],
+        ["check", "--bogus"],
+        ["pull-secrets", "--bogus"],
+        ["pull-secrets", "docker.one.example", "--bogus"],
+        ["pull-secrets", "docker.one.example", "-n", "ns"],
+    ],
+)
+def test_arguments_are_checked_before_config_and_tools(box, args):
+    tools = box[0] / "bare-path"
+    tools.mkdir()
+    for tool in ("basename", "cat"):
+        (tools / tool).symlink_to(shutil.which(tool))
+    result = _run(args, {**box[3], "HOME": str(box[0] / "empty"), "PATH": str(tools)})
+    assert result.returncode == 2
+    assert f"Usage: registry {args[0]}" in result.stderr
+
+
+def test_tags_on_an_unlisted_host_does_not_suggest_naming_a_kind(box):
+    result = _run(["tags", "unlisted.example", "repo"], box[3])
+    assert result.returncode == 1
+    assert "docker|helm" not in result.stderr
+
+
+def test_help_for_an_unknown_command_is_a_usage_error(box):
+    result = _run(["bogus", "--help"], box[3])
+    assert result.returncode == 2
+    assert "unknown command 'bogus'" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "args",
+    [["hosts", "helm", "docker"], ["login", "docker", "helm"], ["check", "helm", "docker"]],
+)
+def test_a_second_kind_is_a_usage_error(box, args):
+    result = _run(args, box[3])
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert f"run 'registry {args[0]}'" in result.stderr
+    assert _calls(box[3]) == []
+
+
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh not installed")
+@pytest.mark.parametrize(
+    ("line", "second_kind"),
+    [("registry hosts helm do", "docker"), ("registry login docker he", "helm")],
+)
+def test_completion_offers_one_kind_only(box, line, second_kind):
+    env = {**box[3], "PATH": f"{REGISTRY.parent}:/usr/bin:/bin", "XDG_CONFIG_HOME": str(box[2] / ".config")}
+    screen = tab(box[0] / "zsh-home", line, COMPLETION.parent, env=env)
+    assert f"{line.rsplit(' ', 1)[0]} {second_kind}" not in screen
+    assert "bad option" not in screen
+
+
 @pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh not installed")
 def test_completion_file_parses_in_zsh():
     assert subprocess.run(["zsh", "-n", str(COMPLETION)], check=False).returncode == 0
+
+
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh not installed")
+@pytest.mark.parametrize(
+    ("line", "completed"),
+    [
+        ("registry login cha", "registry login charts.example"),
+        ("registry login docker docker.o", "registry login docker docker.one.example"),
+        ("registry tags cha", "registry tags charts.example"),
+        ("registry pull-secrets docker.t", "registry pull-secrets docker.two.example"),
+    ],
+)
+def test_completion_offers_the_configured_hosts(box, line, completed):
+    env = {**box[3], "PATH": f"{REGISTRY.parent}:/usr/bin:/bin"}
+    screen = tab(box[0] / "zsh-home", line, COMPLETION.parent, env={**env, "XDG_CONFIG_HOME": str(box[2] / ".config")})
+    assert completed in screen
+    assert "bad option" not in screen
