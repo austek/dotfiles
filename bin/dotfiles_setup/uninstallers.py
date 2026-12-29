@@ -51,13 +51,6 @@ class HomePath:
             raise ValueError(f"HomePath needs a non-empty relative path without '..': {self.relative!r}")
 
 
-@dataclass(frozen=True)
-class StaleLink:
-    """A symlink under `$HOME` whose target is gone, such as the stow link of a file the repo deleted."""
-
-    link: HomePath
-
-
 def _require_bare_name(kind: str, name: str) -> None:
     if not name or PurePosixPath(name).name != name or name in (".", ".."):
         raise ValueError(f"{kind} needs a bare file name: {name!r}")
@@ -69,6 +62,13 @@ class UserBinary:
 
     def __post_init__(self) -> None:
         _require_bare_name("UserBinary", self.name)
+
+
+@dataclass(frozen=True)
+class StaleLink:
+    """A symlink under `$HOME` whose target is gone, such as the stow link of a file the repo deleted."""
+
+    link: HomePath | UserBinary
 
 
 @dataclass(frozen=True)
@@ -116,14 +116,15 @@ REGISTRY: dict[str, tuple[Action, ...]] = {
         )),
         CacheDir("antigravity-ide"),
     ),
-    "deprecated-commands": tuple(StaleLink(HomePath(relative)) for relative in (
+    "deprecated-commands": (StaleLink(UserBinary("registry")), *(StaleLink(HomePath(relative)) for relative in (
         ".config/zsh/functions/claude",
         ".config/zsh/functions/claude-account",
         ".config/zsh/completions/_dotfiles-backup",
         ".local/share/bash-completion/completions/dotfiles-backup",
         ".oh-my-zsh/custom/completions/_claude",
         ".oh-my-zsh/custom/completions/_claude-account",
-    )),
+        ".oh-my-zsh/custom/completions/_registry",
+    ))),
 }
 
 
@@ -168,6 +169,14 @@ def _mcp_names(home: Path) -> set[str]:
     return set(servers) if isinstance(servers, dict) else set()
 
 
+def stale_link_path(t: Tooling, action: StaleLink) -> Path:
+    match action.link:
+        case HomePath(relative=relative):
+            return t.home / relative
+        case UserBinary(name=name):
+            return user_bin_dir(t) / name
+
+
 def is_present(t: Tooling, action: Action) -> bool:
     match action:
         case UvTool(name=name):
@@ -179,8 +188,8 @@ def is_present(t: Tooling, action: Action) -> bool:
         case HomePath(relative=relative):
             path = t.home / relative
             return path.exists() or path.is_symlink()
-        case StaleLink(link=link):
-            return _dangles(t.home / link.relative)
+        case StaleLink():
+            return _dangles(stale_link_path(t, action))
         case UserBinary(name=name):
             path = user_bin_dir(t) / name
             return path.exists() or path.is_symlink()
@@ -434,8 +443,8 @@ def remove_action(t: Tooling, action: Action) -> bool:
             return t.run(["claude", "mcp", "remove", name, "--scope", "user"], capture_output=True, env=main_config).returncode == 0
         case HomePath(relative=relative):
             return _remove_path(t.home, t.home / relative)
-        case StaleLink(link=link):
-            return _unlink_stale(t, t.home / link.relative)
+        case StaleLink():
+            return _unlink_stale(t, stale_link_path(t, action))
         case UserBinary(name=name):
             return _remove_path(t.home, user_bin_dir(t) / name)
         case CacheDir(tool=tool):

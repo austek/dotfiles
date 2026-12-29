@@ -8,8 +8,8 @@ import pytest
 from _zsh_pty import tab
 
 ROOT = Path(__file__).resolve().parent.parent
-REGISTRY = ROOT / "local" / ".local" / "bin" / "registry"
-COMPLETION = ROOT / "omz" / ".oh-my-zsh" / "custom" / "completions" / "_registry"
+CREDCTL = ROOT / "local" / ".local" / "bin" / "credctl"
+COMPLETION = ROOT / "omz" / ".oh-my-zsh" / "custom" / "completions" / "_credctl"
 
 CONF = """\
 # registries
@@ -34,7 +34,7 @@ def box(tmp_path):
     home = tmp_path / "home"
     (home / ".config" / "dotfiles").mkdir(parents=True)
     (home / ".gradle").mkdir()
-    (home / ".config" / "dotfiles" / "registries.conf").write_text(CONF)
+    (home / ".config" / "dotfiles" / "credctl.conf").write_text(CONF)
     (home / ".gradle" / "gradle.properties").write_text(PROPS)
     log = tmp_path / "calls.log"
     for tool in ("docker", "helm", "kubectl"):
@@ -49,7 +49,7 @@ def box(tmp_path):
 
 
 def _run(args, env, stdin=""):
-    return subprocess.run([str(REGISTRY), *args], env=env, input=stdin, capture_output=True, text=True, check=False)
+    return subprocess.run([str(CREDCTL), *args], env=env, input=stdin, capture_output=True, text=True, check=False)
 
 
 def _calls(env):
@@ -65,14 +65,14 @@ def _stdin(env):
 def test_no_arguments_prints_usage_and_exits_2(box):
     result = _run([], box[3])
     assert result.returncode == 2
-    assert "Usage: registry" in result.stderr
+    assert "Usage: credctl" in result.stderr
 
 
 @pytest.mark.parametrize("args", [["--help"], ["login", "--help"], ["help"]])
 def test_help_exits_0_and_names_the_config(box, args):
     result = _run(args, box[3])
     assert result.returncode == 0
-    assert str(box[2] / ".config/dotfiles/registries.conf") in result.stdout
+    assert str(box[2] / ".config/dotfiles/credctl.conf") in result.stdout
 
 
 def test_unknown_command_exits_2(box):
@@ -91,14 +91,44 @@ def test_hosts_rejects_an_unknown_kind(box):
 
 
 def test_a_missing_config_names_the_path(box):
-    (box[2] / ".config/dotfiles/registries.conf").unlink()
+    (box[2] / ".config/dotfiles/credctl.conf").unlink()
     result = _run(["hosts"], box[3])
     assert result.returncode == 1
-    assert "registries.conf" in result.stderr
+    assert "credctl.conf" in result.stderr
+    assert "registries.conf" not in result.stderr
+
+
+def test_a_config_under_the_old_name_is_named_with_the_new_path(box):
+    conf = box[2] / ".config/dotfiles/credctl.conf"
+    old = conf.rename(conf.with_name("registries.conf"))
+    result = _run(["login"], box[3])
+    assert result.returncode == 1
+    assert f"rename {old} to {conf}" in result.stderr
+    assert _calls(box[3]) == []
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+def test_an_unreadable_config_does_not_suggest_the_rename(box):
+    conf = box[2] / ".config/dotfiles/credctl.conf"
+    conf.with_name("registries.conf").write_text(CONF)
+    conf.chmod(0)
+    result = _run(["hosts"], box[3])
+    assert result.returncode == 1
+    assert f"cannot read {conf}" in result.stderr
+    assert "registries.conf" not in result.stderr
+
+
+def test_the_old_config_is_not_named_when_another_path_is_set(box):
+    conf = box[2] / ".config/dotfiles/credctl.conf"
+    conf.rename(conf.with_name("registries.conf"))
+    result = _run(["hosts"], {**box[3], "REGISTRY_CONF": str(box[2] / "other.conf")})
+    assert result.returncode == 1
+    assert "other.conf" in result.stderr
+    assert "registries.conf" not in result.stderr
 
 
 def test_an_invalid_config_line_is_reported_with_its_number(box):
-    (box[2] / ".config/dotfiles/registries.conf").write_text("docker ok.example\ndockr bad.example\n")
+    (box[2] / ".config/dotfiles/credctl.conf").write_text("docker ok.example\ndockr bad.example\n")
     result = _run(["hosts"], box[3])
     assert result.returncode == 1
     assert "line 2: dockr bad.example" in result.stderr
@@ -144,7 +174,7 @@ def test_login_with_a_kind_covers_only_that_kind(box):
 def test_login_to_an_unconfigured_host_explains_how_to_name_its_kind(box):
     result = _run(["login", "other.example"], box[3])
     assert result.returncode == 1
-    assert "registry login docker|helm other.example" in result.stderr
+    assert "credctl login docker|helm other.example" in result.stderr
 
 
 def test_login_to_an_unconfigured_host_works_when_the_kind_is_named(box):
@@ -171,7 +201,7 @@ def test_login_reports_a_missing_tool(box):
 
 
 def test_custom_credential_keys_come_from_the_config(box):
-    (box[2] / ".config/dotfiles/registries.conf").write_text("credentials altUser altPass\ndocker d.example\n")
+    (box[2] / ".config/dotfiles/credctl.conf").write_text("credentials altUser altPass\ndocker d.example\n")
     (box[2] / ".gradle/gradle.properties").write_text("altUser=alt\naltPass=alt-secret\n")
     _run(["login"], box[3])
     assert _calls(box[3]) == ["docker login d.example --username alt --password-stdin"]
@@ -250,7 +280,7 @@ def test_pull_secrets_defaults_to_the_default_account_without_a_namespace(box):
 
 
 def test_pull_secrets_skips_duplicate_hosts(box):
-    (box[2] / ".config" / "dotfiles" / "registries.conf").write_text("docker Reg.Example:5000\nhelm Reg.Example:5000\n")
+    (box[2] / ".config" / "dotfiles" / "credctl.conf").write_text("docker Reg.Example:5000\nhelm Reg.Example:5000\n")
     _run(["pull-secrets"], box[3])
     calls = _calls(box[3])
     assert calls.count("kubectl apply -f -") == 1
@@ -267,7 +297,7 @@ def test_pull_secrets_skips_duplicate_hosts(box):
     ],
 )
 def test_pull_secrets_gives_distinct_hosts_distinct_dns_safe_secret_names(box, hosts):
-    (box[2] / ".config" / "dotfiles" / "registries.conf").write_text("".join(f"docker {h}\n" for h in hosts))
+    (box[2] / ".config" / "dotfiles" / "credctl.conf").write_text("".join(f"docker {h}\n" for h in hosts))
     _run(["pull-secrets"], box[3])
     names = re.findall(r"^  name: (\S+)$", _stdin(box[3]), re.MULTILINE)
     assert len(set(names)) == len(hosts)
@@ -296,13 +326,15 @@ def test_the_last_duplicate_property_wins(box):
 
 
 def test_a_crlf_config_yields_clean_host_names(box):
-    (box[2] / ".config" / "dotfiles" / "registries.conf").write_bytes(b"docker a.example\r\nhelm b.example\r\n")
+    (box[2] / ".config" / "dotfiles" / "credctl.conf").write_bytes(b"docker a.example\r\nhelm b.example\r\n")
     assert _run(["hosts"], box[3]).stdout == "a.example\nb.example\n"
 
 
-def test_help_is_only_recognised_as_the_first_argument(box):
-    _run(["tags", "docker.one.example", "-h"], box[3])
-    assert _calls(box[3]) == ["curl -fsS -K - --max-time 60 https://docker.one.example/v2/-h/tags/list"]
+def test_help_after_a_host_is_a_usage_error_that_prints_the_help(box):
+    result = _run(["tags", "docker.one.example", "-h"], box[3])
+    assert result.returncode == 2
+    assert "Usage: credctl tags" in result.stderr
+    assert _calls(box[3]) == []
 
 
 @pytest.mark.skipif(shutil.which("helm", path="/usr/bin:/bin") is not None, reason="helm is installed system-wide")
@@ -334,7 +366,7 @@ COMMANDS = ["hosts", "login", "check", "tags", "repo-add", "pull-secrets"]
 def test_each_command_has_its_own_help(box, command, form):
     result = _run(form.format(command).split(), box[3])
     assert result.returncode == 0
-    assert result.stdout.startswith(f"Usage: registry {command}")
+    assert result.stdout.startswith(f"Usage: credctl {command}")
     assert "Commands:" not in result.stdout
     assert _calls(box[3]) == []
 
@@ -342,7 +374,7 @@ def test_each_command_has_its_own_help(box, command, form):
 @pytest.mark.parametrize("command", ["hosts", "login", "check"])
 def test_help_is_recognised_after_a_kind(box, command):
     result = _run([command, "docker", "--help"], box[3])
-    assert result.stdout.startswith(f"Usage: registry {command}")
+    assert result.stdout.startswith(f"Usage: credctl {command}")
     assert _calls(box[3]) == []
 
 
@@ -362,13 +394,47 @@ def test_a_usage_error_prints_the_help_of_its_command(box, args):
     result = _run(args, box[3])
     assert result.returncode == 2
     assert result.stdout == ""
-    assert result.stderr.startswith("registry: ")
-    assert f"Usage: registry {args[0]}" in result.stderr
+    assert result.stderr.startswith("credctl: ")
+    assert f"Usage: credctl {args[0]}" in result.stderr
+
+
+UNUSABLE_VALUES = [
+    ["login", ""],
+    ["login", "docker", ""],
+    ["login", "docker", " "],
+    ["login", "docker", "a.example b.example"],
+    ["login", "docker.one.example", ""],
+    ["check", "helm", ""],
+    ["tags", "", "repo"],
+    ["tags", "docker.one.example", ""],
+    ["tags", "docker.one.example", "--help"],
+    ["tags", "--bogus", "repo"],
+    ["repo-add", "", "https://charts.example"],
+    ["repo-add", "charts", ""],
+    ["repo-add", "--bogus", "https://charts.example"],
+    ["pull-secrets", ""],
+    ["pull-secrets", " "],
+    ["pull-secrets", "docker.one.example", ""],
+    ["pull-secrets", "-n", ""],
+    ["pull-secrets", "-a", ""],
+    ["pull-secrets", "-n", "-a", "robot"],
+    ["pull-secrets", "-n", "a b"],
+    ["pull-secrets", "-a", " "],
+]
+
+
+@pytest.mark.parametrize("args", UNUSABLE_VALUES)
+def test_an_unusable_value_reaches_no_tool(box, args):
+    result = _run(args, box[3])
+    assert result.returncode == 2
+    assert _calls(box[3]) == []
+    assert _stdin(box[3]) == ""
 
 
 @pytest.mark.parametrize(
     "args",
     [
+        *UNUSABLE_VALUES,
         ["hosts", "npm"],
         ["login", "docker", "helm"],
         ["check", "helm", "docker"],
@@ -388,7 +454,7 @@ def test_arguments_are_checked_before_config_and_tools(box, args):
         (tools / tool).symlink_to(shutil.which(tool))
     result = _run(args, {**box[3], "HOME": str(box[0] / "empty"), "PATH": str(tools)})
     assert result.returncode == 2
-    assert f"Usage: registry {args[0]}" in result.stderr
+    assert f"Usage: credctl {args[0]}" in result.stderr
 
 
 def test_tags_on_an_unlisted_host_does_not_suggest_naming_a_kind(box):
@@ -396,6 +462,22 @@ def test_tags_on_an_unlisted_host_does_not_suggest_naming_a_kind(box):
     assert result.returncode == 1
     assert "docker|helm" not in result.stderr
     assert "add it there" in result.stderr
+    assert _calls(box[3]) == []
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["tags", "docker.one.example", "-h"],
+        ["login", "docker.one.example", "--help"],
+        ["pull-secrets", "-n", "apps", "--help"],
+    ],
+)
+def test_misplaced_help_is_not_called_an_unknown_option(box, args):
+    result = _run(args, box[3])
+    assert result.returncode == 2
+    assert f"put '{args[-1]}' right after the command" in result.stderr
+    assert "unknown option" not in result.stderr
     assert _calls(box[3]) == []
 
 
@@ -413,29 +495,39 @@ def test_a_second_kind_is_a_usage_error(box, args):
     result = _run(args, box[3])
     assert result.returncode == 2
     assert result.stdout == ""
-    assert f"run 'registry {args[0]}'" in result.stderr
+    assert f"run 'credctl {args[0]}'" in result.stderr
     assert _calls(box[3]) == []
 
 
 @pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh not installed")
 @pytest.mark.parametrize(
     ("line", "second_kind"),
-    [("registry hosts helm do", "docker"), ("registry login docker he", "helm")],
+    [("credctl hosts helm do", "docker"), ("credctl login docker he", "helm")],
 )
 def test_completion_offers_one_kind_only(box, line, second_kind):
-    env = {**box[3], "PATH": f"{REGISTRY.parent}:/usr/bin:/bin", "XDG_CONFIG_HOME": str(box[2] / ".config")}
+    env = {**box[3], "PATH": f"{CREDCTL.parent}:/usr/bin:/bin", "XDG_CONFIG_HOME": str(box[2] / ".config")}
     screen = tab(box[0] / "zsh-home", line, COMPLETION.parent, env=env)
     assert f"{line.rsplit(' ', 1)[0]} {second_kind}" not in screen
     assert "bad option" not in screen
 
 
 @pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh not installed")
-@pytest.mark.parametrize("line", ["registry login docker cha", "registry pull-secrets cha"])
+@pytest.mark.parametrize("line", ["credctl login docker cha", "credctl pull-secrets cha"])
 def test_completion_leaves_out_helm_hosts_where_docker_hosts_belong(box, line):
-    env = {**box[3], "PATH": f"{REGISTRY.parent}:/usr/bin:/bin", "XDG_CONFIG_HOME": str(box[2] / ".config")}
+    env = {**box[3], "PATH": f"{CREDCTL.parent}:/usr/bin:/bin", "XDG_CONFIG_HOME": str(box[2] / ".config")}
     screen = tab(box[0] / "zsh-home", line, COMPLETION.parent, env=env)
     assert line in screen
     assert "charts.example" not in screen
+
+
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh not installed")
+@pytest.mark.parametrize("line", ["credctl tags cha", "credctl login cha", "credctl pull-secrets cha"])
+def test_completion_shows_why_there_are_no_hosts(box, line):
+    conf = box[2] / ".config/dotfiles/credctl.conf"
+    conf.rename(conf.with_name("registries.conf"))
+    env = {**box[3], "PATH": f"{CREDCTL.parent}:/usr/bin:/bin", "XDG_CONFIG_HOME": str(box[2] / ".config")}
+    screen = tab(box[0] / "zsh-home", line, COMPLETION.parent, env=env)
+    assert "no registry list" in screen
 
 
 @pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh not installed")
@@ -447,17 +539,17 @@ def test_completion_file_parses_in_zsh():
 @pytest.mark.parametrize(
     ("line", "completed"),
     [
-        ("registry hosts do", "registry hosts docker"),
-        ("registry login he", "registry login helm"),
-        ("registry login docker.one.example cha", "registry login docker.one.example charts.example"),
-        ("registry login cha", "registry login charts.example"),
-        ("registry login docker docker.o", "registry login docker docker.one.example"),
-        ("registry tags cha", "registry tags charts.example"),
-        ("registry pull-secrets docker.t", "registry pull-secrets docker.two.example"),
+        ("credctl hosts do", "credctl hosts docker"),
+        ("credctl login he", "credctl login helm"),
+        ("credctl login docker.one.example cha", "credctl login docker.one.example charts.example"),
+        ("credctl login cha", "credctl login charts.example"),
+        ("credctl login docker docker.o", "credctl login docker docker.one.example"),
+        ("credctl tags cha", "credctl tags charts.example"),
+        ("credctl pull-secrets docker.t", "credctl pull-secrets docker.two.example"),
     ],
 )
 def test_completion_offers_the_configured_hosts(box, line, completed):
-    env = {**box[3], "PATH": f"{REGISTRY.parent}:/usr/bin:/bin"}
+    env = {**box[3], "PATH": f"{CREDCTL.parent}:/usr/bin:/bin"}
     screen = tab(box[0] / "zsh-home", line, COMPLETION.parent, env={**env, "XDG_CONFIG_HOME": str(box[2] / ".config")})
     assert completed in screen
     assert "bad option" not in screen
