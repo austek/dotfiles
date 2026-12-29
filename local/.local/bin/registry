@@ -152,6 +152,18 @@ usage_error() {
   exit 2
 }
 
+check_value() {
+  case $2 in
+    '') usage_error "$1 is empty" ;;
+    -*) usage_error "unknown option '$2'" ;;
+    *[[:space:]]*) usage_error "$1 '$2' contains whitespace" ;;
+  esac
+}
+
+check_option_value() {
+  case ${2:-} in '' | -* | *[[:space:]]*) usage_error "$1 needs a value without whitespace or a leading '-'" ;; esac
+}
+
 have_tool() {
   command -v "$1" >/dev/null 2>&1 || { printf '%s: %s is not installed\n' "$PROG" "$1" >&2; return 1; }
 }
@@ -230,8 +242,8 @@ check_target_args() {
   for arg in "$@"; do
     case $arg in
       docker | helm) usage_error "$command takes one kind, before the hosts; run '$PROG $command' for every host" ;;
-      -*) usage_error "unknown option '$arg'" ;;
     esac
+    check_value HOST "$arg"
   done
 }
 
@@ -307,6 +319,8 @@ cmd_check() {
 
 cmd_tags() {
   [ $# -eq 2 ] || usage_error "tags needs HOST and REPOSITORY"
+  check_value HOST "$1"
+  check_value REPOSITORY "$2"
   require_tool curl
   load_credentials
   kind_of "$1" tags >/dev/null
@@ -316,6 +330,8 @@ cmd_tags() {
 
 cmd_repo_add() {
   [ $# -eq 2 ] || usage_error "repo-add needs NAME and URL"
+  check_value NAME "$1"
+  check_value URL "$2"
   require_tool helm
   load_credentials
   printf '%s' "$REG_PASS" | helm repo add --force-update "$1" "$2" --username "$REG_USER" --password-stdin
@@ -361,14 +377,15 @@ parse_pull_secret_options() {
   ACCOUNT=default
   while [ $# -gt 0 ]; do
     case $1 in
-      -n | --namespace) [ $# -ge 2 ] || usage_error "$1 needs a value"; NAMESPACE=$2; shift 2 ;;
-      -a | --account) [ $# -ge 2 ] || usage_error "$1 needs a value"; ACCOUNT=$2; shift 2 ;;
+      -n | --namespace) check_option_value "$@"; NAMESPACE=$2; shift 2 ;;
+      -a | --account) check_option_value "$@"; ACCOUNT=$2; shift 2 ;;
       -*) usage_error "unknown option '$1'" ;;
       *) break ;;
     esac
   done
   for arg in "$@"; do
     case $arg in -*) usage_error "unexpected '$arg'; options go before the hosts" ;; esac
+    check_value HOST "$arg"
   done
   HOSTS=$*
 }

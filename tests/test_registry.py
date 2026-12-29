@@ -300,9 +300,11 @@ def test_a_crlf_config_yields_clean_host_names(box):
     assert _run(["hosts"], box[3]).stdout == "a.example\nb.example\n"
 
 
-def test_help_is_only_recognised_as_the_first_argument(box):
-    _run(["tags", "docker.one.example", "-h"], box[3])
-    assert _calls(box[3]) == ["curl -fsS -K - --max-time 60 https://docker.one.example/v2/-h/tags/list"]
+def test_help_after_a_host_is_a_usage_error_that_prints_the_help(box):
+    result = _run(["tags", "docker.one.example", "-h"], box[3])
+    assert result.returncode == 2
+    assert "Usage: registry tags" in result.stderr
+    assert _calls(box[3]) == []
 
 
 @pytest.mark.skipif(shutil.which("helm", path="/usr/bin:/bin") is not None, reason="helm is installed system-wide")
@@ -366,9 +368,43 @@ def test_a_usage_error_prints_the_help_of_its_command(box, args):
     assert f"Usage: registry {args[0]}" in result.stderr
 
 
+UNUSABLE_VALUES = [
+    ["login", ""],
+    ["login", "docker", ""],
+    ["login", "docker", " "],
+    ["login", "docker", "a.example b.example"],
+    ["login", "docker.one.example", ""],
+    ["check", "helm", ""],
+    ["tags", "", "repo"],
+    ["tags", "docker.one.example", ""],
+    ["tags", "docker.one.example", "--help"],
+    ["tags", "--bogus", "repo"],
+    ["repo-add", "", "https://charts.example"],
+    ["repo-add", "charts", ""],
+    ["repo-add", "--bogus", "https://charts.example"],
+    ["pull-secrets", ""],
+    ["pull-secrets", " "],
+    ["pull-secrets", "docker.one.example", ""],
+    ["pull-secrets", "-n", ""],
+    ["pull-secrets", "-a", ""],
+    ["pull-secrets", "-n", "-a", "robot"],
+    ["pull-secrets", "-n", "a b"],
+    ["pull-secrets", "-a", " "],
+]
+
+
+@pytest.mark.parametrize("args", UNUSABLE_VALUES)
+def test_an_unusable_value_reaches_no_tool(box, args):
+    result = _run(args, box[3])
+    assert result.returncode == 2
+    assert _calls(box[3]) == []
+    assert _stdin(box[3]) == ""
+
+
 @pytest.mark.parametrize(
     "args",
     [
+        *UNUSABLE_VALUES,
         ["hosts", "npm"],
         ["login", "docker", "helm"],
         ["check", "helm", "docker"],
