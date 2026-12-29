@@ -48,6 +48,18 @@ def test_a_systemctl_that_cannot_run_warns(monkeypatch, capsys):
     assert "not executable" in output.out + output.err
 
 
+def test_clear_runs_the_scratchpad_hook():
+    profile = json.loads((ROOT / "claude-profiles/claude_personal.json").read_text())
+    commands = [
+        hook["command"]
+        for group in profile["hooks"]["SessionEnd"]
+        if group["matcher"] == "clear"
+        for hook in group["hooks"]
+    ]
+    assert commands == ['/usr/bin/python3 "$HOME/.claude/hooks/clear_scratchpad.py"']
+    assert (ROOT / "claude/.claude/hooks/clear_scratchpad.py").is_file()
+
+
 def test_the_boot_rule_covers_the_configured_directory():
     profile = json.loads((ROOT / "claude-profiles/claude_personal.json").read_text())
     rule = (ROOT / "claude/.config/user-tmpfiles.d/claude-tmp.conf").read_text().splitlines()[-1].split()

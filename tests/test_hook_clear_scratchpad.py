@@ -1,4 +1,5 @@
 import os
+import shutil
 import subprocess
 import time
 
@@ -68,6 +69,48 @@ def test_a_scratchpad_with_a_file_open_elsewhere_is_kept(scratchpad, tmp_path):
             assert (scratchpad / "target" / "artifact").is_file()
         finally:
             process.kill()
+
+
+def test_a_scratchpad_with_a_running_program_is_kept(scratchpad, tmp_path):
+    program = shutil.copy(shutil.which("sleep"), scratchpad / "sleep")
+    with subprocess.Popen([program, "30"], cwd="/") as process:
+        try:
+            clear(scratchpad, tmp_path)
+            assert (scratchpad / "target" / "artifact").is_file()
+        finally:
+            process.kill()
+
+
+def test_the_tasks_folder_of_the_session_is_kept(scratchpad, tmp_path):
+    tasks = scratchpad.parent / "tasks"
+    tasks.mkdir()
+    (tasks / "job.output").write_text("x")
+    clear(scratchpad, tmp_path)
+    deadline = time.monotonic() + 5
+    while list(scratchpad.parent.iterdir()) != [tasks] and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert list(scratchpad.parent.iterdir()) == [tasks]
+    assert (tasks / "job.output").is_file()
+
+
+def test_a_scratchpad_below_a_symlinked_session_directory_is_kept(scratchpad):
+    session = scratchpad.parent
+    real = session.rename(session.with_name("real-session"))
+    session.symlink_to(real)
+    assert scratchpad.is_dir()
+    assert hook.deletable(payload(scratchpad)) is None
+
+
+def test_a_scratchpad_of_another_user_is_kept(scratchpad):
+    root = scratchpad.parents[2]
+    other = root.rename(root.with_name(f"claude-{os.getuid() + 1}"))
+    assert hook.deletable(payload(other / scratchpad.relative_to(root))) is None
+
+
+@pytest.mark.parametrize("text", ["", "not json", "[]", "null"])
+def test_malformed_input_is_ignored(text, capsys):
+    hook.handle(text)
+    assert capsys.readouterr() == ("", "")
 
 
 def test_read_only_directories_are_deleted_and_symlink_targets_are_untouched(scratchpad, tmp_path):
