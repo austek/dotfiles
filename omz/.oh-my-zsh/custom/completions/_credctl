@@ -9,7 +9,12 @@ _credctl_hosts() {
         kind=${compadd_options[-1]}
         compadd_options[-1]=()
     fi
-    hosts=(${(f)"$(credctl hosts $kind 2>/dev/null)"})
+    local output
+    if ! output=$(credctl hosts $kind 2>&1); then
+        _message -r "$output"
+        return 1
+    fi
+    hosts=(${(f)output})
     hosts=(${hosts//:/\\:})
     _describe -t hosts "${kind:-registry} host" hosts "${compadd_options[@]}"
 }

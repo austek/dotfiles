@@ -114,7 +114,7 @@ def test_an_unreadable_config_does_not_suggest_the_rename(box):
     conf.chmod(0)
     result = _run(["hosts"], box[3])
     assert result.returncode == 1
-    assert str(conf) in result.stderr
+    assert f"cannot read {conf}" in result.stderr
     assert "registries.conf" not in result.stderr
 
 
@@ -465,6 +465,22 @@ def test_tags_on_an_unlisted_host_does_not_suggest_naming_a_kind(box):
     assert _calls(box[3]) == []
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["tags", "docker.one.example", "-h"],
+        ["login", "docker.one.example", "--help"],
+        ["pull-secrets", "-n", "apps", "--help"],
+    ],
+)
+def test_misplaced_help_is_not_called_an_unknown_option(box, args):
+    result = _run(args, box[3])
+    assert result.returncode == 2
+    assert f"put '{args[-1]}' right after the command" in result.stderr
+    assert "unknown option" not in result.stderr
+    assert _calls(box[3]) == []
+
+
 def test_help_for_an_unknown_command_is_a_usage_error(box):
     result = _run(["bogus", "--help"], box[3])
     assert result.returncode == 2
@@ -502,6 +518,16 @@ def test_completion_leaves_out_helm_hosts_where_docker_hosts_belong(box, line):
     screen = tab(box[0] / "zsh-home", line, COMPLETION.parent, env=env)
     assert line in screen
     assert "charts.example" not in screen
+
+
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh not installed")
+@pytest.mark.parametrize("line", ["credctl tags cha", "credctl login cha", "credctl pull-secrets cha"])
+def test_completion_shows_why_there_are_no_hosts(box, line):
+    conf = box[2] / ".config/dotfiles/credctl.conf"
+    conf.rename(conf.with_name("registries.conf"))
+    env = {**box[3], "PATH": f"{CREDCTL.parent}:/usr/bin:/bin", "XDG_CONFIG_HOME": str(box[2] / ".config")}
+    screen = tab(box[0] / "zsh-home", line, COMPLETION.parent, env=env)
+    assert "no registry list" in screen
 
 
 @pytest.mark.skipif(shutil.which("zsh") is None, reason="zsh not installed")

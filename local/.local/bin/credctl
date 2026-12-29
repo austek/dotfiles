@@ -154,10 +154,17 @@ usage_error() {
   exit 2
 }
 
+option_error() {
+  case $1 in
+    -h | --help) usage_error "put '$1' right after the command" ;;
+    *) usage_error "unknown option '$1'" ;;
+  esac
+}
+
 check_value() {
   case $2 in
     '') usage_error "$1 is empty" ;;
-    -*) usage_error "unknown option '$2'" ;;
+    -*) option_error "$2" ;;
     *[[:space:]]*) usage_error "$1 '$2' contains whitespace" ;;
   esac
 }
@@ -179,7 +186,8 @@ conf_lines() {
 }
 
 missing_conf() {
-  [ -n "${REGISTRY_CONF:-}" ] || [ -e "$CONF" ] || [ ! -e "$OLD_CONF" ] || die "no registry list at $CONF; rename $OLD_CONF to $CONF"
+  [ ! -e "$CONF" ] || die "cannot read $CONF; check its permissions"
+  [ -n "${REGISTRY_CONF:-}" ] || [ ! -e "$OLD_CONF" ] || die "no registry list at $CONF; rename $OLD_CONF to $CONF"
   die "no registry list at $CONF; run '$PROG --help' for the format"
 }
 
@@ -386,7 +394,7 @@ parse_pull_secret_options() {
     case $1 in
       -n | --namespace) check_option_value "$@"; NAMESPACE=$2; shift 2 ;;
       -a | --account) check_option_value "$@"; ACCOUNT=$2; shift 2 ;;
-      -*) usage_error "unknown option '$1'" ;;
+      -*) option_error "$1" ;;
       *) break ;;
     esac
   done

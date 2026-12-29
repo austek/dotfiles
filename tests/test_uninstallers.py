@@ -383,6 +383,20 @@ def test_a_live_user_binary_is_not_a_stale_link(tmp_path):
     assert path.read_text() == "mine"
 
 
+def test_a_user_binary_symlink_to_a_live_file_is_not_a_stale_link(tmp_path):
+    t = make(tmp_path)
+    action = un.StaleLink(un.UserBinary("registry"))
+    target = tmp_path / "other-tool"
+    target.write_text("mine")
+    path = tmp_path / ".local/bin/registry"
+    path.parent.mkdir(parents=True)
+    path.symlink_to(target)
+    assert un.is_present(t, action) is False
+    un.remove_action(t, action)
+    assert path.is_symlink()
+    assert path.read_text() == "mine"
+
+
 def test_pending_lists_only_registered_names_with_something_present(tmp_path):
     t = make(tmp_path, Machine({("uv", "tool", "list"): (0, "")}))
     assert un.pending(t, ["serena", "nope"]) == ()
