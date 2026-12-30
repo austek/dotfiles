@@ -87,11 +87,125 @@ def test_a_coderabbit_installed_elsewhere_is_left_alone(tmp_path, monkeypatch):
 
 
 def test_an_auditr_not_installed_by_pipx_is_left_alone(tmp_path, monkeypatch):
-    on_path(monkeypatch, auditr="/x/auditr", pipx="/usr/bin/pipx")
-    machine = Machine(outputs={("/x/auditr", "version"): "auditr 0.0.1\n"})
+    binary = str(local_bin(tmp_path, "auditr"))
+    on_path(monkeypatch, auditr=binary, pipx="/usr/bin/pipx")
+    machine = Machine(outputs={(binary, "version"): "auditr 0.0.1\n"})
     t, _ = make(tmp_path, machine)
     tool_upgrades.upgrade_tools(t, {"auditr"})
     assert not machine.ran("pipx")
+
+
+def linked(tmp_path, tool):
+    """A pipx install as it looks on PATH: a link in `~/.local/bin` into the venv."""
+    real = executable(tmp_path / f".local/share/pipx/venvs/{tool}/bin/{tool}")
+    link = tmp_path / ".local/bin" / tool
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(real)
+    return str(link)
+
+
+def test_a_linked_pipx_ruff_is_upgraded(tmp_path, monkeypatch):
+    on_path(monkeypatch, ruff=linked(tmp_path, "ruff"), pipx="/usr/bin/pipx")
+    machine = Machine()
+    t, _ = make(tmp_path, machine)
+    tool_upgrades.upgrade_tools(t, {"ruff"})
+    assert machine.ran("pipx", "upgrade", "--quiet", "ruff")
+
+
+def test_a_linked_pipx_auditr_is_upgraded(tmp_path, monkeypatch):
+    binary = linked(tmp_path, "auditr")
+    on_path(monkeypatch, auditr=binary, pipx="/usr/bin/pipx")
+    machine = Machine(outputs={(binary, "version"): "auditr 0.0.1\n"})
+    t, _ = make(tmp_path, machine)
+    tool_upgrades.upgrade_tools(t, {"auditr"})
+    assert machine.ran("pipx", "install")
+
+
+def test_a_global_pipx_ruff_is_left_alone(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    home.mkdir()
+    binary = str(executable(tmp_path / "opt/pipx/venvs/ruff/bin/ruff"))
+    on_path(monkeypatch, ruff=binary, pipx="/usr/bin/pipx")
+    machine = Machine()
+    t, _ = make(home, machine)
+    tool_upgrades.upgrade_tools(t, {"ruff"})
+    assert machine.commands == []
+    assert "Leaving it" in capsys.readouterr().out
+
+
+def test_an_auditr_with_an_unreadable_version_is_reported(tmp_path, monkeypatch, capsys):
+    assert not auditr(tmp_path, monkeypatch, "unknown").ran("pipx")
+    assert "Could not read the installed auditr version" in capsys.readouterr().out
+
+
+def rustup(tmp_path):
+    return str(executable(tmp_path / ".cargo/bin/rustup"))
+
+
+def test_the_stable_rust_toolchain_is_updated(tmp_path):
+    path = rustup(tmp_path)
+    machine = Machine()
+    t, _ = make(tmp_path, machine)
+    tool_upgrades.upgrade_tools(t, set())
+    assert machine.ran(path, "update", "stable")
+
+
+def test_a_missing_stable_toolchain_is_not_installed_by_an_upgrade(tmp_path):
+    path = rustup(tmp_path)
+    machine = Machine(fail=[(path, "component")])
+    t, _ = make(tmp_path, machine)
+    tool_upgrades.upgrade_tools(t, set())
+    assert not machine.ran(path, "update")
+
+
+def test_a_failed_cargo_audit_update_gives_the_command(tmp_path, monkeypatch, capsys):
+    local_bin(tmp_path, "cargo-audit")
+    on_path(monkeypatch, cargo="/usr/bin/cargo")
+    machine = Machine(outputs={("cargo", "--version"): "cargo 1.93.0\n"}, fail=[("/usr/bin/cargo", "install")])
+    t, _ = make(tmp_path, machine)
+    tool_upgrades.upgrade_tools(t, {"cargo-audit"})
+    assert "Run it manually: cargo install" in capsys.readouterr().err
+
+
+def test_a_failed_rtk_update_gives_the_address(tmp_path, monkeypatch, capsys):
+    on_path(monkeypatch, rtk=str(local_bin(tmp_path, "rtk")))
+    t, _ = make(tmp_path, Machine(fail=[("sh",)]))
+    tool_upgrades.upgrade_tools(t, set())
+    assert tool_upgrades.claude_tools.RTK_INSTALL_URL in capsys.readouterr().err
+
+
+def test_a_failed_caveman_install_does_not_set_up_the_engine(tmp_path, monkeypatch):
+    on_path(monkeypatch, caveman="/x/caveman", npm="/x/npm")
+    machine = Machine(fail=[("npm",)])
+    t, _ = make(tmp_path, machine)
+    tool_upgrades.upgrade_tools(t, set())
+    assert not machine.ran("/x/caveman", "setup")
+
+
+def test_a_dry_run_leaves_every_other_tool_alone(tmp_path, monkeypatch, capsys):
+    local_bin(tmp_path, "cargo-audit")
+    auditr_link = linked(tmp_path, "auditr")
+    on_path(
+        monkeypatch, auditr=auditr_link, ruff=linked(tmp_path, "ruff"), pipx="/usr/bin/pipx",
+        rtk=str(local_bin(tmp_path, "rtk")),
+    )
+    machine = Machine(outputs={(auditr_link, "version"): "auditr 0.0.1\n"})
+    t, downloads = make(tmp_path, machine, dry_run=True)
+    tool_upgrades.upgrade_tools(t, {"ruff", "auditr", "cargo-audit"})
+    assert downloads == []
+    assert [c for c in machine.commands if c[0] not in (auditr_link, "dpkg")] == []
+    out = capsys.readouterr().out
+    assert all(f"Would {what}" in out for what in ("update ruff", "upgrade auditr", "update cargo-audit", "update the rtk"))
+
+
+def test_the_sdkman_script_runs_selfupdate_under_bash(tmp_path):
+    marker = tmp_path / "ran"
+    init = tmp_path / ".sdkman/bin/sdkman-init.sh"
+    init.parent.mkdir(parents=True)
+    init.write_text(f'sdk() {{ echo "$@" >> "{marker}"; }}\n')
+    t, _ = make(tmp_path, run_command)
+    tool_upgrades.upgrade_tools(t, {"sdkman"})
+    assert "selfupdate" in marker.read_text()
 
 
 def test_a_caveman_outside_the_active_npm_is_left_alone(tmp_path, monkeypatch):
@@ -136,7 +250,7 @@ def test_a_garbled_updater_does_not_abort_the_rest(tmp_path, monkeypatch, capsys
     t, _ = make(tmp_path, run)
     tool_upgrades.upgrade_tools(t, {"coderabbit", "sdkman"})
     assert "bash" in ran
-    assert "An update could not run" in capsys.readouterr().err
+    assert "Could not update coderabbit" in capsys.readouterr().err
 
 
 def test_a_global_pipx_auditr_is_left_alone(tmp_path, monkeypatch):

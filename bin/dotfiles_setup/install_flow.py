@@ -214,7 +214,7 @@ def build_steps(inputs: FlowInputs, packages: frozenset[str], changes: RollbackL
         ("strip_snap_from_system_path", lambda: system_steps.strip_snap_from_system_path(ctx)),
         ("configure_apt_sources", lambda: apt_sources.configure_apt_sources(ctx)),
         ("enable_apt_components", lambda: apt_components.enable_multiverse(ctx)),
-        ("install_tools", lambda: tools.install_tools(t, packages)),
+        ("install_tools", lambda: tools.install_tools(t, packages, changes)),
         ("install_user_binaries", lambda: tools.install_user_binaries(t, packages, changes, inputs.upgrade)),
         ("link_user_tools", lambda: user_links.link_user_tools(t, packages, changes)),
         ("install_ghostty_terminfo", lambda: terminfo.install_ghostty_terminfo(t, inputs.dotfiles_dir / terminfo.SOURCE_RELATIVE, changes)),

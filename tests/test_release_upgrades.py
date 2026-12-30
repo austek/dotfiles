@@ -1,3 +1,4 @@
+import http.client
 import io
 import tarfile
 import zipfile
@@ -5,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 from dotfiles_setup import release_installers as ri
+from dotfiles_setup import tools
 from dotfiles_setup.log import Logger
 from dotfiles_setup.tooling import Tooling, run_command
 
@@ -174,9 +176,10 @@ def test_a_failed_uvx_write_leaves_uv_old_so_the_next_upgrade_retries(tmp_path):
     uv = managed(tmp_path, "uv")
     uv.with_name("uvx").mkdir()
     payload = archive("targz", ["uv-x86_64/uv", "uv-x86_64/uvx"])
-    t, _ = make(tmp_path, probe(uv, "uv", "0.0.1"), payload=payload)
+    t, downloads = make(tmp_path, probe(uv, "uv", "0.0.1"), payload=payload)
     ri.upgrade_user_releases(t, {"uv"})
     assert uv.read_text() == "old"
+    assert len(downloads) == 1
 
 
 def test_upgrade_leaves_a_uvx_link_to_another_copy(tmp_path):
@@ -215,6 +218,155 @@ def test_sonarqube_cli_installs_into_its_own_tree(tmp_path, monkeypatch):
     ri.install_release(t, dict(ri.RELEASE_SPECS)["sonarqube-cli"])
     assert downloads == [ri.SPEC_DATA["sonarqube-cli"].download_url]
     assert sonar_path(tmp_path).stat().st_mode & 0o777 == 0o755
+
+
+def test_upgrade_repairs_a_broken_sonar_while_another_copy_is_on_path(tmp_path, monkeypatch):
+    broken = executable(sonar_path(tmp_path))
+    broken.chmod(0o644)
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    t, downloads = make(tmp_path, Probe())
+    ri.upgrade_user_releases(t, {"sonarqube-cli"})
+    assert downloads == [ri.SPEC_DATA["sonarqube-cli"].download_url]
+
+
+def test_a_fresh_sonar_install_is_tracked_for_rollback(tmp_path, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    entries = []
+    tracker = SimpleNamespace(track=lambda entry, *, dry_run: entries.append(entry))
+    t, _ = make(tmp_path, Probe())
+    tools.install_tools(t, {"sonarqube-cli"}, tracker)
+    tracked = [e.split("|")[0] for e in entries]
+    assert tracked == [f"BIN_INSTALLED:{path}" for path in (sonar_path(tmp_path), pin_file(tmp_path))]
+
+
+def pin_file(tmp_path):
+    return sonar_path(tmp_path).with_name("pinned-version")
+
+
+@pytest.mark.parametrize(("build", "fetched"), [("1", 1), (None, 0)])
+def test_a_sonar_pin_that_changes_only_the_build_is_applied(tmp_path, build, fetched):
+    executable(sonar_path(tmp_path))
+    version = ".".join(ri.SPEC_DATA["sonarqube-cli"].version.split(".")[:3])
+    if build:
+        pin_file(tmp_path).write_text(f"{version}.{build}")
+    t, downloads = make(tmp_path, sonar_probe(tmp_path, version))
+    ri.upgrade_user_releases(t, {"sonarqube-cli"})
+    assert len(downloads) == fetched
+
+
+@pytest.mark.parametrize(
+    "error", [http.client.IncompleteRead(b""), OSError("disk full"), UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad")],
+)
+def test_a_failed_upgrade_is_logged_and_the_next_one_still_runs(tmp_path, capsys, error):
+    machine = probe(managed(tmp_path, "yq"), "yq", "4.0.0")
+    managed(tmp_path, "helm")
+
+    def run(argv, **kwargs):
+        if argv[0].endswith("helm"):
+            return SimpleNamespace(returncode=0, stdout="v0.0.1\n", stderr="")
+        return machine(argv, **kwargs)
+
+    attempts = []
+
+    def download(url, dest):
+        attempts.append(url)
+        raise error
+
+    t = Tooling(Logger(dry_run=False, verbosity=1), tmp_path, run=run, download=download)
+    ri.upgrade_user_releases(t, {"helm", "yq"})
+    assert len(attempts) == 2
+    assert "helm" in capsys.readouterr().err
+
+
+def test_unreadable_version_output_does_not_stop_the_upgrade(tmp_path, capsys):
+    managed(tmp_path, "helm")
+
+    def run(argv, **kwargs):
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "bad byte")
+
+    t, downloads = make(tmp_path, run)
+    ri.upgrade_user_releases(t, {"helm"})
+    assert downloads == []
+    assert "bad byte" in capsys.readouterr().out
+
+
+def test_upgrade_swaps_the_toolbox_folder_without_writing_over_running_files(tmp_path):
+    root = toolbox(tmp_path, "1.0.0.1")
+    running = tmp_path / "running"
+    running.hardlink_to(root / "bin/jetbrains-toolbox")
+    t, _ = make(tmp_path, Probe(), payload=archive("targz", ["tb/bin/jetbrains-toolbox"]))
+    ri.upgrade_user_releases(t, {"jetbrains-toolbox"})
+    assert running.read_text() == "old"
+    assert (root / "bin/jetbrains-toolbox").read_text() == "new"
+    assert sorted(p.name for p in root.iterdir()) == ["bin", "state.json"]
+
+
+def ijhttp_upgrade(tmp_path, launcher):
+    machine = Probe([str(launcher), "--version"], "IntelliJ HTTP Client 2025.1\nBuild: 251.1.1\n")
+    t, _ = make(tmp_path, machine, payload=archive("zip", ["ijhttp/ijhttp", "ijhttp/lib/new.jar"]))
+    ri.upgrade_user_releases(t, {"ijhttp"})
+
+
+def test_a_failed_ijhttp_swap_keeps_the_old_install_and_says_why(tmp_path, monkeypatch, capsys):
+    launcher = executable(tmp_path / ".local/share/ijhttp/ijhttp")
+
+    def fail(self, target):
+        raise OSError("swap refused")
+
+    monkeypatch.setattr("pathlib.Path.replace", fail)
+    ijhttp_upgrade(tmp_path, launcher)
+    assert launcher.read_text() == "old"
+    assert "swap refused" in capsys.readouterr().err
+
+
+def test_a_symlinked_ijhttp_folder_is_left_alone(tmp_path, capsys):
+    real = executable(tmp_path / "mine/ijhttp")
+    tree = tmp_path / ".local/share/ijhttp"
+    tree.parent.mkdir(parents=True)
+    tree.symlink_to(real.parent)
+    ijhttp_upgrade(tmp_path, tree / "ijhttp")
+    assert tree.is_symlink()
+    assert real.read_text() == "old"
+    assert [p.name for p in tree.parent.iterdir()] == ["ijhttp"]
+    assert "symlink" in capsys.readouterr().err
+
+
+def test_a_sonar_whose_pin_cannot_be_written_is_still_tracked(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    pin_file(tmp_path).mkdir(parents=True)
+    entries = []
+    tracker = SimpleNamespace(track=lambda entry, *, dry_run: entries.append(entry))
+    t, _ = make(tmp_path, Probe())
+    tools.install_tools(t, {"sonarqube-cli"}, tracker)
+    assert [e.split("|")[0] for e in entries] == [f"BIN_INSTALLED:{sonar_path(tmp_path)}"]
+    assert "pinned-version" in capsys.readouterr().out
+
+
+def test_a_failed_swap_leaves_no_staged_copy(tmp_path, monkeypatch):
+    launcher = executable(tmp_path / ".local/share/ijhttp/ijhttp")
+
+    def fail(self, target):
+        raise OSError("swap refused")
+
+    monkeypatch.setattr("pathlib.Path.replace", fail)
+    ijhttp_upgrade(tmp_path, launcher)
+    assert [p.name for p in launcher.parent.parent.iterdir()] == ["ijhttp"]
+
+
+def test_a_swap_keeps_a_backup_you_made_beside_the_tree(tmp_path):
+    launcher = executable(tmp_path / ".local/share/ijhttp/ijhttp")
+    backups = [executable(launcher.parent.with_name(f"ijhttp.{suffix}") / "keep") for suffix in ("old", "new")]
+    ijhttp_upgrade(tmp_path, launcher)
+    assert launcher.read_text() == "new"
+    assert all(backup.exists() for backup in backups)
+
+
+def test_a_wanted_tool_installed_elsewhere_is_reported(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("shutil.which", lambda name: f"/usr/bin/{name}")
+    t, downloads = make(tmp_path, Probe())
+    ri.upgrade_user_releases(t, {"yq"})
+    assert downloads == []
+    assert "/usr/bin/yq" in capsys.readouterr().out
 
 
 def test_upgrade_fetches_the_pin_over_an_older_sonar(tmp_path):
