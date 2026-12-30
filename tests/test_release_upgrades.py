@@ -411,6 +411,25 @@ def test_a_symlinked_toolbox_folder_is_left_alone(tmp_path, capsys):
     assert "symlink" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("folder", "launcher"),
+    [
+        pytest.param("sonarqube-cli/bin", "sonar", id="bin-folder"),
+        pytest.param("sonarqube-cli", "bin/sonar", id="parent-folder"),
+    ],
+)
+def test_a_symlinked_sonar_folder_is_left_alone(tmp_path, capsys, folder, launcher):
+    real = executable(tmp_path / "mine" / launcher)
+    link = tmp_path / ".local/share" / folder
+    link.parent.mkdir(parents=True)
+    link.symlink_to(tmp_path / "mine")
+    t, _ = make(tmp_path, sonar_probe(tmp_path, "1.11.0"))
+    ri.upgrade_user_releases(t, {"sonarqube-cli"})
+    assert real.read_text() == "old"
+    assert [p.name for p in real.parent.iterdir()] == ["sonar"]
+    assert "symlink" in capsys.readouterr().err
+
+
 def test_a_swap_keeps_a_backup_you_made_beside_the_tree(tmp_path):
     launcher = executable(tmp_path / ".local/share/ijhttp/ijhttp")
     backups = [executable(launcher.parent.with_name(f"ijhttp.{suffix}") / "keep") for suffix in ("old", "new")]

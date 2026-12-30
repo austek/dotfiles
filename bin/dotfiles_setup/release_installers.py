@@ -365,6 +365,10 @@ def _sonar_installed(t: Tooling) -> bool:
 
 def _sonar_install(t: Tooling, _temp_dir: Path, artifact: Path, resolved: Resolved) -> bool:
     target = sonar_binary(t.home)
+    linked = next((folder for folder in (target.parent, target.parent.parent) if folder.is_symlink()), None)
+    if linked:
+        t.logger.error(f"Could not write {target}: {linked} is a symlink to another copy")
+        return False
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         install_executable(artifact, target)
