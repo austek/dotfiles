@@ -51,3 +51,8 @@ def test_a_legacy_checkout_is_not_read(tmp_path):
     (tmp_path / ".dotfiles-private" / "git").mkdir(parents=True)
     (tmp_path / ".dotfiles-private" / "git" / "gitconfig-work").write_text("[user]\n\temail = legacy@example.com\n")
     assert _work_email(tmp_path, None) == ""
+
+
+def test_the_overlay_email_wins_over_the_local_file(tmp_path):
+    (tmp_path / ".gitconfig.local").write_text("[user]\n\temail = local@example.com\n")
+    assert _work_email(tmp_path, "overlay@example.com") == "overlay@example.com"

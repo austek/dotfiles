@@ -3,9 +3,6 @@
 	autocrlf = input
 	hooksPath = ~/.git-hooks
 
-[include]
-	path = ~/.gitconfig.local
-
 [init]
 	defaultBranch = main
 
@@ -29,6 +26,10 @@
 
 [tag]
     gpgSign = true
+
+# Git keeps the last value it reads, so this must stay below the defaults it can override.
+[include]
+	path = ~/.gitconfig.local
 
 [includeIf "hasconfig:remote.*.url:https://github.com/collibra/**"]
     path = ~/.dotfiles-overlay/git/gitconfig-work
