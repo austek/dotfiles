@@ -36,6 +36,8 @@ case $state in
           '(-y --yes)'{-y,--yes}'[apply without asking to continue after the plan]' \
           '(--no-system)--system[always run the sudo steps]' \
           '(--system)--no-system[skip the sudo steps]' \
+          '(--no-remote-control)--remote-control[run a Claude Remote Control session at boot]' \
+          '(--remote-control)--no-remote-control[remove the boot Remote Control session]' \
           '(-h --help)'{-h,--help}'[show help message]'
         ;;
       propose)

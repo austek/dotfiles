@@ -32,6 +32,7 @@ class MachineState:
     created_at: str
     updated_at: str
     optouts_migrated: bool = False
+    remote_control: bool | None = None
 
 
 def load_state(path: Path | None = None) -> MachineState | None:

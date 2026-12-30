@@ -38,7 +38,6 @@ from dotfiles_setup.plan import (
 )
 from dotfiles_setup.plan_confirm import confirm_plan
 from dotfiles_setup.plan_types import StepPlan
-from dotfiles_setup.presets import Preset
 from dotfiles_setup.result import Err, Ok, Result
 from dotfiles_setup.step_plans import build_step_plans
 from dotfiles_setup.transcript import Transcript, open_transcript
@@ -52,8 +51,9 @@ def _log_install_failure(logger: Logger, result: InstallResult) -> None:
     logger.error(result.stdout or f"The install failed with exit code {result.returncode}. See output above.")
 
 
-def _sync_foothold(logger: Logger, preset: Preset, path_entries: tuple[str, ...]) -> None:
-    foothold.sync_footholds(logger, preset.footholds, path_entries)
+def _wants_remote_control(args: argparse.Namespace, plan: _Install) -> bool:
+    saved = plan.prior.remote_control if plan.prior else None
+    return foothold.wants_remote_control(args.remote_control, saved, foothold.is_installed())
 
 
 def _refuses_worktree(args: argparse.Namespace, env: Env) -> bool:
@@ -205,9 +205,10 @@ def _finish_install(
         logger, claude_settings, settings_file=env.claude_home / SETTINGS_FILE,
     )
     doctor_cmd.report_after_apply(inputs.t, inputs.packages, env, dry_run=args.dry_run)
-    _sync_foothold(logger, plan.preset, path_entries)
+    remote_control = _wants_remote_control(args, plan)
+    foothold.sync_footholds(logger, remote_control, path_entries)
     claude_tmpdir.enable_boot_cleanup(logger, claude_settings)
-    if not (args.dry_run or _persist(logger, env, plan, inputs)):
+    if not (args.dry_run or _persist(logger, env, plan, inputs, remote_control=remote_control)):
         return PERSIST_FAILED_EXIT_CODE
     if not args.dry_run:
         update_stamp.record_apply(logger, env.home, env.clock())

@@ -71,6 +71,15 @@ def _add_install_flags(install_p: argparse.ArgumentParser) -> None:
         "--no-system", dest="system", action="store_const", const="never",
         help="Skip the sudo steps and run only the user-level ones.",
     )
+    remote_g = install_p.add_mutually_exclusive_group()
+    remote_g.add_argument(
+        "--remote-control", dest="remote_control", action="store_const", const=True,
+        help="Run a Claude Remote Control session at boot, and save that answer for this machine.",
+    )
+    remote_g.add_argument(
+        "--no-remote-control", dest="remote_control", action="store_const", const=False,
+        help="Remove the boot session, and save that answer for this machine.",
+    )
     install_p.add_argument(
         "--upgrade",
         action="store_true",
@@ -171,7 +180,7 @@ def _build_foothold_command_parser(foothold_sub: Any, name: str, summary: str, d
 
 def _build_foothold_parser(sub: Any) -> None:
     foothold_p = sub.add_parser(
-        "foothold", help="manage the Claude remote footholds of this machine's saved preset"
+        "foothold", help="manage this machine's Claude Remote Control session"
     )
     foothold_sub = foothold_p.add_subparsers(dest="foothold_command", metavar="foothold-command", required=True)
     for name, summary, done in _FOOTHOLD_COMMANDS:

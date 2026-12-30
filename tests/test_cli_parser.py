@@ -103,6 +103,19 @@ def test_foothold_requires_subcommand():
         parser.parse_args(["foothold"])
 
 
+@pytest.mark.parametrize(("flags", "expected"), [
+    ([], None), (["--remote-control"], True), (["--no-remote-control"], False),
+])
+def test_apply_takes_the_remote_control_answer(flags, expected):
+    assert build_arg_parser().parse_args(["apply", *flags]).remote_control is expected
+
+
+def test_apply_rejects_both_remote_control_answers():
+    with pytest.raises(SystemExit) as error:
+        build_arg_parser().parse_args(["apply", "--remote-control", "--no-remote-control"])
+    assert error.value.code == 2
+
+
 def test_env_now_iso_uses_clock():
     env = Env(clock=lambda: datetime(2030, 1, 2, tzinfo=UTC))
     assert env.now_iso() == "2030-01-02T00:00:00+00:00"

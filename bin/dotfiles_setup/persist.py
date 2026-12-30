@@ -13,6 +13,7 @@ from dotfiles_setup.result import Err, Ok, Result
 
 def _save_state(
     env: Env, plan: _Install, applied: tuple[str, ...], overlay_root: str | None, *, migrated: bool,
+    remote_control: bool,
 ) -> None:
     prior = plan.prior
     state.save_state(state.MachineState(
@@ -24,25 +25,29 @@ def _save_state(
         created_at=prior.created_at if prior else env.now_iso(),
         updated_at=env.now_iso(),
         optouts_migrated=migrated,
+        remote_control=remote_control,
     ), state.state_file(env.state_dir))
 
 
-def _persist(logger: Logger, env: Env, plan: _Install, inputs: install_flow.FlowInputs) -> bool:
+def _persist(
+    logger: Logger, env: Env, plan: _Install, inputs: install_flow.FlowInputs, *, remote_control: bool,
+) -> bool:
     """Writes the migration, the state and the other presets' backups; False when any of them failed."""
     written = _write_migration(logger, plan)
     applied, overlay_root = _saved_applied(inputs, plan)
     if isinstance(written, Err):
         applied = _Prior(plan.prior, plan.preset.name, plan.overlay_root).applied() or ()
-    if not _state_saved(logger, env, plan, (applied, overlay_root), written):
+    if not _state_saved(logger, env, plan, (applied, overlay_root), written, remote_control=remote_control):
         return False
     return isinstance(written, Ok) and _retire_other_presets(logger, plan)
 
 
 def _state_saved(
     logger: Logger, env: Env, plan: _Install, saved: tuple[tuple[str, ...], str | None], written: Result[Path | None],
+    *, remote_control: bool,
 ) -> bool:
     try:
-        _save_state(env, plan, *saved, migrated=isinstance(written, Ok))
+        _save_state(env, plan, *saved, migrated=isinstance(written, Ok), remote_control=remote_control)
     except OSError as error:
         logger.error(f"Could not save the install state to {state.state_file(env.state_dir)}: {error}.")
         match written:
