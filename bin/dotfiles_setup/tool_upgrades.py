@@ -72,7 +72,11 @@ def _move_auditr_to_pin(t: Tooling, binary: str) -> None:
     pin = post_apt_installers.AUDITR_VERSION
     if installed is None:
         t.logger.warn("Could not read the installed auditr version. Skipping upgrade.")
-    elif _is_older(t, installed, pin) and not dry_run_all(t, f"Would upgrade auditr to {pin}."):
+        return
+    older = _is_older(t, installed, pin)
+    if older is None:
+        t.logger.warn(f"Could not compare auditr v{installed} with the pinned v{pin}. Skipping upgrade.")
+    elif older and not dry_run_all(t, f"Would upgrade auditr to {pin}."):
         post_apt_installers._pipx_install_auditr(t, "--force")
 
 
@@ -130,8 +134,14 @@ def _update_caveman(t: Tooling) -> None:
         t.logger.info(f"caveman at {caveman} has no npm beside it. Leaving it.")
         return
     env = {**env, "PATH": f"{home_dir}:{env['PATH']}"}
-    if _update(t, "caveman CLI", CAVEMAN_UPDATE, env):
+    if _update(t, "caveman CLI", [*CAVEMAN_UPDATE, *_caveman_prefix(home_dir.parent)], env):
         _update(t, "caveman proxy engine", [caveman, "setup", "--install"], env)
+
+
+def _caveman_prefix(prefix: Path) -> list[str]:
+    """`--prefix` arguments that override a configured npm prefix; empty when `prefix` does not hold the package, as with version-manager shims."""
+    package = claude_tools.CAVEMAN_INSTALL[-1]
+    return ["--prefix", str(prefix)] if (prefix / "lib/node_modules" / package).is_dir() else []
 
 
 PACKAGE_UPDATERS = (
@@ -151,7 +161,10 @@ def _run_updater(t: Tooling, update: Callable[[Tooling], None]) -> None:
 
 
 def upgrade_tools(t: Tooling, package_names: Collection[str]) -> None:
-    """Rust, rtk and caveman are not tied to a preset package: every machine that has them gets the update."""
+    """Rust, rtk and caveman are not tied to a preset package: every machine that has them gets the update.
+
+    Rust goes first, because a new cargo-audit can need the new compiler.
+    """
     wanted = [update for package, update in PACKAGE_UPDATERS if package in package_names]
-    for update in (*wanted, _update_rust, _update_rtk, _update_caveman):
+    for update in (_update_rust, *wanted, _update_rtk, _update_caveman):
         _run_updater(t, update)

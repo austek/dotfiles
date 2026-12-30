@@ -12,7 +12,7 @@ import tempfile
 import zipfile
 import zlib
 from collections.abc import Callable, Collection
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -152,10 +152,13 @@ def _track_file(t: Tooling, target: Path | None, changes: RollbackLog | None) ->
     def record() -> None:
         if changes is None or target is None:
             return
-        digest = hashlib.sha256(target.read_bytes()).hexdigest()
-        changes.track(f"BIN_INSTALLED:{target}|{digest}", dry_run=t.logger.dry_run)
+        changes.track(f"BIN_INSTALLED:{target}|{_sha256(target)}", dry_run=t.logger.dry_run)
 
     return record
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _fetch_and_install(
@@ -287,7 +290,12 @@ def _jetbrains_install(t: Tooling, temp_dir: Path, _artifact: Path, _resolved: R
     if binary is None:
         t.logger.error("Could not find jetbrains-toolbox binary in archive.")
         return False
-    return _try_replace_tree(t, binary.parent, _jetbrains_binary(t.home))
+    launcher = _jetbrains_binary(t.home)
+    toolbox = launcher.parent.parent
+    if toolbox.is_symlink():
+        t.logger.error(f"Could not replace {launcher.parent}: {toolbox} is a symlink to another copy")
+        return False
+    return _try_replace_tree(t, binary.parent, launcher)
 
 
 def _ijhttp_launcher(home: Path) -> Path:
@@ -320,6 +328,7 @@ def _replace_tree(source: Path, installed_launcher: Path) -> None:
     if tree.is_symlink():
         raise OSError(f"{tree} is a symlink to another copy")
     staging, old = (tree.with_name(f".{tree.name}.dfctl-{kind}") for kind in ("new", "old"))
+    _restore_tree(tree, old)
     for leftover in (staging, old):
         shutil.rmtree(leftover, ignore_errors=True)
     try:
@@ -332,14 +341,18 @@ def _replace_tree(source: Path, installed_launcher: Path) -> None:
 
 
 def _swap(staging: Path, tree: Path, old: Path) -> None:
-    if tree.exists():
-        tree.rename(old)
     try:
+        if tree.exists():
+            tree.rename(old)
         staging.replace(tree)
-    except OSError:
-        if old.exists():
-            old.rename(tree)
+    except BaseException:
+        _restore_tree(tree, old)
         raise
+
+
+def _restore_tree(tree: Path, old: Path) -> None:
+    if old.exists() and not tree.exists():
+        old.rename(tree)
 
 
 def sonar_binary(home: Path) -> Path:
@@ -358,13 +371,14 @@ def _sonar_install(t: Tooling, _temp_dir: Path, artifact: Path, resolved: Resolv
     except OSError as error:
         t.logger.error(f"Could not write {target}: {error}")
         return False
-    _write_sonar_pin(t, target.with_name(SONAR_PIN_FILE), resolved.version.removeprefix("v"))
+    _write_sonar_pin(t, target, resolved.version.removeprefix("v"))
     return True
 
 
-def _write_sonar_pin(t: Tooling, pin: Path, version: str) -> None:
+def _write_sonar_pin(t: Tooling, target: Path, version: str) -> None:
+    pin = target.with_name(SONAR_PIN_FILE)
     try:
-        pin.write_text(version)
+        pin.write_text(f"{version} {_sha256(target)}")
     except OSError as error:
         t.logger.warn(f"Could not write {pin}: {error}")
 
@@ -383,16 +397,17 @@ def _sonar_tracking(t: Tooling, _spec: ReleaseSpec, changes: RollbackLog | None)
 
 
 def _sonar_version(t: Tooling, managed: Path) -> str | None:
-    """The pin file's version when it extends the version `sonar` prints, else the printed version or None.
+    """The pin file's version when it extends the version `sonar` prints and its digest matches the binary, else the printed version or None.
 
     `sonar` prints no build number, so only the pin file holds it.
     """
     printed = probe_version(t, "sonarqube-cli", managed)
     try:
-        recorded = managed.with_name(SONAR_PIN_FILE).read_text().strip()
+        recorded, _, digest = managed.with_name(SONAR_PIN_FILE).read_text().strip().partition(" ")
+        owned = digest == _sha256(managed)
     except (OSError, UnicodeError):
         return printed
-    return recorded if printed and recorded.startswith(f"{printed}.") else printed
+    return recorded if owned and printed and recorded.startswith(f"{printed}.") else printed
 
 
 def _uv_owned(t: Tooling, names: tuple[str, ...]) -> list[str]:
@@ -400,16 +415,21 @@ def _uv_owned(t: Tooling, names: tuple[str, ...]) -> list[str]:
 
 
 def _uv_install(t: Tooling, temp_dir: Path, artifact: Path, resolved: Resolved) -> bool:
+    uvx = user_bin_dir(t) / "uvx"
+    had_uvx = uvx.exists(follow_symlinks=False)
     # `uv` goes last: its version decides whether a later upgrade retries a half-done install.
-    return all(_binary_install(name)(t, temp_dir, artifact, resolved) for name in _uv_owned(t, ("uvx", "uv")))
+    installed = all(_binary_install(name)(t, temp_dir, artifact, resolved) for name in _uv_owned(t, ("uvx", "uv")))
+    if not installed and not had_uvx:
+        _discard(t, uvx)
+    return installed
 
 
 def _uv_installed(t: Tooling) -> bool:
     return shutil.which("uv") is not None or is_executable(user_bin_dir(t) / "uv")
 
 
-def _uv_tracking(t: Tooling, spec: ReleaseSpec, changes: RollbackLog | None) -> Callable[[], None]:
-    records = [_track_binary(t, replace(spec, binary=name), changes) for name in _uv_owned(t, ("uv", "uvx"))]
+def _uv_tracking(t: Tooling, _spec: ReleaseSpec, changes: RollbackLog | None) -> Callable[[], None]:
+    records = [_track_file(t, user_bin_dir(t) / name, changes) for name in _uv_owned(t, ("uv", "uvx"))]
 
     def record() -> None:
         for entry in records:

@@ -138,8 +138,25 @@ def test_an_auditr_with_an_unreadable_version_is_reported(tmp_path, monkeypatch,
     assert "Could not read the installed auditr version" in capsys.readouterr().out
 
 
+def test_an_auditr_version_dpkg_cannot_compare_is_reported(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(tool_upgrades, "_is_older", lambda t, installed, pinned: None)
+    assert not auditr(tmp_path, monkeypatch, "0.0.1").ran("pipx")
+    assert "Could not compare auditr v0.0.1" in capsys.readouterr().out
+
+
 def rustup(tmp_path):
     return str(executable(tmp_path / ".cargo/bin/rustup"))
+
+
+def test_rust_is_updated_before_cargo_audit_is_built(tmp_path, monkeypatch):
+    path = rustup(tmp_path)
+    local_bin(tmp_path, "cargo-audit")
+    on_path(monkeypatch, cargo="/usr/bin/cargo")
+    machine = Machine(outputs={("cargo", "--version"): "cargo 1.93.0\n"})
+    t, _ = make(tmp_path, machine)
+    tool_upgrades.upgrade_tools(t, {"cargo-audit"})
+    ran = [command[:2] for command in machine.commands]
+    assert ran.index([path, "update"]) < ran.index(["/usr/bin/cargo", "install"])
 
 
 def test_the_stable_rust_toolchain_is_updated(tmp_path):
@@ -278,6 +295,16 @@ def test_a_caveman_under_an_older_node_is_updated_with_that_npm(tmp_path, monkey
     t, _ = make(tmp_path, run)
     tool_upgrades.upgrade_tools(t, set())
     assert seen == [("npm", str(older)), (caveman, str(older))]
+
+
+def test_a_caveman_update_stays_in_the_prefix_that_holds_it(tmp_path, monkeypatch):
+    prefix = tmp_path / ".nvm/versions/node/v20.0.0"
+    (prefix / "lib/node_modules/@caveman-ai/cli").mkdir(parents=True)
+    on_path(monkeypatch, caveman=str(prefix / "bin/caveman"), npm=str(prefix / "bin/npm"))
+    machine = Machine()
+    t, _ = make(tmp_path, machine)
+    tool_upgrades.upgrade_tools(t, set())
+    assert machine.ran(*tool_upgrades.CAVEMAN_UPDATE, "--prefix", str(prefix))
 
 
 def test_an_unwanted_tool_is_not_updated(tmp_path, monkeypatch):

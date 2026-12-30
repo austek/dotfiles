@@ -1,3 +1,4 @@
+import hashlib
 import http.client
 import io
 import tarfile
@@ -182,6 +183,13 @@ def test_a_failed_uvx_write_leaves_uv_old_so_the_next_upgrade_retries(tmp_path):
     assert len(downloads) == 1
 
 
+def test_a_half_done_fresh_uv_install_leaves_no_untracked_uvx(tmp_path, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    t, _ = make(tmp_path, Probe(), payload=archive("targz", ["uv-x86_64/uvx"]))
+    ri.install_user_binaries(t, {"uv"})
+    assert list((tmp_path / ".local/bin").iterdir()) == []
+
+
 def test_upgrade_leaves_a_uvx_link_to_another_copy(tmp_path):
     uv = managed(tmp_path, "uv")
     other = executable(tmp_path / "elsewhere/uvx")
@@ -243,15 +251,31 @@ def pin_file(tmp_path):
     return sonar_path(tmp_path).with_name("pinned-version")
 
 
-@pytest.mark.parametrize(("build", "fetched"), [("1", 1), (None, 0)])
-def test_a_sonar_pin_that_changes_only_the_build_is_applied(tmp_path, build, fetched):
+@pytest.mark.parametrize(
+    ("recorded_content", "fetched"),
+    [
+        pytest.param("old", 1, id="record-of-this-binary"),
+        pytest.param("another binary", 0, id="record-of-a-replaced-binary"),
+        pytest.param(None, 0, id="no-record"),
+    ],
+)
+def test_a_sonar_pin_that_changes_only_the_build_is_applied_to_the_recorded_binary(tmp_path, recorded_content, fetched):
     executable(sonar_path(tmp_path))
     version = ".".join(ri.SPEC_DATA["sonarqube-cli"].version.split(".")[:3])
-    if build:
-        pin_file(tmp_path).write_text(f"{version}.{build}")
+    if recorded_content:
+        digest = hashlib.sha256(recorded_content.encode()).hexdigest()
+        pin_file(tmp_path).write_text(f"{version}.1 {digest}")
     t, downloads = make(tmp_path, sonar_probe(tmp_path, version))
     ri.upgrade_user_releases(t, {"sonarqube-cli"})
     assert len(downloads) == fetched
+
+
+def test_a_sonar_install_records_the_full_version_of_the_binary_it_wrote(tmp_path, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
+    pin = ri.SPEC_DATA["sonarqube-cli"].version
+    t, _ = make(tmp_path, sonar_probe(tmp_path, ".".join(pin.split(".")[:3])))
+    ri.install_release(t, dict(ri.RELEASE_SPECS)["sonarqube-cli"])
+    assert ri._sonar_version(t, sonar_path(tmp_path)) == pin
 
 
 @pytest.mark.parametrize(
@@ -351,6 +375,40 @@ def test_a_failed_swap_leaves_no_staged_copy(tmp_path, monkeypatch):
     monkeypatch.setattr("pathlib.Path.replace", fail)
     ijhttp_upgrade(tmp_path, launcher)
     assert [p.name for p in launcher.parent.parent.iterdir()] == ["ijhttp"]
+
+
+def test_an_interrupted_swap_restores_the_old_tree(tmp_path, monkeypatch):
+    launcher = executable(tmp_path / ".local/share/ijhttp/ijhttp")
+
+    def interrupt(self, target):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("pathlib.Path.replace", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        ri._replace_tree(executable(tmp_path / "source/ijhttp", "new").parent, launcher)
+    assert launcher.read_text() == "old"
+    assert [p.name for p in launcher.parent.parent.iterdir()] == ["ijhttp"]
+
+
+def test_a_failed_retry_restores_the_only_copy_a_killed_swap_left(tmp_path):
+    launcher = tmp_path / ".local/share/ijhttp/ijhttp"
+    executable(launcher.parent.with_name(".ijhttp.dfctl-old") / "ijhttp")
+    with pytest.raises(OSError):
+        ri._replace_tree(tmp_path / "missing-source", launcher)
+    assert launcher.read_text() == "old"
+
+
+def test_a_symlinked_toolbox_folder_is_left_alone(tmp_path, capsys):
+    root = toolbox(tmp_path, "1.0.0.1")
+    other = tmp_path / "mine"
+    root.rename(other)
+    root.symlink_to(other)
+    extra = executable(other / "bin/extra")
+    t, _ = make(tmp_path, Probe(), payload=archive("targz", ["tb/bin/jetbrains-toolbox"]))
+    ri.upgrade_user_releases(t, {"jetbrains-toolbox"})
+    assert extra.exists()
+    assert (other / "bin/jetbrains-toolbox").read_text() == "old"
+    assert "symlink" in capsys.readouterr().err
 
 
 def test_a_swap_keeps_a_backup_you_made_beside_the_tree(tmp_path):
