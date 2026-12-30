@@ -137,18 +137,21 @@ def _run_installers(t: Tooling, table: tuple[tuple[str, Installer], ...], packag
     return True
 
 
-def install_tools(t: Tooling, package_names: Collection[str]) -> bool:
-    return _run_installers(t, TOOL_INSTALLERS, package_names)
+def install_tools(t: Tooling, package_names: Collection[str], changes: RollbackLog | None = None) -> bool:
+    # These replace the same-named TOOL_INSTALLERS entries, which record nothing for rollback.
+    releases = dict(release_installers.installers(release_installers.USER_SPECS, changes))
+    table = tuple((name, releases.get(name, installer)) for name, installer in TOOL_INSTALLERS)
+    return _run_installers(t, table, package_names)
 
 
 def install_user_binaries(
     t: Tooling, package_names: Collection[str], changes: RollbackLog | None = None, upgrade: bool = False,
 ) -> bool:
-    """Installs the pinned release binaries into `~/.local/bin`, and with `upgrade` replaces older binaries listed in `UPGRADABLE_BINARIES`."""
+    """Installs the pinned release binaries into `~/.local/bin`, and with `upgrade` replaces older no-sudo releases."""
     if not release_installers.install_user_binaries(t, package_names, changes):
         return False
     if upgrade:
-        release_installers.upgrade_user_binaries(t, package_names)
+        release_installers.upgrade_user_releases(t, package_names)
     return True
 
 

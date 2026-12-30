@@ -89,6 +89,16 @@ LEGACY = {
         "https://download.jetbrains.com/resources/intellij/http-client/263.7307.353/intellij-http-client.zip",
         "ijhttp-263.7307.353.zip", "zip",
     ),
+    "uv": (
+        "uv", "0.13.15",
+        "https://github.com/astral-sh/uv/releases/download/0.13.15/uv-x86_64-unknown-linux-gnu.tar.gz",
+        "uv-0.13.15.tar.gz", "targz",
+    ),
+    "sonarqube-cli": (
+        "SonarQube CLI", "1.15.0.19232",
+        "https://binaries.sonarsource.com/Distribution/sonarqube-cli/1.15.0.19232/linux/sonarqube-cli-1.15.0.19232-linux-x86-64.bin",
+        "sonarqube-cli-1.15.0.19232", "binary",
+    ),
 }
 GOOD = {
     "package": "tool", "name": "Tool", "version": "1.0", "url": "https://example.com/{version}/tool.tgz",

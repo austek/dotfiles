@@ -24,6 +24,7 @@ from dotfiles_setup import (
     stow,
     system_steps,
     terminfo,
+    tool_upgrades,
     tools,
     uninstallers,
     user_links,
@@ -192,6 +193,12 @@ def _upgrade_steps(inputs: FlowInputs, ctx: SystemContext) -> list[Step]:
     return [("report_upgradable", lambda: apt_packages.report_upgradable(ctx))]
 
 
+def _tool_upgrade_steps(inputs: FlowInputs, packages: frozenset[str]) -> list[Step]:
+    if not inputs.upgrade:
+        return []
+    return [("upgrade_tools", lambda: tool_upgrades.upgrade_tools(inputs.t, packages))]
+
+
 def build_steps(inputs: FlowInputs, packages: frozenset[str], changes: RollbackLog) -> list[Step]:
     t = inputs.t
     ctx = SystemContext(t, inputs.dotfiles_dir, packages, changes, inputs.removals, interactive=inputs.interactive)
@@ -207,7 +214,7 @@ def build_steps(inputs: FlowInputs, packages: frozenset[str], changes: RollbackL
         ("strip_snap_from_system_path", lambda: system_steps.strip_snap_from_system_path(ctx)),
         ("configure_apt_sources", lambda: apt_sources.configure_apt_sources(ctx)),
         ("enable_apt_components", lambda: apt_components.enable_multiverse(ctx)),
-        ("install_tools", lambda: tools.install_tools(t, packages)),
+        ("install_tools", lambda: tools.install_tools(t, packages, changes)),
         ("install_user_binaries", lambda: tools.install_user_binaries(t, packages, changes, inputs.upgrade)),
         ("link_user_tools", lambda: user_links.link_user_tools(t, packages, changes)),
         ("install_ghostty_terminfo", lambda: terminfo.install_ghostty_terminfo(t, inputs.dotfiles_dir / terminfo.SOURCE_RELATIVE, changes)),
@@ -232,6 +239,7 @@ def build_steps(inputs: FlowInputs, packages: frozenset[str], changes: RollbackL
         ("uninstall_tools", lambda: _uninstall_tools(inputs)),
         ("uninstall_system_tools", lambda: _uninstall_system_tools(inputs)),
         ("configure_claude_tools", lambda: claude_tools.configure_claude_tools(t)),
+        *_tool_upgrade_steps(inputs, packages),
         ("report_stale_copies", lambda: stale_copies.report_stale_copies(t, stale_copies.managed_names(packages))),
         ("change_shell", lambda: desktop_defaults.change_shell(t)),
         ("set_default_terminal", lambda: desktop_defaults.set_default_terminal(t)),

@@ -160,15 +160,16 @@ def test_a_cached_deb_that_differs_from_its_digest_is_replaced_by_a_fresh_downlo
 
 def test_a_vendor_script_that_differs_from_its_digest_never_runs(tmp_path, capsys):
     machine = Machine()
-    t = tooling(tmp_path, machine, {vi.UV.url: "0" * 64})
-    assert vi.install_vendor(t, vi.UV) is None
+    t = tooling(tmp_path, machine, {vi.CODERABBIT.url: "0" * 64})
+    assert vi.install_vendor(t, vi.CODERABBIT) is None
     assert machine.commands == []
-    assert f"digest mismatch for {vi.UV.url}" in capsys.readouterr().err
+    assert f"digest mismatch for {vi.CODERABBIT.url}" in capsys.readouterr().err
 
 
-def test_a_vendor_script_with_the_recorded_digest_runs(tmp_path):
+def test_a_vendor_script_with_the_recorded_digest_runs(tmp_path, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda name: None)
     machine = Machine()
-    vi.install_vendor(tooling(tmp_path, machine, {vi.UV.url: DIGEST}), vi.UV)
+    vi.install_vendor(tooling(tmp_path, machine, {vi.CODERABBIT.url: DIGEST}), vi.CODERABBIT)
     assert machine.commands[0][0] == "sh"
 
 
@@ -191,7 +192,7 @@ def test_every_pinned_github_bin_has_a_recorded_digest():
 
 
 @pytest.mark.parametrize("url", [
-    vi.CODERABBIT.url, vi.SONARQUBE_CLI.url, vi.UV.url, claude_tools.RTK_INSTALL_URL,
+    vi.CODERABBIT.url, claude_tools.RTK_INSTALL_URL,
     post_apt_installers.RUSTUP_INIT_URL, tools.SDKMAN_URL, tools.OMZ_URL, tools.NVM_FALLBACK_URL,
 ])
 def test_every_vendor_installer_script_has_a_recorded_digest(url):

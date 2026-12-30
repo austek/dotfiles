@@ -46,12 +46,13 @@ def violations(home: Path, before: set[Path]) -> list[str]:
     return sorted(str(p.relative_to(home)) for p in created if not allowed(p.relative_to(home)))
 
 
-def tarball(member: str) -> bytes:
+def tarball(*members: str) -> bytes:
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
-        info = tarfile.TarInfo(member)
-        info.size, info.mode = 3, 0o755
-        archive.addfile(info, io.BytesIO(b"bin"))
+        for member in members:
+            info = tarfile.TarInfo(member)
+            info.size, info.mode = 3, 0o755
+            archive.addfile(info, io.BytesIO(b"bin"))
     return buffer.getvalue()
 
 
@@ -72,6 +73,8 @@ def payload_for(spec: ri.ReleaseSpec) -> bytes:
         return zipball("aws/install" if spec.binary == "aws" else spec.binary)
     if spec.kind == "binary":
         return b"\x7fELF"
+    if spec.binary == "uv":
+        return tarball("uv", "uvx")
     return tarball(spec.binary or "jetbrains-toolbox")
 
 
@@ -197,8 +200,10 @@ INSTALLERS: dict[str, tuple[Callable[[tools.Tooling], object], Callable[[Machine
     "sdkman": (dict(tools.TOOL_INSTALLERS)["sdkman"], ran_script_with("bash")),
     "nvm": (dict(tools.TOOL_INSTALLERS)["nvm"], ran_script_with("bash")),
     "coderabbit": (dict(tools.TOOL_INSTALLERS)["coderabbit"], ran_script_with("sh")),
-    "sonarqube-cli": (dict(tools.TOOL_INSTALLERS)["sonarqube-cli"], ran_script_with("bash")),
-    "uv": (dict(tools.TOOL_INSTALLERS)["uv"], ran_script_with("sh")),
+    "sonarqube-cli": (
+        dict(tools.TOOL_INSTALLERS)["sonarqube-cli"],
+        lambda machine, home: ri.sonar_binary(home).is_file(),
+    ),
     "ruff": (dict(post_apt_installers.POST_APT_INSTALLERS)["ruff"], user_bin_has("ruff")),
     "auditr": (dict(post_apt_installers.POST_APT_INSTALLERS)["auditr"], user_bin_has("auditr")),
     "cargo-audit": (dict(post_apt_installers.POST_APT_INSTALLERS)["cargo-audit"], user_bin_has("cargo-audit")),

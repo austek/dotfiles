@@ -12,6 +12,7 @@ from dotfiles_setup import checksums, tools
 from dotfiles_setup import deb_helpers as dh
 from dotfiles_setup import release_installers as ri
 from dotfiles_setup.log import Logger
+from dotfiles_setup.release_versions import probe_version
 
 LAZYDOCKER_URL = (
     "https://github.com/jesseduffield/lazydocker/releases/download/v0.25.2/lazydocker_0.25.2_Linux_x86_64.tar.gz"
@@ -51,12 +52,13 @@ def test_upgrade_skips_a_non_x86_64_machine(tmp_path, monkeypatch):
     assert not machine.ran("sudo")
 
 
-def tarball(member):
+def tarball(*members):
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
-        info = tarfile.TarInfo(member)
-        info.size = 3
-        archive.addfile(info, io.BytesIO(b"bin"))
+        for member in members:
+            info = tarfile.TarInfo(member)
+            info.size = 3
+            archive.addfile(info, io.BytesIO(b"bin"))
     return buffer.getvalue()
 
 
@@ -130,6 +132,8 @@ def payload_for(spec):
         return ijhttp_zip(("ijhttp/ijhttp", 0o755), ("ijhttp/lib/client.jar", 0o644))
     if spec.kind == "zip":
         return zipball(spec.binary, 0o755)
+    if spec.name == "uv":
+        return tarball("uv", "uvx")
     return tarball(spec.name)
 
 
@@ -138,6 +142,8 @@ def installed(spec, machine, home):
         return machine.ran("sudo", "dpkg", "-i")
     if spec is ri.AWSCLI:
         return any(command[0].endswith("aws/install") for command in machine.commands)
+    if spec.name == "SonarQube CLI":
+        return ri.sonar_binary(home).exists()
     if spec.binary:
         return (home / ".local" / "bin" / spec.binary).exists()
     if spec is ri.IJHTTP:
@@ -666,7 +672,7 @@ def test_chip_install_failure_warns_and_continues(tmp_path, capsys):
 def test_upgrade_installs_the_chip_pin_over_an_older_binary(tmp_path, managed_chip):
     machine = ChipMachine("0.0.60\nCollibra MCP Server 0.0.60\n", managed_chip)
     t, downloads = make(tmp_path, machine, payload=b"new")
-    ri.upgrade_user_binaries(t, {"chip"})
+    ri.upgrade_user_releases(t, {"chip"})
     assert downloads == [chip_url(ri.SPEC_DATA["chip"].version)]
     assert machine.ran("dpkg", "--compare-versions", "0.0.60", "lt", ri.SPEC_DATA["chip"].version)
     assert managed_chip.read_bytes() == b"new"
@@ -677,7 +683,7 @@ def test_upgrade_installs_the_chip_pin_over_an_older_binary(tmp_path, managed_ch
 def test_upgrade_leaves_a_chip_at_or_above_the_pin(tmp_path, managed_chip, installed):
     machine = ChipMachine(installed, managed_chip, fail=NOT_OLDER)
     t, downloads = make(tmp_path, machine)
-    ri.upgrade_user_binaries(t, {"chip"})
+    ri.upgrade_user_releases(t, {"chip"})
     assert downloads == []
     assert not machine.ran("sudo")
 
@@ -686,7 +692,7 @@ def test_upgrade_reads_the_managed_chip_not_a_stale_one_on_path(tmp_path, manage
     monkeypatch.setattr("shutil.which", lambda name: str(tmp_path / "local" / "chip"))
     machine = ChipMachine("0.1.0", managed_chip, fail=NOT_OLDER)
     t, downloads = make(tmp_path, machine)
-    ri.upgrade_user_binaries(t, {"chip"})
+    ri.upgrade_user_releases(t, {"chip"})
     assert downloads == []
     assert not machine.ran("sudo")
     assert not machine.ran("chip")
@@ -695,9 +701,9 @@ def test_upgrade_reads_the_managed_chip_not_a_stale_one_on_path(tmp_path, manage
 def test_upgrade_skips_chip_when_it_is_not_installed_or_not_wanted(tmp_path, managed_chip):
     machine = ChipMachine("0.0.1", managed_chip)
     t, downloads = make(tmp_path, machine)
-    ri.upgrade_user_binaries(t, set())
+    ri.upgrade_user_releases(t, set())
     managed_chip.unlink()
-    ri.upgrade_user_binaries(t, {"chip"})
+    ri.upgrade_user_releases(t, {"chip"})
     assert downloads == []
     assert not machine.ran(str(managed_chip))
 
@@ -719,7 +725,7 @@ def test_upgrade_installs_the_bw_pin_from_its_zip_over_an_older_binary(tmp_path)
             return result
 
     t, downloads = make(tmp_path, BwMachine(), payload=payload.getvalue())
-    ri.upgrade_user_binaries(t, {"bw"})
+    ri.upgrade_user_releases(t, {"bw"})
     assert downloads == [ri.SPEC_DATA["bw"].download_url]
     assert managed.read_text() == "new"
     assert os.access(managed, os.X_OK)
@@ -752,7 +758,7 @@ def test_upgrade_installs_the_okta_aws_cli_pin_from_its_tarball_over_an_older_bi
     managed = managed_binary(tmp_path, "okta-aws-cli")
     machine = VersionMachine(managed, "okta-aws-cli version 2.5.0\n")
     t, downloads = make(tmp_path, machine, payload=tarball("okta-aws-cli"))
-    ri.upgrade_user_binaries(t, {"okta-aws-cli"})
+    ri.upgrade_user_releases(t, {"okta-aws-cli"})
     assert downloads == [ri.SPEC_DATA["okta-aws-cli"].download_url]
     assert machine.ran("dpkg", "--compare-versions", "2.5.0", "lt", ri.SPEC_DATA["okta-aws-cli"].version)
     assert managed.read_bytes() == b"bin"
@@ -765,10 +771,10 @@ def test_upgrade_installs_the_okta_aws_cli_pin_from_its_tarball_over_an_older_bi
     ("0.0.60\nCollibra MCP Server 0.0.60\n", "0.0.60"),
     ("\n", None),
 ])
-def test_the_version_probe_reads_the_last_word_of_the_first_line(tmp_path, stdout, version):
+def test_the_version_probe_finds_the_dotted_version(tmp_path, stdout, version):
     managed = managed_binary(tmp_path, "tool")
     t, _ = make(tmp_path, VersionMachine(managed, stdout))
-    assert ri._binary_version(t, "tool") == version
+    assert probe_version(t, "tool", managed) == version
 
 
 def test_install_tools_without_upgrade_skips_an_installed_zoom(tmp_path):
@@ -799,14 +805,14 @@ def test_user_stage_tools_never_run_the_sudo_release_installers(tmp_path):
 def test_release_installers_run_after_the_script_installers(tmp_path):
     names = [name for name, _ in tools.TOOL_INSTALLERS]
     assert names == [
-        "oh-my-zsh", "sdkman", "nvm", "jetbrains-toolbox", "ijhttp", "coderabbit", "sonarqube-cli", "uv",
+        "oh-my-zsh", "sdkman", "nvm", "jetbrains-toolbox", "ijhttp", "sonarqube-cli", "coderabbit",
     ]
     assert [name for name, _ in tools.SYSTEM_TOOL_INSTALLERS] == ["zoom"]
 
 
 BINARY_PACKAGES = (
     "lazydocker", "istioctl", "awscli", "zizmor", "chip", "okta-aws-cli", "kubectl", "helm", "flux", "kubeconform",
-    "cargo-deny", "sops", "kind", "actionlint", "gitleaks", "yq", "bw",
+    "cargo-deny", "sops", "kind", "actionlint", "gitleaks", "yq", "bw", "uv",
 )
 
 
@@ -864,7 +870,7 @@ def test_a_binary_replaces_an_older_copy_atomically_and_leaves_no_temp_file(tmp_
     (user_bin(tmp_path) / "chip").write_bytes(b"old")
     (user_bin(tmp_path) / "chip").chmod(0o755)
     t, _ = make(tmp_path, ChipMachine("0.0.1", user_bin(tmp_path) / "chip"), payload=b"new")
-    ri.upgrade_user_binaries(t, {"chip"})
+    ri.upgrade_user_releases(t, {"chip"})
     assert (user_bin(tmp_path) / "chip").read_bytes() == b"new"
     assert [p.name for p in user_bin(tmp_path).iterdir()] == ["chip"]
 
@@ -1009,7 +1015,7 @@ def test_the_upgrade_ignores_a_legacy_copy_when_there_is_no_user_level_binary(tm
     monkeypatch.setattr("shutil.which", lambda name, path=None: str(legacy / "chip"))
     machine = ChipMachine("0.0.1", legacy / "chip")
     t, downloads = make(tmp_path, machine)
-    ri.upgrade_user_binaries(t, {"chip"})
+    ri.upgrade_user_releases(t, {"chip"})
     assert downloads == []
     assert not machine.ran(str(legacy / "chip"))
 
@@ -1063,7 +1069,7 @@ def test_upgrade_replaces_an_older_user_level_chip(tmp_path):
     (user_bin(tmp_path) / "chip").chmod(0o755)
     machine = ChipMachine("0.0.60", user_bin(tmp_path) / "chip")
     t, downloads = make(tmp_path, machine, payload=b"new")
-    ri.upgrade_user_binaries(t, {"chip"})
+    ri.upgrade_user_releases(t, {"chip"})
     assert downloads == [chip_url(ri.SPEC_DATA["chip"].version)]
     assert machine.ran("dpkg", "--compare-versions", "0.0.60", "lt", ri.SPEC_DATA["chip"].version)
     assert not machine.ran("sudo")
@@ -1099,7 +1105,7 @@ def test_an_executable_managed_binary_counts_as_installed_and_is_skipped(tmp_pat
 def test_upgrade_repairs_a_non_executable_managed_binary(tmp_path):
     path = plain_chip(tmp_path, 0o644)
     t, downloads = make(tmp_path, Machine(), payload=b"new")
-    ri.upgrade_user_binaries(t, {"chip"})
+    ri.upgrade_user_releases(t, {"chip"})
     assert len(downloads) == 1
     assert path.read_bytes() == b"new"
     assert path.stat().st_mode & 0o777 == 0o755
@@ -1118,7 +1124,7 @@ def test_upgrade_never_downgrades_a_user_level_chip(tmp_path):
     (user_bin(tmp_path) / "chip").chmod(0o755)
     machine = ChipMachine("9.9.9", user_bin(tmp_path) / "chip", fail=NOT_OLDER)
     t, downloads = make(tmp_path, machine)
-    ri.upgrade_user_binaries(t, {"chip"})
+    ri.upgrade_user_releases(t, {"chip"})
     assert downloads == []
     assert (user_bin(tmp_path) / "chip").read_bytes() == b"newer"
 

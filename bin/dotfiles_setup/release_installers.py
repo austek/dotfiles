@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import platform
 import re
 import shutil
-import subprocess
 import tarfile
 import tempfile
 import zipfile
@@ -25,6 +25,7 @@ from dotfiles_setup.deb_helpers import (
 )
 from dotfiles_setup.fsutil import install_executable, link_executable
 from dotfiles_setup.release_specs import SpecData, load_specs
+from dotfiles_setup.release_versions import probe_version, state_file_version
 from dotfiles_setup.result import Err, Ok
 from dotfiles_setup.rollback import RollbackLog
 from dotfiles_setup.tooling import Tooling, dry_run_all
@@ -32,11 +33,12 @@ from dotfiles_setup.tooling import Tooling, dry_run_all
 MSG_CONTINUING_SETUP = "Continuing with setup..."
 SUPPORTED_ARCH = "x86_64"
 SYSTEM_BIN_DIR = Path("/usr/local/bin")
-VERSION_PROBE_TIMEOUT_SECONDS = 10
 SPECS_FILE = Path(__file__).resolve().parent.parent.parent / "packages" / "release_specs.json"
 EXTRACT_ERRORS = (
     tarfile.TarError, zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError, OSError,
 )
+UPGRADE_ERRORS = (OSError, UnicodeError, http.client.HTTPException)
+SONAR_PIN_FILE = "pinned-version"
 
 
 @dataclass(frozen=True)
@@ -142,14 +144,21 @@ def _unpack(t: Tooling, spec: ReleaseSpec, artifact: Path, temp_dir: Path) -> bo
 
 
 def _track_binary(t: Tooling, spec: ReleaseSpec, changes: RollbackLog | None) -> Callable[[], None]:
+    target = None if spec.binary is None else user_bin_dir(t) / spec.binary
+    return _track_file(t, target, changes)
+
+
+def _track_file(t: Tooling, target: Path | None, changes: RollbackLog | None) -> Callable[[], None]:
     def record() -> None:
-        if changes is None or spec.binary is None:
+        if changes is None or target is None:
             return
-        target = user_bin_dir(t) / spec.binary
-        digest = hashlib.sha256(target.read_bytes()).hexdigest()
-        changes.track(f"BIN_INSTALLED:{target}|{digest}", dry_run=t.logger.dry_run)
+        changes.track(f"BIN_INSTALLED:{target}|{_sha256(target)}", dry_run=t.logger.dry_run)
 
     return record
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _fetch_and_install(
@@ -192,6 +201,10 @@ def install_release(t: Tooling, spec: ReleaseSpec, changes: RollbackLog | None =
     if spec.is_installed(t):
         t.logger.info(f"{spec.name} is already installed. Skipping.")
         return
+    _install_pin(t, spec, changes)
+
+
+def _install_pin(t: Tooling, spec: ReleaseSpec, changes: RollbackLog | None = None) -> None:
     if not _supported_arch(t, spec):
         return
     resolved = spec.resolve(t)
@@ -277,14 +290,12 @@ def _jetbrains_install(t: Tooling, temp_dir: Path, _artifact: Path, _resolved: R
     if binary is None:
         t.logger.error("Could not find jetbrains-toolbox binary in archive.")
         return False
-    target = _jetbrains_binary(t.home).parent
-    try:
-        target.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(binary.parent, target, dirs_exist_ok=True)
-        (target / "jetbrains-toolbox").chmod(0o755)
-    except OSError:
+    launcher = _jetbrains_binary(t.home)
+    toolbox = launcher.parent.parent
+    if toolbox.is_symlink():
+        t.logger.error(f"Could not replace {launcher.parent}: {toolbox} is a symlink to another copy")
         return False
-    return True
+    return _try_replace_tree(t, binary.parent, launcher)
 
 
 def _ijhttp_launcher(home: Path) -> Path:
@@ -296,13 +307,139 @@ def _ijhttp_install(t: Tooling, temp_dir: Path, _artifact: Path, _resolved: Reso
     if launcher is None:
         t.logger.error("Could not find the ijhttp launcher and its lib directory in the archive.")
         return False
-    target = _ijhttp_launcher(t.home)
+    return _try_replace_tree(t, launcher.parent, _ijhttp_launcher(t.home))
+
+
+def _try_replace_tree(t: Tooling, source: Path, installed_launcher: Path) -> bool:
     try:
-        shutil.copytree(launcher.parent, target.parent, dirs_exist_ok=True)
-        target.chmod(0o755)
-    except OSError:
+        _replace_tree(source, installed_launcher)
+    except OSError as error:
+        t.logger.error(f"Could not replace {installed_launcher.parent}: {error}")
         return False
     return True
+
+
+def _replace_tree(source: Path, installed_launcher: Path) -> None:
+    """Replaces the launcher's tree with a copy of `source` and restores the old tree when the swap fails.
+
+    Raises OSError when the tree is a symlink or the copy or swap fails.
+    """
+    tree = installed_launcher.parent
+    if tree.is_symlink():
+        raise OSError(f"{tree} is a symlink to another copy")
+    staging, old = (tree.with_name(f".{tree.name}.dfctl-{kind}") for kind in ("new", "old"))
+    _restore_tree(tree, old)
+    for leftover in (staging, old):
+        shutil.rmtree(leftover, ignore_errors=True)
+    try:
+        shutil.copytree(source, staging)
+        (staging / installed_launcher.name).chmod(0o755)
+        _swap(staging, tree, old)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    shutil.rmtree(old, ignore_errors=True)
+
+
+def _swap(staging: Path, tree: Path, old: Path) -> None:
+    try:
+        if tree.exists():
+            tree.rename(old)
+        staging.replace(tree)
+    except BaseException:
+        _restore_tree(tree, old)
+        raise
+
+
+def _restore_tree(tree: Path, old: Path) -> None:
+    if old.exists() and not tree.exists():
+        old.rename(tree)
+
+
+def sonar_binary(home: Path) -> Path:
+    return home / ".local/share/sonarqube-cli/bin/sonar"
+
+
+def _sonar_installed(t: Tooling) -> bool:
+    return shutil.which("sonar") is not None or is_executable(sonar_binary(t.home))
+
+
+def _sonar_install(t: Tooling, _temp_dir: Path, artifact: Path, resolved: Resolved) -> bool:
+    target = sonar_binary(t.home)
+    linked = next((folder for folder in (target.parent, target.parent.parent) if folder.is_symlink()), None)
+    if linked:
+        t.logger.error(f"Could not write {target}: {linked} is a symlink to another copy")
+        return False
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        install_executable(artifact, target)
+    except OSError as error:
+        t.logger.error(f"Could not write {target}: {error}")
+        return False
+    _write_sonar_pin(t, target, resolved.version.removeprefix("v"))
+    return True
+
+
+def _write_sonar_pin(t: Tooling, target: Path, version: str) -> None:
+    pin = target.with_name(SONAR_PIN_FILE)
+    try:
+        pin.write_text(f"{version} {_sha256(target)}")
+    except OSError as error:
+        t.logger.warn(f"Could not write {pin}: {error}")
+
+
+def _sonar_tracking(t: Tooling, _spec: ReleaseSpec, changes: RollbackLog | None) -> Callable[[], None]:
+    target = sonar_binary(t.home)
+    pin = target.with_name(SONAR_PIN_FILE)
+    record_binary, record_pin = (_track_file(t, path, changes) for path in (target, pin))
+
+    def record() -> None:
+        record_binary()
+        if pin.is_file():
+            record_pin()
+
+    return record
+
+
+def _sonar_version(t: Tooling, managed: Path) -> str | None:
+    """The pin file's version when it extends the version `sonar` prints and its digest matches the binary, else the printed version or None.
+
+    `sonar` prints no build number, so only the pin file holds it.
+    """
+    printed = probe_version(t, "sonarqube-cli", managed)
+    try:
+        recorded, _, digest = managed.with_name(SONAR_PIN_FILE).read_text().strip().partition(" ")
+        owned = digest == _sha256(managed)
+    except (OSError, UnicodeError):
+        return printed
+    return recorded if owned and printed and recorded.startswith(f"{printed}.") else printed
+
+
+def _uv_owned(t: Tooling, names: tuple[str, ...]) -> list[str]:
+    return [name for name in names if name != "uvx" or not _is_foreign_link(t, user_bin_dir(t) / name)]
+
+
+def _uv_install(t: Tooling, temp_dir: Path, artifact: Path, resolved: Resolved) -> bool:
+    uvx = user_bin_dir(t) / "uvx"
+    had_uvx = uvx.exists(follow_symlinks=False)
+    # `uv` goes last: its version decides whether a later upgrade retries a half-done install.
+    installed = all(_binary_install(name)(t, temp_dir, artifact, resolved) for name in _uv_owned(t, ("uvx", "uv")))
+    if not installed and not had_uvx:
+        _discard(t, uvx)
+    return installed
+
+
+def _uv_installed(t: Tooling) -> bool:
+    return shutil.which("uv") is not None or is_executable(user_bin_dir(t) / "uv")
+
+
+def _uv_tracking(t: Tooling, _spec: ReleaseSpec, changes: RollbackLog | None) -> Callable[[], None]:
+    records = [_track_file(t, user_bin_dir(t) / name, changes) for name in _uv_owned(t, ("uv", "uvx"))]
+
+    def record() -> None:
+        for entry in records:
+            entry()
+
+    return record
 
 
 def _deb_installed(package: str) -> Callable[[Tooling], bool]:
@@ -349,9 +486,12 @@ CUSTOM_BEHAVIOR: dict[str, tuple[Callable[[Tooling], bool], Callable[[Tooling, P
     "jetbrains-toolbox": (lambda t: is_executable(_jetbrains_binary(t.home)), _jetbrains_install),
     "ijhttp": (lambda t: is_executable(_ijhttp_launcher(t.home)), _ijhttp_install),
     "awscli": (_user_bin_installed("aws"), _awscli_install),
+    "sonarqube-cli": (_sonar_installed, _sonar_install),
+    "uv": (_uv_installed, _uv_install),
 }
-CUSTOM_BINARY_NAMES = {"awscli": "aws"}
-CUSTOM_TRACKING = {"awscli": _awscli_tracking}
+# None keeps a release with its own tree out of the `~/.local/bin` installs.
+CUSTOM_BINARY_NAMES: dict[str, str | None] = {"awscli": "aws", "sonarqube-cli": None}
+CUSTOM_TRACKING = {"awscli": _awscli_tracking, "uv": _uv_tracking, "sonarqube-cli": _sonar_tracking}
 
 
 def _behavior(data: SpecData) -> tuple[Callable[[Tooling], bool], Callable[[Tooling, Path, Path, Resolved], bool]]:
@@ -390,50 +530,35 @@ USER_SPECS = tuple((p, s) for p, s in RELEASE_SPECS if p not in PRIVILEGED_PACKA
 SYSTEM_SPECS = tuple((p, s) for p, s in RELEASE_SPECS if p in PRIVILEGED_PACKAGES)
 
 
-def _installers(specs: tuple[tuple[str, ReleaseSpec], ...]) -> tuple[tuple[str, Callable[[Tooling], None]], ...]:
-    return tuple((package, lambda t, spec=spec: install_release(t, spec)) for package, spec in specs)
+def installers(
+    specs: tuple[tuple[str, ReleaseSpec], ...], changes: RollbackLog | None = None,
+) -> tuple[tuple[str, Callable[[Tooling], None]], ...]:
+    return tuple((package, lambda t, spec=spec: install_release(t, spec, changes)) for package, spec in specs)
 
 
-USER_RELEASE_INSTALLERS = _installers(USER_SPECS)
-SYSTEM_RELEASE_INSTALLERS = _installers(SYSTEM_SPECS)
+USER_RELEASE_INSTALLERS = installers(USER_SPECS)
+SYSTEM_RELEASE_INSTALLERS = installers(SYSTEM_SPECS)
 _SPECS = dict(RELEASE_SPECS)
 LAZYDOCKER, ZOOM, JETBRAINS_TOOLBOX = (_SPECS[p] for p in ("lazydocker", "zoom", "jetbrains-toolbox"))
 ISTIOCTL, AWSCLI, ZIZMOR = (_SPECS[p] for p in ("istioctl", "awscli", "zizmor"))
 CHIP, IJHTTP = _SPECS["chip"], _SPECS["ijhttp"]
 UPGRADABLE_DEBS: tuple[tuple[str, ReleaseSpec], ...] = (("zoom", ZOOM),)
-UPGRADABLE_BINARIES: tuple[tuple[str, ReleaseSpec], ...] = tuple(
-    (package, _SPECS[package]) for package in ("chip", "bw", "okta-aws-cli")
-)
-
-
-def _binary_version(t: Tooling, binary: str) -> str | None:
-    """Last word of the first `--version` line of `~/.local/bin/<binary>`, without a leading `v`.
-
-    None when the file is not an executable file, or the probe times out, cannot start, exits non-zero or prints nothing.
-    """
-    managed = user_bin_dir(t) / binary
-    if not is_executable(managed):
-        return None
-    try:
-        result = t.run([str(managed), "--version"], capture_output=True, text=True, timeout=VERSION_PROBE_TIMEOUT_SECONDS)
-    except (subprocess.TimeoutExpired, OSError):
-        return None
-    lines = (result.stdout or "").strip().splitlines() if result.returncode == 0 else []
-    return lines[0].split()[-1].removeprefix("v") if lines else None
 
 
 def upgrade_release(t: Tooling, spec: ReleaseSpec, installed: str | None) -> None:
     if installed is None or not _supported_arch(t, spec):
         return
     resolved = spec.resolve(t)
-    older = _is_older(t, installed, resolved.version)
+    pinned = resolved.version.removeprefix("v")
+    # A tool may print fewer parts than the pin, such as a version without its build number.
+    older = _is_older(t, installed, ".".join(pinned.split(".")[:len(installed.split("."))]))
     if older is None:
-        t.logger.warn(f"Could not compare {spec.name} v{installed} with the pinned v{resolved.version}. Skipping upgrade.")
+        t.logger.warn(f"Could not compare {spec.name} v{installed} with the pinned v{pinned}. Skipping upgrade.")
         return
     if not older:
-        t.logger.info(f"{spec.name} v{installed} is not older than the pinned v{resolved.version}. Skipping.")
+        t.logger.info(f"{spec.name} v{installed} is not older than the pinned v{pinned}. Skipping.")
         return
-    if dry_run_all(t, f"Would upgrade {spec.name} from v{installed} to v{resolved.version}"):
+    if dry_run_all(t, f"Would upgrade {spec.name} from v{installed} to v{pinned}"):
         return
     with tempfile.TemporaryDirectory() as temp_dir:
         _fetch_and_install(t, spec, resolved, Path(temp_dir))
@@ -472,16 +597,59 @@ def install_user_binaries(
     return True
 
 
-def upgrade_user_binaries(t: Tooling, package_names: Collection[str]) -> None:
-    """Installs the pin of each wanted upgradable binary whose installed version is older, never a downgrade. A managed file that is not executable cannot report a version, so it is replaced with the pin."""
-    for package, spec in UPGRADABLE_BINARIES:
+def _managed_path(t: Tooling, package: str, spec: ReleaseSpec) -> Path:
+    """Where this repo puts the release; copies installed elsewhere are never upgraded."""
+    if spec.binary:
+        return user_bin_dir(t) / spec.binary
+    trees = {"jetbrains-toolbox": _jetbrains_binary, "ijhttp": _ijhttp_launcher, "sonarqube-cli": sonar_binary}
+    return trees[package](t.home)
+
+
+def _installed_version(t: Tooling, package: str, managed: Path) -> str | None:
+    if package == "jetbrains-toolbox":
+        return state_file_version(managed.parent.parent / "state.json")
+    if package == "sonarqube-cli":
+        return _sonar_version(t, managed)
+    return probe_version(t, package, managed)
+
+
+def _is_foreign_link(t: Tooling, managed: Path) -> bool:
+    """True for a symlink that resolves outside `~/.local/aws-cli`."""
+    return managed.is_symlink() and not managed.resolve().is_relative_to((t.home / ".local/aws-cli").resolve())
+
+
+def _report_other_copy(t: Tooling, spec: ReleaseSpec, managed: Path) -> None:
+    other = shutil.which(managed.name)
+    if other:
+        t.logger.info(f"{spec.name} at {other} was not installed by dfctl. Leaving it.")
+
+
+def _upgrade_managed(t: Tooling, package: str, spec: ReleaseSpec) -> None:
+    managed = _managed_path(t, package, spec)
+    if not managed.is_file():
+        _report_other_copy(t, spec, managed)
+        return
+    if _is_foreign_link(t, managed):
+        t.logger.info(f"{managed} is a link to another copy. Leaving it.")
+        return
+    if not is_executable(managed):
+        _install_pin(t, spec)
+        return
+    installed = _installed_version(t, package, managed)
+    if installed is None:
+        t.logger.warn(f"Could not read the installed {spec.name} version. Skipping upgrade.")
+    upgrade_release(t, spec, installed)
+
+
+def upgrade_user_releases(t: Tooling, package_names: Collection[str]) -> None:
+    """Installs the pin of each wanted no-sudo release whose installed version is older, never a downgrade. A managed file that is not executable cannot report a version, so it is replaced with the pin. A failed release is logged and the others still upgrade."""
+    for package, spec in (*USER_BINARY_SPECS, *USER_SPECS):
         if package not in package_names:
             continue
-        managed = user_bin_dir(t) / (SPEC_DATA[package].binary or package)
-        if managed.is_file() and not is_executable(managed):
-            install_release(t, spec)
-        else:
-            upgrade_release(t, spec, _binary_version(t, managed.name))
+        try:
+            _upgrade_managed(t, package, spec)
+        except UPGRADE_ERRORS as error:
+            t.logger.error(f"Could not upgrade {spec.name}: {error}")
 
 
 def _pending(t: Tooling, package_names: Collection[str], specs: tuple[tuple[str, ReleaseSpec], ...]) -> list[str]:

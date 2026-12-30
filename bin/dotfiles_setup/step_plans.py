@@ -47,7 +47,7 @@ STEP_ROWS = {
     "configure_docker_group": "docker group", "configure_dotfiles": "dotfiles links",
     "refresh_zsh_completion_cache": "zsh completion cache", "ensure_secrets_env": "secrets.env",
     "retire_claude_profile": "claude profile", "uninstall_tools": "uninstall", "uninstall_system_tools": "uninstall",
-    "configure_claude_tools": CLAUDE_TOOLS,
+    "configure_claude_tools": CLAUDE_TOOLS, "upgrade_tools": CLAUDE_TOOLS,
     "report_stale_copies": CLAUDE_TOOLS, "change_shell": "login shell",
     "set_default_terminal": "default terminal", "disable_ibus_unicode_hotkey": "ibus hotkey",
     "configure_zoom_shortcut": "zoom shortcut", "configure_gpaste": "gpaste settings",

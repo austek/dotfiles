@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 
+import pytest
 from dotfiles_setup.identity import ensure_git_identity
 
 
@@ -76,18 +77,19 @@ def test_writes_signing_block_only_when_signing_key_given(tmp_path):
     assert "[commit]\n\tgpgsign = true\n[gpg]\n\tformat = ssh\n" in text
 
 
-def test_omits_signing_block_when_signing_key_blank(tmp_path):
+@pytest.mark.parametrize("answer", ["", "   "], ids=["empty", "spaces"])
+def test_turns_signing_off_when_signing_key_blank(tmp_path, answer):
     target = tmp_path / ".gitconfig.local"
     prompt = _fake_prompt({
         "Git user.name: ": "Ada Lovelace",
         "Git user.email: ": "ada@example.com",
-        "SSH signing key path (blank to skip commit signing): ": "",
+        "SSH signing key path (blank to skip commit signing): ": answer,
     })
     ensure_git_identity(gitconfig_local=target, prompt=prompt)
-    text = target.read_text()
-    assert "signingkey" not in text
-    assert "[commit]" not in text
-    assert "[gpg]" not in text
+    assert target.read_text() == (
+        "[user]\n\tname = Ada Lovelace\n\temail = ada@example.com\n"
+        "[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n"
+    )
 
 
 def _unreachable_prompt(label):
