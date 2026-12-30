@@ -4,6 +4,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from dotfiles_setup.identity import ensure_git_identity
 
 GITCONFIG = Path(__file__).resolve().parent.parent / "git" / ".gitconfig"
 SIGNING_KEYS = ("commit.gpgsign", "tag.gpgsign")
@@ -34,3 +35,22 @@ def test_the_local_file_can_turn_signing_off(home, key):
 def test_a_key_without_signing_settings_still_signs(home, key):
     (home / ".gitconfig.local").write_text("[user]\n\tsigningkey = ~/.ssh/id_ed25519.pub\n")
     assert _git(home, "config", "--type=bool", key).stdout.strip() == "true"
+
+
+def _answer_without_key(label: str) -> str:
+    return "" if "signing key" in label else "ada@example.com"
+
+
+def test_commit_and_tag_work_without_a_signing_key(home):
+    ensure_git_identity(gitconfig_local=home / ".gitconfig.local", prompt=_answer_without_key)
+    commit = _git(home, "commit", "--allow-empty", "-m", "x")
+    tag = _git(home, "tag", "-a", "v1", "-m", "x")
+    assert (commit.returncode, tag.returncode) == (0, 0), commit.stderr + tag.stderr
+
+
+def test_reconfigure_repairs_a_file_written_without_a_key(home):
+    local = home / ".gitconfig.local"
+    local.write_text("[user]\n\tname = Ada\n\temail = ada@example.com\n")
+    assert "user.signingkey" in _git(home, "commit", "--allow-empty", "-m", "x").stderr
+    ensure_git_identity(gitconfig_local=local, prompt=_answer_without_key, force=True)
+    assert _git(home, "commit", "--allow-empty", "-m", "x").returncode == 0

@@ -31,6 +31,13 @@ def _symlink_to_overlay(gitconfig_local: Path, overlay_identity: Path) -> Path:
     return gitconfig_local
 
 
+def _identity_text(name: str, email: str, signing_key: str) -> str:
+    user = f"[user]\n\tname = {name}\n\temail = {email}\n"
+    if signing_key:
+        return f"{user}\tsigningkey = {signing_key}\n[commit]\n\tgpgsign = true\n[gpg]\n\tformat = ssh\n"
+    return f"{user}[commit]\n\tgpgsign = false\n[tag]\n\tgpgsign = false\n"
+
+
 def ensure_git_identity(
     gitconfig_local: Path | None = None,
     prompt: Callable[[str], str] = input,
@@ -52,9 +59,5 @@ def ensure_git_identity(
     gitconfig_local.parent.mkdir(parents=True, exist_ok=True)
     if gitconfig_local.is_symlink():
         gitconfig_local.unlink()
-    lines = [f"[user]\n\tname = {name}\n\temail = {email}\n"]
-    if signing_key:
-        lines.append(f"\tsigningkey = {signing_key}\n")
-        lines.append("[commit]\n\tgpgsign = true\n[gpg]\n\tformat = ssh\n")
-    gitconfig_local.write_text("".join(lines))
+    gitconfig_local.write_text(_identity_text(name, email, signing_key))
     return gitconfig_local
