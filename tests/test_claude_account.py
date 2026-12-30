@@ -42,6 +42,7 @@ def _preset(tmp_path: Path, name: str, footholds: list[str] | None = None) -> No
     state = tmp_path / "home" / ".config" / "dotfiles"
     state.mkdir(parents=True, exist_ok=True)
     (state / "state.json").write_text(json.dumps({"preset_name": name}))
+    (state / "otel-endpoint").write_text("http://collector.test:4318\n")
     presets = tmp_path / "dotfiles" / "presets"
     presets.mkdir(parents=True, exist_ok=True)
     (presets / f"{name}.json").write_text(json.dumps({"footholds": footholds or []}))

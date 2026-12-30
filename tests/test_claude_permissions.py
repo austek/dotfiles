@@ -12,6 +12,11 @@ SETTINGS = json.loads((ROOT / "claude" / ".claude" / "settings.json").read_text(
 HOOK_PATH = ROOT / "claude" / ".claude" / "hooks" / "allow-compound-bash.py"
 
 
+def test_the_public_settings_grant_no_auto_mode_or_trust():
+    assert "defaultMode" not in SETTINGS["permissions"]
+    assert not {"autoMode", "skipAutoPermissionPrompt"} & SETTINGS.keys()
+
+
 def _hook():
     spec = importlib.util.spec_from_file_location("allow_compound_bash", HOOK_PATH)
     module = importlib.util.module_from_spec(spec)

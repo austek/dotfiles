@@ -450,6 +450,7 @@ def _preset(tmp_path: Path, name: str) -> None:
     state = tmp_path / "home" / ".config" / "dotfiles"
     state.mkdir(parents=True)
     (state / "state.json").write_text(json.dumps({"preset_name": name}))
+    (state / "otel-endpoint").write_text("http://collector.test:4318\n")
 
 
 def test_cl_new_without_flags_runs_the_main_account(tmp_path):

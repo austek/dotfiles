@@ -20,14 +20,16 @@ FIXED = {
     "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
     "OTEL_METRIC_EXPORT_INTERVAL": "10000",
 }
-DEFAULT_ENDPOINT = "http://192.168.50.2:4318"
+DEFAULT_ENDPOINT = "http://collector.test:4318"
 
 
-def _home(tmp_path: Path, state: dict | None = None) -> Path:
+def _home(tmp_path: Path, state: dict | None = None, *, endpoint: str | None = DEFAULT_ENDPOINT + "\n") -> Path:
     home = tmp_path / "home"
     (home / ".config" / "dotfiles").mkdir(parents=True)
     if state is not None:
         (home / ".config" / "dotfiles" / "state.json").write_text(json.dumps(state))
+    if endpoint is not None:
+        (home / ".config" / "dotfiles" / "otel-endpoint").write_bytes(endpoint.encode())
     return home
 
 
@@ -70,7 +72,7 @@ def test_missing_account_defaults_to_main(tmp_path):
     assert attrs["account"] == "main"
 
 
-def test_fixed_values_and_default_endpoint(tmp_path):
+def test_fixed_values_and_the_endpoint_from_the_file(tmp_path):
     home = _home(tmp_path, {"preset_name": "homelab"})
     values = _otel(home, tmp_path)
     assert {k: values[k] for k in FIXED} == FIXED
@@ -79,6 +81,25 @@ def test_fixed_values_and_default_endpoint(tmp_path):
 
 def test_endpoint_override_is_honoured(tmp_path):
     home = _home(tmp_path, {"preset_name": "homelab"})
+    values = _otel(home, tmp_path, extra={"CLAUDE_OTEL_ENDPOINT": "http://127.0.0.1:9"})
+    assert values["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://127.0.0.1:9"
+
+
+@pytest.mark.parametrize("endpoint", [None, "", "\n", "  \n"])
+def test_without_an_endpoint_it_prints_nothing(tmp_path, endpoint):
+    home = _home(tmp_path, {"preset_name": "homelab"}, endpoint=endpoint)
+    result = _run(home, "claude-otel-env main", tmp_path)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+
+
+@pytest.mark.parametrize("ending", ["", "\r\n", "\nsecond line\n"])
+def test_only_the_address_is_read_from_the_file(tmp_path, ending):
+    home = _home(tmp_path, {"preset_name": "homelab"}, endpoint=DEFAULT_ENDPOINT + ending)
+    assert _otel(home, tmp_path)["OTEL_EXPORTER_OTLP_ENDPOINT"] == DEFAULT_ENDPOINT
+
+
+def test_the_variable_works_without_the_file(tmp_path):
+    home = _home(tmp_path, {"preset_name": "homelab"}, endpoint=None)
     values = _otel(home, tmp_path, extra={"CLAUDE_OTEL_ENDPOINT": "http://127.0.0.1:9"})
     assert values["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://127.0.0.1:9"
 
@@ -109,8 +130,10 @@ def test_xdg_config_home_is_honoured(tmp_path):
     xdg = tmp_path / "xdg"
     (xdg / "dotfiles").mkdir(parents=True)
     (xdg / "dotfiles" / "state.json").write_text('{"preset_name": "homelab"}')
+    (xdg / "dotfiles" / "otel-endpoint").write_text("http://xdg.test:4318\n")
     values = _otel(_home(tmp_path), tmp_path, extra={"XDG_CONFIG_HOME": str(xdg)})
     assert _attrs(values)["host"] == "homelab"
+    assert values["OTEL_EXPORTER_OTLP_ENDPOINT"] == "http://xdg.test:4318"
 
 
 def _project(tmp_path: Path, name: str, git: bool) -> str:

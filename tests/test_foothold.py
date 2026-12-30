@@ -246,6 +246,7 @@ def _run_launcher(tmp_path, claude_script, args, secrets=None, secrets_mode=0o60
     (home / ".config/dotfiles").mkdir(parents=True)
     if preset is not None:
         (home / ".config/dotfiles/state.json").write_text(f'{{"preset_name": "{preset}"}}')
+        (home / ".config/dotfiles/otel-endpoint").write_text("http://collector.test:4318\n")
     if secrets is not None:
         secrets_file = home / ".config/dotfiles/secrets.env"
         secrets_file.write_text(secrets)
