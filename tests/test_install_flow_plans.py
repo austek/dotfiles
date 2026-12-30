@@ -69,7 +69,7 @@ def _run_names(inputs, monkeypatch):
 def test_a_dry_run_with_a_plan_runs_only_the_steps_whose_row_is_unknown(tmp_path, monkeypatch):
     plans = tuple(StepPlan(row, 0, 0, known=False) for row in UNKNOWN_ROWS) + (StepPlan("apt", 0, 0),)
     ran = _run_names(_inputs(tmp_path, plans, dry_run=True), monkeypatch)
-    assert ran == {step for step, row in STEP_ROWS.items() if row in UNKNOWN_ROWS}
+    assert ran == {step for step, row in STEP_ROWS.items() if row in UNKNOWN_ROWS} - {"upgrade_tools"}
 
 
 def test_a_dry_run_without_a_plan_runs_every_step(tmp_path, monkeypatch):

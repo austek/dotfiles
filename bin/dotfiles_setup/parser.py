@@ -74,7 +74,7 @@ def _add_install_flags(install_p: argparse.ArgumentParser) -> None:
     install_p.add_argument(
         "--upgrade",
         action="store_true",
-        help="Also upgrade every installed apt package (dist-upgrade) and update Flatpak apps. Forces the sudo steps.",
+        help="Also upgrade every installed apt package (dist-upgrade), Flatpak apps and installed tools (not nvm, Node or Oh My Zsh). Forces the sudo steps.",
     )
     install_p.add_argument(
         "--prune",

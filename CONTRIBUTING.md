@@ -74,7 +74,7 @@ Take the first row that fits.
 
 Prefer a pin (cases 3 and 4) over apt only when the archive version is too old or missing. Pins cost a version bump per release.
 
-Apt-installed packages stay at whatever the archive offers. Pinned ones move only when someone bumps the pin.
+Apt-installed packages stay at whatever the archive offers. Pinned ones move only when someone bumps the pin, and `dfctl apply --upgrade` then installs it.
 
 ### 2. Pick the preset
 
@@ -106,7 +106,7 @@ Put a package in the narrowest file that covers every machine that needs it. A p
 | vendor installer | URL and digest in `packages/checksums.txt` | `mise run pin`, then review the diff: it trusts whatever the URL serves now |
 | `mise.toml` (repo dev tools only) | pinned in the file | Renovate |
 
-Renovate bumps the version, URL and digest together for the uv installer and every GitHub release asset. For AWS CLI and the nvm and SonarQube CLI installers it cannot recompute the digest, so it groups them in a PR of their own: run `mise run pin <url substring>` on that PR. It bumps no version for kubectl, helm, zoom, JetBrains Toolbox or the IntelliJ HTTP Client, so those need the same edits by hand. `pin` only updates a URL already listed in `checksums.txt`, so change the URL there first after a hand bump. The nightly `pin-check` workflow reports digest drift.
+Renovate bumps the version, URL and digest together for every GitHub release asset, uv included. For the AWS CLI and SonarQube CLI downloads and the nvm installer it cannot recompute the digest, so it groups them in a PR of their own: run `mise run pin <url substring>` on that PR. It bumps no version for kubectl, helm, zoom, JetBrains Toolbox or the IntelliJ HTTP Client, so those need the same edits by hand. `pin` only updates a URL already listed in `checksums.txt`, so change the URL there first after a hand bump. The nightly `pin-check` workflow reports digest drift.
 
 ### 4. Checklist per mechanism
 

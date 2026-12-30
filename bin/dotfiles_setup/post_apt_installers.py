@@ -41,13 +41,13 @@ def _repair_or_skip_auditr(t: Tooling) -> None:
     t.logger.info("auditr is already installed. Skipping.")
 
 
-def _pipx_install_auditr(t: Tooling) -> None:
+def _pipx_install_auditr(t: Tooling, *flags: str) -> None:
     pin = f"auditr=={AUDITR_VERSION}"
     if shutil.which("pipx") is None:
         t.logger.error(f"pipx not found; can't install auditr. Add 'pipx' to packages/apt_common.txt and re-run, or install manually: pipx install {pin}")
     elif not _python_is_recent(t):
         t.logger.error(f"auditr needs Python >= 3.13 and python3 here is older. Install manually: pipx install --python python3.13 {pin}")
-    elif t.run(["pipx", "install", "--quiet", "--python", "python3", pin]).returncode != 0:
+    elif t.run(["pipx", "install", "--quiet", *flags, "--python", "python3", pin]).returncode != 0:
         t.logger.error(f"Failed to install auditr via pipx. Install it manually: pipx install {pin}")
     else:
         t.logger.success(f"auditr {AUDITR_VERSION} installed successfully.")

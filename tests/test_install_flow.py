@@ -395,6 +395,15 @@ def test_upgrade_replaces_the_report_with_the_upgrade_step(tmp_path):
 
 
 @pytest.mark.parametrize("upgrade", [True, False])
+def test_only_an_upgrade_run_updates_the_unpinned_tools_after_they_are_installed(tmp_path, upgrade):
+    steps = flow.build_steps(inputs(tmp_path, upgrade=upgrade), frozenset(), RollbackLog(tmp_path / "log"))
+    names = [name for name, _ in steps]
+    assert ("upgrade_tools" in names) is upgrade
+    if upgrade:
+        assert names.index("upgrade_tools") == names.index("configure_claude_tools") + 1
+
+
+@pytest.mark.parametrize("upgrade", [True, False])
 def test_install_system_tools_step_receives_the_upgrade_flag(tmp_path, monkeypatch, upgrade):
     seen = []
     monkeypatch.setattr(tools, "install_system_tools", lambda t, packages, upgrade=False: seen.append(upgrade) or True)

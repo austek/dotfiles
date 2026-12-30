@@ -49,21 +49,16 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "uv installer script pinned to a release in an astral.sh URL",
-      "managerFilePatterns": ["/^bin/dotfiles_setup/.+\\.py$/"],
-      "matchStrings": ["https://astral\\.sh/uv/(?<currentValue>\\d[^/\\s\"]*)/install\\.sh"],
-      "depNameTemplate": "astral-sh/uv",
-      "datasourceTemplate": "github-releases"
-    },
-    {
-      "customType": "regex",
-      "description": "uv installer script in checksums.txt: astral.sh serves the release's uv-installer.sh, so the digest comes from that asset",
-      "managerFilePatterns": ["/^packages/checksums\\.txt$/"],
+      "description": "SonarQube CLI: the release_specs.json version and the checksums.txt URL; the digest stays stale until re-recorded",
+      "managerFilePatterns": ["/^packages/release_specs\\.json$/", "/^packages/checksums\\.txt$/"],
       "matchStrings": [
-        "(?<currentDigest>[0-9a-f]{64})  https://astral\\.sh/uv/(?<currentValue>\\d[^/\\s]*)/install\\.sh"
+        "\"package\": \"sonarqube-cli\".*?\"version\": \"(?<currentValue>[^\"]+)\"",
+        "sonarqube-cli/(?<currentValue>\\d+(?:\\.\\d+){3})/linux/sonarqube-cli-\\d+(?:\\.\\d+){3}-linux-x86-64\\.bin"
       ],
-      "depNameTemplate": "astral-sh/uv",
-      "datasourceTemplate": "github-release-attachments"
+      "autoReplaceStringTemplate": "{{{replace currentValue newValue replaceString}}}",
+      "depNameTemplate": "SonarSource/sonarqube-cli",
+      "datasourceTemplate": "github-tags",
+      "versioningTemplate": "loose"
     },
     {
       "customType": "regex",

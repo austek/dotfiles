@@ -18,5 +18,7 @@
   {"package": "gitleaks", "name": "gitleaks", "version": "8.30.1", "url": "https://github.com/gitleaks/gitleaks/releases/download/v{version}/gitleaks_{version}_linux_x64.tar.gz", "cache_key": "gitleaks-{version}.tar.gz", "kind": "targz", "binary": "gitleaks"},
   {"package": "yq", "name": "yq", "version": "v4.54.3", "url": "https://github.com/mikefarah/yq/releases/download/{version}/yq_linux_amd64", "cache_key": "yq-{version}", "kind": "binary", "binary": "yq"},
   {"package": "bw", "name": "Bitwarden CLI", "version": "2026.11.1", "url": "https://github.com/bitwarden/clients/releases/download/cli-v{version}/bw-bit-linux-{version}.zip", "cache_key": "bw-{version}.zip", "kind": "zip", "binary": "bw"},
-  {"package": "ijhttp", "name": "IntelliJ HTTP Client CLI", "version": "263.7307.353", "url": "https://download.jetbrains.com/resources/intellij/http-client/{version}/intellij-http-client.zip", "cache_key": "ijhttp-{version}.zip", "kind": "zip"}
+  {"package": "ijhttp", "name": "IntelliJ HTTP Client CLI", "version": "263.7307.353", "url": "https://download.jetbrains.com/resources/intellij/http-client/{version}/intellij-http-client.zip", "cache_key": "ijhttp-{version}.zip", "kind": "zip"},
+  {"package": "uv", "name": "uv", "version": "0.13.15", "url": "https://github.com/astral-sh/uv/releases/download/{version}/uv-x86_64-unknown-linux-gnu.tar.gz", "cache_key": "uv-{version}.tar.gz", "kind": "targz", "binary": "uv"},
+  {"package": "sonarqube-cli", "name": "SonarQube CLI", "version": "1.15.0.19232", "url": "https://binaries.sonarsource.com/Distribution/sonarqube-cli/{version}/linux/sonarqube-cli-{version}-linux-x86-64.bin", "cache_key": "sonarqube-cli-{version}", "kind": "binary", "binary": "sonar"}
 ]
