@@ -135,27 +135,34 @@ def _update_caveman(t: Tooling) -> None:
         t.logger.info(f"caveman at {caveman} has no npm beside it. Leaving it.")
         return
     env = {**env, "PATH": f"{home_dir}:{env['PATH']}"}
-    _install_caveman(t, caveman, _caveman_prefix(home_dir.parent), env)
+    _install_caveman(t, caveman, _caveman_prefix(caveman, home_dir.parent), env)
 
 
 def _install_caveman(t: Tooling, caveman: str, prefix: list[str], env: dict[str, str]) -> None:
-    if not prefix and not t.logger.dry_run and not _npm_holds_caveman(t, env):
+    if not prefix and not t.logger.dry_run and not _npm_holds_caveman(t, caveman, env):
         t.logger.warn(f"Could not confirm that npm would update the caveman at {caveman}. Skipping upgrade.")
         return
     if _update(t, "caveman CLI", [*CAVEMAN_UPDATE, *prefix], env):
         _update(t, "caveman proxy engine", [caveman, "setup", "--install"], env)
 
 
-def _caveman_prefix(prefix: Path) -> list[str]:
-    """`--prefix` arguments that override a configured npm prefix; empty when `prefix` does not hold the package, as with version-manager shims."""
-    return ["--prefix", str(prefix)] if (prefix / "lib/node_modules" / CAVEMAN_PACKAGE).is_dir() else []
+def _holds_caveman(modules: Path, caveman: str) -> bool:
+    """True when `modules` holds the package that `caveman` runs. A version-manager shim does not link to a package, so any copy in `modules` counts."""
+    package = modules / CAVEMAN_PACKAGE
+    target = Path(caveman).resolve()
+    return package.is_dir() and ("node_modules" not in target.parts or target.is_relative_to(package.resolve()))
 
 
-def _npm_holds_caveman(t: Tooling, env: dict[str, str]) -> bool:
-    """True when the folder `npm install -g` writes to already holds the package."""
+def _caveman_prefix(caveman: str, prefix: Path) -> list[str]:
+    """`--prefix` arguments that override a configured npm prefix; empty when `prefix` does not hold the package that `caveman` runs, as with version-manager shims."""
+    return ["--prefix", str(prefix)] if _holds_caveman(prefix / "lib/node_modules", caveman) else []
+
+
+def _npm_holds_caveman(t: Tooling, caveman: str, env: dict[str, str]) -> bool:
+    """True when the folder `npm install -g` writes to holds the package that `caveman` runs."""
     result = t.run(["npm", "root", "-g"], env=env, capture_output=True, text=True)
     root = (result.stdout or "").strip()
-    return result.returncode == 0 and bool(root) and (Path(root) / CAVEMAN_PACKAGE).is_dir()
+    return result.returncode == 0 and bool(root) and _holds_caveman(Path(root), caveman)
 
 
 PACKAGE_UPDATERS = (

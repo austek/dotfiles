@@ -427,6 +427,34 @@ def test_a_caveman_shim_updates_through_npm(tmp_path, monkeypatch):
     assert machine.ran("npm", "install", "-g", "--ignore-scripts", "@caveman-ai/cli@latest")
 
 
+def linked_caveman(tmp_path, monkeypatch, modules):
+    """A `caveman` beside npm that links to the package in the `modules` folder."""
+    (tmp_path / "bin").mkdir()
+    link = tmp_path / "bin/caveman"
+    link.symlink_to(executable(modules / "@caveman-ai/cli/dist/index.js"))
+    on_path(monkeypatch, caveman=str(link), npm=str(tmp_path / "bin/npm"))
+
+
+@pytest.mark.parametrize("npm_root", ["node/lib/node_modules", "lib/node_modules"], ids=["npm-root", "own-prefix"])
+def test_a_caveman_linked_to_another_copy_is_left_alone(tmp_path, monkeypatch, capsys, npm_root):
+    linked_caveman(tmp_path, monkeypatch, tmp_path / "old/lib/node_modules")
+    (tmp_path / npm_root / "@caveman-ai/cli").mkdir(parents=True)
+    machine = Machine(outputs={("npm", "root", "-g"): f"{tmp_path / npm_root}\n"})
+    t, _ = make(tmp_path, machine)
+    tool_upgrades.upgrade_tools(t, set())
+    assert machine.commands == [["npm", "root", "-g"]]
+    assert "Could not confirm" in capsys.readouterr().out
+
+
+def test_a_caveman_linked_into_the_npm_root_is_updated(tmp_path, monkeypatch):
+    root = tmp_path / "node/lib/node_modules"
+    linked_caveman(tmp_path, monkeypatch, root)
+    machine = Machine(outputs={("npm", "root", "-g"): f"{root}\n"})
+    t, _ = make(tmp_path, machine)
+    tool_upgrades.upgrade_tools(t, set())
+    assert machine.commands[1] == tool_upgrades.CAVEMAN_UPDATE
+
+
 def test_a_dry_run_changes_nothing(tmp_path, monkeypatch, capsys):
     on_path(monkeypatch, coderabbit=str(local_bin(tmp_path, "coderabbit")), caveman="/x/caveman", npm="/x/npm")
     executable(tmp_path / ".sdkman/bin/sdkman-init.sh")
