@@ -383,9 +383,10 @@ def test_an_interrupted_swap_restores_the_old_tree(tmp_path, monkeypatch):
     def interrupt(self, target):
         raise KeyboardInterrupt
 
+    source = executable(tmp_path / "source/ijhttp", "new").parent
     monkeypatch.setattr("pathlib.Path.replace", interrupt)
     with pytest.raises(KeyboardInterrupt):
-        ri._replace_tree(executable(tmp_path / "source/ijhttp", "new").parent, launcher)
+        ri._replace_tree(source, launcher)
     assert launcher.read_text() == "old"
     assert [p.name for p in launcher.parent.parent.iterdir()] == ["ijhttp"]
 

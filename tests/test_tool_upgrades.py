@@ -191,11 +191,20 @@ def test_a_failed_rtk_update_gives_the_address(tmp_path, monkeypatch, capsys):
     assert tool_upgrades.claude_tools.RTK_INSTALL_URL in capsys.readouterr().err
 
 
-def test_a_failed_caveman_install_does_not_set_up_the_engine(tmp_path, monkeypatch):
+def caveman_shim(tmp_path, monkeypatch, holds_package=True):
+    """Shims in `/x` for a Node whose global npm folder is the returned path."""
     on_path(monkeypatch, caveman="/x/caveman", npm="/x/npm")
-    machine = Machine(fail=[("npm",)])
+    root = tmp_path / "node/lib/node_modules"
+    (root / "@caveman-ai/cli" if holds_package else root).mkdir(parents=True)
+    return root
+
+
+def test_a_failed_caveman_install_does_not_set_up_the_engine(tmp_path, monkeypatch):
+    root = caveman_shim(tmp_path, monkeypatch)
+    machine = Machine(outputs={("npm", "root", "-g"): f"{root}\n"}, fail=[("npm", "install")])
     t, _ = make(tmp_path, machine)
     tool_upgrades.upgrade_tools(t, set())
+    assert machine.ran("npm", "install")
     assert not machine.ran("/x/caveman", "setup")
 
 
@@ -285,6 +294,7 @@ def test_a_caveman_under_an_older_node_is_updated_with_that_npm(tmp_path, monkey
     older = tmp_path / ".nvm/versions/node/v20.0.0/bin"
     caveman = str(executable(older / "caveman"))
     executable(older / "npm")
+    (older.parent / "lib/node_modules/@caveman-ai/cli").mkdir(parents=True)
     monkeypatch.setattr("shutil.which", lambda name, path=None: str(older / name) if path == str(older) else None)
     seen = []
 
@@ -399,9 +409,19 @@ def test_rtk_from_a_system_package_is_left_alone(tmp_path, monkeypatch, capsys):
     assert "rtk is installed outside ~/.local/bin" in capsys.readouterr().out
 
 
-def test_caveman_updates_through_npm(tmp_path, monkeypatch):
-    on_path(monkeypatch, caveman="/x/caveman", npm="/x/npm")
-    machine = Machine()
+@pytest.mark.parametrize("failed", [(), [("npm", "root")]], ids=["another-prefix", "npm-root-fails"])
+def test_a_caveman_npm_would_not_update_is_left_alone(tmp_path, monkeypatch, capsys, failed):
+    root = caveman_shim(tmp_path, monkeypatch, holds_package=False)
+    machine = Machine(outputs={("npm", "root", "-g"): f"{root}\n"}, fail=failed)
+    t, _ = make(tmp_path, machine)
+    tool_upgrades.upgrade_tools(t, set())
+    assert machine.commands == [["npm", "root", "-g"]]
+    assert "Could not confirm" in capsys.readouterr().out
+
+
+def test_a_caveman_shim_updates_through_npm(tmp_path, monkeypatch):
+    root = caveman_shim(tmp_path, monkeypatch)
+    machine = Machine(outputs={("npm", "root", "-g"): f"{root}\n"})
     t, _ = make(tmp_path, machine)
     tool_upgrades.upgrade_tools(t, set())
     assert machine.ran("npm", "install", "-g", "--ignore-scripts", "@caveman-ai/cli@latest")

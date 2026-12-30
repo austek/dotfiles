@@ -16,7 +16,8 @@ from dotfiles_setup.release_versions import probe_version
 from dotfiles_setup.tooling import Tooling, dry_run_all
 from dotfiles_setup.vendor_installers import run_vendor_script
 
-CAVEMAN_UPDATE = [*claude_tools.CAVEMAN_INSTALL[:-1], f"{claude_tools.CAVEMAN_INSTALL[-1]}@latest"]
+CAVEMAN_PACKAGE = claude_tools.CAVEMAN_INSTALL[-1]
+CAVEMAN_UPDATE = [*claude_tools.CAVEMAN_INSTALL[:-1], f"{CAVEMAN_PACKAGE}@latest"]
 SDKMAN_UPDATE = 'export SDKMAN_DIR="$1"; . "$1/bin/sdkman-init.sh"; sdk selfupdate'
 
 
@@ -134,14 +135,27 @@ def _update_caveman(t: Tooling) -> None:
         t.logger.info(f"caveman at {caveman} has no npm beside it. Leaving it.")
         return
     env = {**env, "PATH": f"{home_dir}:{env['PATH']}"}
-    if _update(t, "caveman CLI", [*CAVEMAN_UPDATE, *_caveman_prefix(home_dir.parent)], env):
+    _install_caveman(t, caveman, _caveman_prefix(home_dir.parent), env)
+
+
+def _install_caveman(t: Tooling, caveman: str, prefix: list[str], env: dict[str, str]) -> None:
+    if not prefix and not t.logger.dry_run and not _npm_holds_caveman(t, env):
+        t.logger.warn(f"Could not confirm that npm would update the caveman at {caveman}. Skipping upgrade.")
+        return
+    if _update(t, "caveman CLI", [*CAVEMAN_UPDATE, *prefix], env):
         _update(t, "caveman proxy engine", [caveman, "setup", "--install"], env)
 
 
 def _caveman_prefix(prefix: Path) -> list[str]:
     """`--prefix` arguments that override a configured npm prefix; empty when `prefix` does not hold the package, as with version-manager shims."""
-    package = claude_tools.CAVEMAN_INSTALL[-1]
-    return ["--prefix", str(prefix)] if (prefix / "lib/node_modules" / package).is_dir() else []
+    return ["--prefix", str(prefix)] if (prefix / "lib/node_modules" / CAVEMAN_PACKAGE).is_dir() else []
+
+
+def _npm_holds_caveman(t: Tooling, env: dict[str, str]) -> bool:
+    """True when the folder `npm install -g` writes to already holds the package."""
+    result = t.run(["npm", "root", "-g"], env=env, capture_output=True, text=True)
+    root = (result.stdout or "").strip()
+    return result.returncode == 0 and bool(root) and (Path(root) / CAVEMAN_PACKAGE).is_dir()
 
 
 PACKAGE_UPDATERS = (
