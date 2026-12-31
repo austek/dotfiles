@@ -346,7 +346,8 @@ def test_overlay_identity_keeps_and_reports_a_copy_of_the_file_it_replaces(tmp_p
     assert _backups(target) == [copy]
     assert copy.read_text() == "[user]\n\tname = Mine\n"
     assert copy.stat().st_mode & 0o777 == 0o600
-    assert len(reported) == 1 and str(copy) in reported[0]
+    assert len(reported) == 1
+    assert str(copy) in reported[0]
 
 
 def test_overlay_identity_never_overwrites_an_earlier_copy(tmp_path):
@@ -374,18 +375,21 @@ def test_overlay_identity_keeps_no_copy_of_a_symlink(tmp_path, exists):
     )
 
     assert "Overlay Name" in target.read_text()
-    assert _backups(target) == [] and reported == []
+    assert _backups(target) == []
+    assert reported == []
     assert other.exists() == exists
 
 
 def test_overlay_identity_leaves_the_file_when_the_copy_fails(tmp_path, monkeypatch):
     target = tmp_path / ".gitconfig.local"
     target.write_text("mine\n")
+    overlay_root = _overlay_with_identity(tmp_path)
 
     def full_disk(source, wanted):
         raise OSError("No space left on device")
 
     monkeypatch.setattr("dotfiles_setup.fsutil.keep_copy", full_disk)
     with pytest.raises(OSError, match="No space left"):
-        ensure_git_identity(gitconfig_local=target, overlay_root=_overlay_with_identity(tmp_path))
-    assert not target.is_symlink() and target.read_text() == "mine\n"
+        ensure_git_identity(gitconfig_local=target, overlay_root=overlay_root)
+    assert not target.is_symlink()
+    assert target.read_text() == "mine\n"
