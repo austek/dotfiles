@@ -129,3 +129,15 @@ def test_applied_package_names_round_trips_as_a_tuple(tmp_path):
     loaded = load_state(state_file)
     assert loaded.applied_package_names == ("bat", "curl", "zsh")
     assert isinstance(loaded.applied_package_names, tuple)
+
+
+def test_the_remote_control_answer_survives_a_save_and_load(tmp_path):
+    save_state(_sample_state(remote_control=True), tmp_path / "state.json")
+    assert load_state(tmp_path / "state.json").remote_control is True
+
+
+def test_a_state_file_from_before_the_answer_loads_without_one(tmp_path):
+    fields = json.loads(json.dumps(_sample_state().__dict__))
+    fields.pop("remote_control", None)
+    (tmp_path / "state.json").write_text(json.dumps(fields))
+    assert load_state(tmp_path / "state.json").remote_control is None

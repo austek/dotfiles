@@ -101,6 +101,7 @@ def foothold_syncs(monkeypatch):
         "dotfiles_setup.foothold.sync_footholds",
         lambda logger, wanted, path_entries: calls.append(wanted),
     )
+    monkeypatch.setattr("dotfiles_setup.foothold.is_installed", lambda: False)
     return calls
 
 
@@ -131,7 +132,6 @@ def isolated_dotfiles(tmp_path, monkeypatch, flow_calls, plugin_updates, foothol
         "package_files": ["apt_common.txt"],
         "backend_overrides": {},
         "claude_settings": "claude_homelab.json",
-        "footholds": ["main"],
     }))
     (dotfiles_dir / "presets" / "work.json").write_text(json.dumps({"package_files": ["apt_common.txt"]}))
     (dotfiles_dir / "packages" / "apt_common.txt").write_text("zsh\ncurl\n")

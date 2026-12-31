@@ -299,7 +299,7 @@ def test_install_does_not_persist_state_on_failure(isolated_dotfiles, monkeypatc
     assert state.load_state() is None
 
 
-def test_switching_presets_retires_the_old_optout_file_and_regenerates_state(isolated_dotfiles, foothold_syncs):
+def test_switching_presets_retires_the_old_optout_file_and_regenerates_state(isolated_dotfiles):
     dotfiles_dir, tmp_path = isolated_dotfiles
     _add_preset(dotfiles_dir, "personal")
     old = _write_optouts(tmp_path, f"{optouts.HEADER}\ncurl\n")
@@ -307,4 +307,3 @@ def test_switching_presets_retires_the_old_optout_file_and_regenerates_state(iso
     assert main(["apply", "--preset", "personal"]) == 0
     assert not old.exists()
     assert state.load_state().preset_name == "personal"
-    assert foothold_syncs[-1] == ()

@@ -38,13 +38,11 @@ def _manifest(tmp_path: Path, name: str) -> dict:
     return json.loads((tmp_path / "home" / ".config" / "dotfiles" / "claude-accounts" / f"{name}.json").read_text())
 
 
-def _preset(tmp_path: Path, name: str, footholds: list[str] | None = None) -> None:
+def _preset(tmp_path: Path, name: str) -> None:
     state = tmp_path / "home" / ".config" / "dotfiles"
     state.mkdir(parents=True, exist_ok=True)
     (state / "state.json").write_text(json.dumps({"preset_name": name}))
-    presets = tmp_path / "dotfiles" / "presets"
-    presets.mkdir(parents=True, exist_ok=True)
-    (presets / f"{name}.json").write_text(json.dumps({"footholds": footholds or []}))
+    (state / "otel-endpoint").write_text("http://collector.test:4318\n")
 
 
 def _stub_claude(tmp_path: Path) -> None:
@@ -230,8 +228,14 @@ def test_rename_rejects_bad_targets(tmp_path, old, new):
     assert (tmp_path / "home" / ".claude-old").is_dir()
 
 
+def _legacy_unit(tmp_path: Path, name: str) -> None:
+    unit = tmp_path / "home" / ".config" / "systemd" / "user" / f"claude-foothold-{name}.service"
+    unit.parent.mkdir(parents=True)
+    unit.write_text("old")
+
+
 def test_rename_refuses_a_foothold_account(tmp_path):
-    _preset(tmp_path, "homelab", footholds=["main", "burst"])
+    _legacy_unit(tmp_path, "burst")
     _run(tmp_path, "cl account create burst")
     result = _run(tmp_path, "cl account rename burst renamed")
     assert result.returncode == 1
@@ -704,18 +708,9 @@ def test_remove_rejects_main_and_unknown_accounts(tmp_path, name):
     assert _run(tmp_path, f"cl account remove {name} --yes").returncode != 0
 
 
-def test_remove_refuses_a_foothold_account(tmp_path):
-    _preset(tmp_path, "homelab", footholds=["main", "burst"])
-    _run(tmp_path, "cl account create burst")
-    result = _run(tmp_path, "cl account remove burst --yes")
-    assert (result.returncode, (tmp_path / "home" / ".claude-burst").is_dir()) == (1, True)
-
-
 def test_remove_refuses_an_account_whose_old_boot_unit_is_still_installed(tmp_path):
     _run(tmp_path, "cl account create burst")
-    unit = tmp_path / "home" / ".config" / "systemd" / "user" / "claude-foothold-burst.service"
-    unit.parent.mkdir(parents=True)
-    unit.write_text("old")
+    _legacy_unit(tmp_path, "burst")
     result = _run(tmp_path, "cl account remove burst --yes")
     assert (result.returncode, (tmp_path / "home" / ".claude-burst").is_dir()) == (1, True)
     assert "claude-foothold-burst.service" in result.stderr

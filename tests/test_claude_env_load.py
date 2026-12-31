@@ -17,6 +17,7 @@ def _run(tmp_path, args, secrets=None, mode=0o600, preset=None, extra=None, load
         path.chmod(mode)
     if preset is not None:
         (home / ".config/dotfiles/state.json").write_text(json.dumps({"preset_name": preset}))
+        (home / ".config/dotfiles/otel-endpoint").write_text("http://collector.test:4318\n")
     return subprocess.run(
         [str(loader), *args],
         env={"HOME": str(home), "PATH": "/usr/bin:/bin", **(extra or {})},

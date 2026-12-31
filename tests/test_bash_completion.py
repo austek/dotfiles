@@ -1,3 +1,4 @@
+import pytest
 from _completion import complete
 
 
@@ -43,13 +44,14 @@ def test_completes_preset_when_bash_splits_the_equals_sign():
     assert sorted(_complete(["dfctl", "apply", "--preset", "="], 3)) == ["homelab", "personal", "work"]
 
 
-def test_omits_the_opposite_system_flag_once_one_is_typed():
-    after_system = _complete(["dfctl", "apply", "--system", "--"], 3)
-    after_no_system = _complete(["dfctl", "apply", "--no-system", "--"], 3)
-    assert "--system" in after_system
-    assert "--no-system" not in after_system
-    assert "--no-system" in after_no_system
-    assert "--system" not in after_no_system
+@pytest.mark.parametrize(("yes", "no"), [("--system", "--no-system"), ("--remote-control", "--no-remote-control")])
+def test_omits_the_opposite_flag_once_one_is_typed(yes, no):
+    after_yes = _complete(["dfctl", "apply", yes, "--"], 3)
+    after_no = _complete(["dfctl", "apply", no, "--"], 3)
+    assert yes in after_yes
+    assert no not in after_yes
+    assert no in after_no
+    assert yes not in after_no
 
 
 def test_keeps_both_system_flags_when_the_text_sits_inside_one_quoted_word():
@@ -61,4 +63,4 @@ def test_keeps_both_system_flags_when_the_text_sits_inside_one_quoted_word():
 
 def test_completes_nothing_unexpected_for_bare_dash():
     completions = _complete(["dfctl", "apply", "-"], 2)
-    assert set(completions) == {"-v", "--verbose", "-vv", "-vvv", "-h", "--help", "--preset", "--dry-run", "--reconfigure", "--force", "--accept-drift", "--upgrade", "--prune", "-y", "--yes", "--system", "--no-system"}
+    assert set(completions) == {"-v", "--verbose", "-vv", "-vvv", "-h", "--help", "--preset", "--dry-run", "--reconfigure", "--force", "--accept-drift", "--upgrade", "--prune", "-y", "--yes", "--system", "--no-system", "--remote-control", "--no-remote-control"}

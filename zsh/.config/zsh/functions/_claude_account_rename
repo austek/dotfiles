@@ -1,5 +1,5 @@
 # Renames an account. The OTel account label stays the old name unless --relabel is given, so dashboards keep one series.
-# Refuses a foothold account of the saved preset and an account with a running tmux session.
+# Refuses an account with an old boot unit or a running tmux session.
 # Usage: _claude_account_rename <old> <new> [--relabel]
 _claude_account_rename() {
   local old=${1:-} new=${2:-} label

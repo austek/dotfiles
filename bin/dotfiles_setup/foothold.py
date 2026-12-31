@@ -1,7 +1,7 @@
 """The boot-time Claude Code Remote Control session, run as a tmux-hosted systemd user unit.
 
 The Remote Control session is named after the machine's hostname; the tmux session is `claude-foothold`.
-A preset gets it by listing `main` in its `footholds` list.
+A machine gets it with `dfctl apply --remote-control`; `wants_remote_control` decides when the flag is absent.
 """
 from __future__ import annotations
 
@@ -49,6 +49,18 @@ def _own_tmux(session: str = SESSION, runtime_dir: str | None = None) -> tuple[s
 def _legacy_units(unit_dir: Path) -> list[Path]:
     """Every claude-foothold-*.service, all treated as older installs' units; the hyphen excludes the current one."""
     return sorted(unit_dir.glob("claude-foothold-*.service"))
+
+
+def is_installed(unit_dir: Path = UNIT_DIR) -> bool:
+    """Whether this machine has the unit, or one an older install wrote."""
+    return (unit_dir / UNIT).is_file() or bool(_legacy_units(unit_dir))
+
+
+def wants_remote_control(flag: bool | None, saved: object, installed: bool) -> bool:
+    """The flag, else the saved answer, else whether a session is installed; a saved non-bool is no answer."""
+    if flag is not None:
+        return flag
+    return saved if isinstance(saved, bool) else installed
 
 
 def _launch_command() -> str:
@@ -411,7 +423,7 @@ def _end_old_then_restart(logger: Logger, run) -> bool:
 def _installed(logger: Logger, unit_dir: Path) -> bool:
     installed = (unit_dir / UNIT).is_file()
     if not installed:
-        logger.warn("No foothold is installed; run `dfctl apply` on a preset that enables one.")
+        logger.warn("No foothold is installed; run `dfctl apply --remote-control`.")
     return installed
 
 
@@ -537,17 +549,15 @@ def _enable_linger_then_start(logger: Logger, run) -> bool:
 
 
 def sync_footholds(
-    logger: Logger, wanted: tuple[str, ...], path_entries: tuple[str, ...],
+    logger: Logger, wanted: bool, path_entries: tuple[str, ...],
     unit_dir: Path = UNIT_DIR, run=subprocess.run,
 ) -> None:
-    """Installs the unit when `wanted` names the main account, and retires it otherwise.
+    """Installs the unit when `wanted`, and retires it otherwise.
 
     Units an older install wrote under other names are retired once the wanted unit is up, or at once when none is
     wanted. When the install fails they keep running, with a warning, until a later install succeeds.
     """
-    for unknown in sorted(set(wanted) - {ACCOUNT}):
-        logger.warn(f"Unknown foothold account '{unknown}'; expected {ACCOUNT}.")
-    if ACCOUNT not in wanted:
+    if not wanted:
         retire_foothold(logger, unit_dir, run)
     elif not install_foothold(logger, unit_dir, run, path_entries=path_entries):
         for unit in _legacy_units(unit_dir):

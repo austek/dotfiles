@@ -8,13 +8,17 @@ _dfctl_presets() {
 
 _dfctl_install_flags() {
     local flags="--preset --dry-run -v --verbose -vv -vvv --reconfigure --force --accept-drift --upgrade --prune -y --yes -h --help"
-    local word system=1 no_system=1
+    local word system=1 no_system=1 remote=1 no_remote=1
     for word in "${COMP_WORDS[@]}"; do
         [[ "$word" == "--system" ]] && no_system=0
         [[ "$word" == "--no-system" ]] && system=0
+        [[ "$word" == "--remote-control" ]] && no_remote=0
+        [[ "$word" == "--no-remote-control" ]] && remote=0
     done
     (( system )) && flags+=" --system"
     (( no_system )) && flags+=" --no-system"
+    (( remote )) && flags+=" --remote-control"
+    (( no_remote )) && flags+=" --no-remote-control"
     echo "$flags"
 }
 

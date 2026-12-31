@@ -3,11 +3,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from cli_support import _add_preset, fail_flow
-from dotfiles_setup import overlay, state
+from cli_support import fail_flow
+from dotfiles_setup import foothold, overlay, state
 from dotfiles_setup.backends import InstallResult
 from dotfiles_setup.backends.apt import AptBackend
 from dotfiles_setup.cli import Env, main
+
+REAL_SYNC = foothold.sync_footholds
 
 
 def test_main_returns_zero_for_valid_preset(isolated_dotfiles):
@@ -138,9 +140,45 @@ def test_a_failed_install_runs_no_doctor_checks(isolated_dotfiles, doctor_report
     assert doctor_reports == []
 
 
-def test_install_sets_up_the_presets_footholds(isolated_dotfiles, foothold_syncs):
-    assert main(["apply", "--preset", "homelab"]) == 0
-    assert foothold_syncs == [("main",)]
+def _apply(*flags, preset="homelab"):
+    return main(["apply", "--preset", preset, *flags])
+
+
+def test_a_new_machine_gets_no_remote_control(isolated_dotfiles, foothold_syncs):
+    assert _apply() == 0
+    assert (foothold_syncs, state.load_state().remote_control) == ([False], False)
+
+
+def test_an_installed_session_is_kept_and_saved(isolated_dotfiles, foothold_syncs, monkeypatch):
+    monkeypatch.setattr("dotfiles_setup.foothold.is_installed", lambda: True)
+    assert _apply() == 0
+    assert (foothold_syncs, state.load_state().remote_control) == ([True], True)
+
+
+def test_the_saved_answer_survives_a_preset_change(isolated_dotfiles, foothold_syncs):
+    assert _apply("--remote-control") == 0
+    assert _apply(preset="work") == 0
+    assert (foothold_syncs, state.load_state().remote_control) == ([True, True], True)
+
+
+def test_no_remote_control_replaces_the_saved_answer(isolated_dotfiles, foothold_syncs):
+    assert _apply("--remote-control") == 0
+    assert _apply("--no-remote-control") == 0
+    assert _apply() == 0
+    assert foothold_syncs == [True, False, False]
+
+
+def test_a_dry_run_saves_no_answer(isolated_dotfiles):
+    assert _apply("--remote-control", "--dry-run") == 0
+    assert state.load_state() is None
+
+
+def test_a_failed_unit_install_still_saves_yes(isolated_dotfiles, monkeypatch):
+    monkeypatch.setattr("dotfiles_setup.foothold.sync_footholds", REAL_SYNC)
+    monkeypatch.setattr("dotfiles_setup.foothold.install_foothold", lambda *a, **k: False)
+    monkeypatch.setattr("dotfiles_setup.foothold._legacy_units", lambda unit_dir: [])
+    assert _apply("--remote-control") == 0
+    assert state.load_state().remote_control is True
 
 
 def test_install_passes_the_merged_settings_to_the_boot_cleanup(isolated_dotfiles, monkeypatch):
@@ -152,19 +190,6 @@ def test_install_passes_the_merged_settings_to_the_boot_cleanup(isolated_dotfile
                         lambda logger, settings: seen.append(settings["env"]["CLAUDE_CODE_TMPDIR"]))
     assert main(["apply", "--preset", "homelab"]) == 0
     assert seen == ["/somewhere"]
-
-
-def test_install_of_a_preset_without_footholds_asks_for_none(isolated_dotfiles, foothold_syncs):
-    assert main(["apply", "--preset", "work"]) == 0
-    assert foothold_syncs == [()]
-
-
-def test_install_syncs_the_new_presets_footholds_when_the_preset_changes(isolated_dotfiles, foothold_syncs):
-    dotfiles_dir, _ = isolated_dotfiles
-    _add_preset(dotfiles_dir, "personal")
-    assert main(["apply", "--preset", "homelab"]) == 0
-    assert main(["apply", "--preset", "personal"]) == 0
-    assert foothold_syncs == [("main",), ()]
 
 
 def test_install_skips_the_foothold_when_the_install_fails(isolated_dotfiles, foothold_syncs, monkeypatch):

@@ -246,6 +246,7 @@ def _run_launcher(tmp_path, claude_script, args, secrets=None, secrets_mode=0o60
     (home / ".config/dotfiles").mkdir(parents=True)
     if preset is not None:
         (home / ".config/dotfiles/state.json").write_text(f'{{"preset_name": "{preset}"}}')
+        (home / ".config/dotfiles/otel-endpoint").write_text("http://collector.test:4318\n")
     if secrets is not None:
         secrets_file = home / ".config/dotfiles/secrets.env"
         secrets_file.write_text(secrets)
@@ -992,35 +993,52 @@ def _units(tmp_path):
 def test_sync_installs_the_unit_and_retires_every_legacy_one(tmp_path):
     for name in ("claude-foothold-homelab.service", "claude-foothold-burst.service"):
         (tmp_path / name).write_text("old")
-    _sync(tmp_path, ("main",))
+    _sync(tmp_path, True)
     assert _units(tmp_path) == ["claude-foothold.service"]
 
 
-def test_sync_with_no_footholds_retires_every_unit(tmp_path):
+def test_sync_when_not_wanted_retires_every_unit(tmp_path):
     for name in ("claude-foothold.service", "claude-foothold-burst.service", "claude-foothold-work.service"):
         (tmp_path / name).write_text("old")
-    _sync(tmp_path, ())
+    _sync(tmp_path, False)
     assert _units(tmp_path) == []
 
 
 def test_sync_keeps_the_legacy_unit_and_says_so_when_the_install_fails(tmp_path, capsys):
     (tmp_path / "claude-foothold-burst.service").write_text("old")
-    _sync(tmp_path, ("main",), run=_recording_run(returncode=1, fail_on="systemctl")[0])
+    _sync(tmp_path, True, run=_recording_run(returncode=1, fail_on="systemctl")[0])
     assert "claude-foothold-burst.service" in _units(tmp_path)
     assert "Keeping claude-foothold-burst.service until claude-foothold.service installs" in capsys.readouterr().out
 
 
 def test_a_legacy_unit_left_by_a_failed_install_is_retired_on_a_later_one(tmp_path):
     (tmp_path / "claude-foothold-oldpreset.service").write_text("old")
-    _sync(tmp_path, ("main",), run=_recording_run(returncode=1, fail_on="systemctl")[0])
+    _sync(tmp_path, True, run=_recording_run(returncode=1, fail_on="systemctl")[0])
     assert "claude-foothold-oldpreset.service" in _units(tmp_path)
-    _sync(tmp_path, ("main",))
+    _sync(tmp_path, True)
     assert _units(tmp_path) == ["claude-foothold.service"]
 
 
-def test_sync_warns_about_an_unknown_account(tmp_path, capsys):
-    _sync(tmp_path, ("main", "spare"))
-    assert "Unknown foothold account 'spare'" in capsys.readouterr().out
+@pytest.mark.parametrize(("flag", "saved", "installed", "expected"), [
+    (True, False, False, True),
+    (False, True, True, False),
+    (None, True, False, True),
+    (None, False, True, False),
+    (None, None, True, True),
+    (None, None, False, False),
+    (None, "no", False, False),
+    (None, "no", True, True),
+])
+def test_remote_control_answer(flag, saved, installed, expected):
+    assert foothold.wants_remote_control(flag, saved, installed) is expected
+
+
+@pytest.mark.parametrize(("unit", "expected"), [
+    ("claude-foothold.service", True), ("claude-foothold-burst.service", True), ("other.service", False),
+])
+def test_is_installed_counts_current_and_legacy_units(tmp_path, unit, expected):
+    (tmp_path / unit).write_text("[Service]\n")
+    assert foothold.is_installed(tmp_path) is expected
 
 
 def test_restart_footholds_fails_when_none_is_installed(tmp_path, capsys):
@@ -1029,7 +1047,7 @@ def test_restart_footholds_fails_when_none_is_installed(tmp_path, capsys):
         Logger(dry_run=False), unit_dir=tmp_path, run=run, path_entries=PATH_ENTRIES,
     ) is False
     assert calls == []
-    assert "No foothold is installed" in capsys.readouterr().out
+    assert "run `dfctl apply --remote-control`" in capsys.readouterr().out
 
 
 def _act(action, tmp_path, dry_run=False, run=None, **kwargs):
