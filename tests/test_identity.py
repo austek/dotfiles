@@ -1,8 +1,41 @@
 import os
+import subprocess
 from pathlib import Path
 
 import pytest
-from dotfiles_setup.identity import ensure_git_identity
+from dotfiles_setup.identity import (
+    CurrentSigning,
+    Identity,
+    Signing,
+    ensure_git_identity,
+    has_includes,
+    overlay_supplies_identity,
+    read_identity,
+    read_signing,
+    write_identity,
+)
+from dotfiles_setup.log import Logger
+from dotfiles_setup.tooling import Tooling
+
+ADA = Identity("Ada", "ada@example.com")
+
+
+@pytest.fixture
+def tooling(tmp_path):
+    return Tooling(Logger(dry_run=False), tmp_path)
+
+
+@pytest.fixture
+def target(tmp_path):
+    return tmp_path / ".gitconfig.local"
+
+
+def _values(path):
+    def read(key):
+        argv = ["git", "config", "--file", str(path), "--get", key]
+        return subprocess.run(argv, capture_output=True, text=True, check=False).stdout.strip()
+
+    return read("gpg.format"), read("commit.gpgsign"), read("tag.gpgsign")
 
 
 def _fake_prompt(answers):
@@ -172,3 +205,112 @@ def test_overlay_identity_symlink_target_is_absolute_for_relative_overlay_root(t
     ensure_git_identity(gitconfig_local=target, overlay_root=Path("overlay"))
 
     assert Path(os.readlink(target)).is_absolute()
+
+
+def test_write_keeps_other_settings_and_odd_names(tooling, target):
+    target.write_text("[core]\n\teditor = vim\n[user]\n\tname = Old\n")
+    odd = Identity('Ada "Countess" #1; L', "ada@example.com")
+    assert write_identity(tooling, target, odd, Signing.OFF)
+    assert read_identity(tooling, target) == odd
+    assert "editor = vim" in target.read_text()
+
+
+def test_write_with_a_key_signs_and_off_stops_signing(tooling, target):
+    key = target.parent / "id_ed25519.pub"
+    assert write_identity(tooling, target, ADA, key)
+    assert read_signing(tooling, target) == CurrentSigning(str(key), on=True, commits_with_ssh=True)
+    assert _values(target) == ("ssh", "true", "true")
+    assert write_identity(tooling, target, ADA, Signing.OFF)
+    assert read_signing(tooling, target).off
+    assert _values(target)[1:] == ("false", "false")
+
+
+def test_duplicate_and_commented_lines(tooling, target):
+    target.write_text("[user]\n\tname = a\n\tname = b\n\temail = ada@example.com ; mine\n")
+    assert write_identity(tooling, target, ADA, Signing.KEEP)
+    assert read_identity(tooling, target) == ADA
+    assert "; mine" in target.read_text()
+
+
+def test_keep_leaves_signing_alone(tooling, target):
+    target.write_text("[user]\n\tsigningkey = ABC\n[gpg]\n\tformat = openpgp\n")
+    write_identity(tooling, target, ADA, Signing.KEEP)
+    assert read_signing(tooling, target) == CurrentSigning("ABC", on=True)
+    assert "openpgp" in target.read_text()
+
+
+@pytest.mark.parametrize(("value", "off"), [("no", True), ("0", True), ("yes", False)])
+def test_signing_reads_every_boolean_spelling(tooling, target, value, off):
+    target.write_text(f"[commit]\n\tgpgsign = {value}\n")
+    assert read_signing(tooling, target) == CurrentSigning("", off=off, on=not off)
+
+
+@pytest.mark.parametrize(("content", "expected"), [
+    ("[tag]\n\tgpgsign = true\n", CurrentSigning("", on=True, only_tags_set=True)),
+    ("[commit]\n\tgpgsign = false\n[tag]\n\tgpgSign = yes\n", CurrentSigning("", on=True, tags_only=True)),
+    ('[gpg "ssh"]\n\tdefaultKeyCommand = ssh-add -L\n', CurrentSigning("", on=True)),
+], ids=["tag", "tag-only", "key-command"])
+def test_tag_signing_and_a_key_command_count_as_signing(tooling, target, content, expected):
+    target.write_text(content)
+    assert read_signing(tooling, target) == expected
+
+
+def test_commits_off_keeps_the_tag_setting(tooling, target):
+    target.write_text("[tag]\n\tgpgsign = true\n")
+    assert write_identity(tooling, target, ADA, Signing.COMMITS_OFF)
+    assert _values(target)[1:] == ("false", "true")
+
+
+def test_a_value_that_is_not_utf_8_is_read_and_kept(tooling, target):
+    content = b'[user]\n\tname = Ad\xe9\n\temail = ada@example.com\n'
+    target.write_bytes(content)
+    identity = read_identity(tooling, target)
+    assert identity == Identity("Ad\ufffd", "ada@example.com")
+    assert write_identity(tooling, target, identity, Signing.KEEP)
+    assert target.read_bytes() == content
+
+
+def test_an_include_with_a_path_that_is_not_utf_8_is_found(tooling, target):
+    target.write_bytes(b'[includeIf "gitdir:~/caf\xe9/"]\n\tpath = work\n')
+    assert has_includes(tooling, target)
+
+
+@pytest.mark.parametrize(("content", "expected"), [
+    ("[include]\n\tpath = work\n", True),
+    ('[user]\n\tname = Ada\n[includeIf "gitdir:~/work/"]\n\tpath = work\n', True),
+    ("[Include]\n\tpath = missing\n", True),
+    ("[user]\n\tname = include.path\n", False),
+    ("# [include]\n", False),
+])
+def test_includes_are_found(tooling, target, content, expected):
+    target.write_text(content)
+    assert has_includes(tooling, target) is expected
+
+
+def test_a_missing_file_has_no_includes(tooling, target):
+    assert not has_includes(tooling, target)
+
+
+def test_write_replaces_a_dangling_link(tooling, target):
+    target.symlink_to(target.parent / "gone")
+    assert write_identity(tooling, target, ADA, Signing.OFF)
+    assert not target.is_symlink()
+
+
+def test_a_missing_file_reads_as_empty(tooling, target):
+    assert read_identity(tooling, target) == Identity("", "")
+    assert read_signing(tooling, target) == CurrentSigning("", off=False)
+
+
+def test_an_unreadable_config_fails_the_write(tooling, target):
+    target.write_text("[user\n")
+    assert not write_identity(tooling, target, ADA, Signing.OFF)
+    assert target.read_text() == "[user\n"
+
+
+def test_overlay_supplies_identity_only_with_the_file(tmp_path):
+    assert not overlay_supplies_identity(None)
+    assert not overlay_supplies_identity(tmp_path)
+    (tmp_path / "git").mkdir()
+    (tmp_path / "git" / "gitconfig.local").write_text("")
+    assert overlay_supplies_identity(tmp_path)

@@ -29,6 +29,7 @@ class _AddVerbosity(argparse.Action):
 _DRY_RUN_HELP = "Show what would be done without executing commands."
 _EPILOG = (
     "Examples:\n"
+    "  dfctl setup  (first run on a new machine)\n"
     "  dfctl apply --preset work\n"
     "  dfctl apply  (reuses the preset saved on this machine)\n"
     "  dfctl apply --preset personal --dry-run\n"
@@ -117,6 +118,12 @@ def _build_install_parser(sub: Any) -> None:
     _add_install_flags(command_p)
     _add_verbosity_flags(command_p)
     command_p.set_defaults(verbosity=0)
+
+
+def _build_setup_parser(sub: Any) -> None:
+    summary = "answer the first-run questions, then run apply"
+    setup_p = sub.add_parser("setup", help=summary, description=f"{summary[0].upper()}{summary[1:]}.")
+    setup_p.set_defaults(dry_run=False, verbosity=0)
 
 
 def _build_clone_parser(overlay_sub: Any) -> None:
@@ -215,6 +222,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = parser.add_subparsers(dest="command", metavar="command")
+    _build_setup_parser(sub)
     _build_install_parser(sub)
     _build_propose_parser(sub)
     _build_doctor_parser(sub)

@@ -43,6 +43,12 @@ def no_network_tool_fetch(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_github_token(monkeypatch):
+    """CI and the user's shell can export a token, which changes how the GitHub API is called."""
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def system_root(tmp_path_factory, monkeypatch):
     """Stands in for `/` with empty system parents and unsets `XDG_CACHE_HOME`, so no test sees or removes this host's tools or cache."""
     root = tmp_path_factory.mktemp("system-root")

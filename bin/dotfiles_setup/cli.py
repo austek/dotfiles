@@ -20,6 +20,7 @@ from dotfiles_setup.log import Logger
 from dotfiles_setup.parser import build_arg_parser
 from dotfiles_setup.propose import run_propose
 from dotfiles_setup.result import Err, Ok
+from dotfiles_setup.setup_cmd import run_setup
 
 __all__ = ["Env", "build_arg_parser", "main"]
 
@@ -102,6 +103,9 @@ def main(argv: list[str] | None = None, env: Env | None = None) -> int:
     if args.command is None:
         parser.print_help()
         return 1
+
+    if args.command == "setup":
+        return run_setup(args, env, interactive=sys.stdin.isatty() and sys.stdout.isatty())
 
     if args.command == "apply":
         return _run_install(args, env)

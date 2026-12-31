@@ -8,11 +8,20 @@ from dotfiles_setup.log import Logger
 
 @pytest.mark.parametrize(("method", "priority"), [
     ("info", syslog.LOG_INFO), ("success", syslog.LOG_INFO), ("banner", syslog.LOG_INFO),
-    ("step", syslog.LOG_NOTICE), ("warn", syslog.LOG_WARNING), ("error", syslog.LOG_ERR),
+    ("step", syslog.LOG_NOTICE), ("highlight", syslog.LOG_NOTICE), ("warn", syslog.LOG_WARNING), ("error", syslog.LOG_ERR),
 ])
 def test_every_message_reaches_syslog_at_verbosity_zero(method, priority, syslog_lines):
     getattr(Logger(dry_run=False, verbosity=0), method)("hello")
     assert syslog_lines == [(priority, "hello")]
+
+
+def test_a_highlight_sets_each_line_apart_in_bold_between_two_rules(capsys):
+    Logger(dry_run=False).highlight("Add this:\nthe key")
+    bold = "\033[1;33m{}\033[0m"
+    rule = bold.format("=" * 78)
+    assert capsys.readouterr().out.splitlines() == [
+        "", rule, bold.format("Add this:"), bold.format("the key"), rule, "",
+    ]
 
 
 def test_a_dry_run_notice_is_marked_in_syslog(syslog_lines):

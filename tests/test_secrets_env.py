@@ -256,3 +256,10 @@ def test_sec011_second_run_changes_nothing(tmp_path, capsys):
     captured = capsys.readouterr()
     assert (mode(path), path.read_text(), captured.out, captured.err) == (0o600, "A=1\n", "", "")
     assert len(log.entries()) == 3
+
+
+def test_without_a_rollback_log_the_file_is_created_and_nothing_is_recorded(tmp_path):
+    t, _, path = setup(tmp_path)
+    assert secrets_env.ensure_secrets_env(t, None)
+    assert mode(path) == 0o600
+    assert not (t.home / ".dotfiles-setup-rollback.log").exists()

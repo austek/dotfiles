@@ -37,6 +37,12 @@ class RollbackLog:
             return []
         return [line for line in self.path.read_text().splitlines() if line]
 
+    def drop(self, entry: str) -> None:
+        """Removes every line equal to `entry`, so a rollback no longer undoes it."""
+        kept = [line for line in self.entries() if line != entry]
+        if kept != self.entries():
+            self.path.write_text("".join(f"{line}\n" for line in kept))
+
     def discard(self) -> None:
         self.path.unlink(missing_ok=True)
 

@@ -56,14 +56,14 @@ def _wants_remote_control(args: argparse.Namespace, plan: _Install) -> bool:
     return foothold.wants_remote_control(args.remote_control, saved, foothold.is_installed())
 
 
-def _refuses_worktree(args: argparse.Namespace, env: Env) -> bool:
+def refuses_worktree(args: argparse.Namespace, env: Env) -> bool:
     roots = (env.dotfiles_dir, overlay.find_overlay_root())
     linked = next((root for root in roots if root is not None and worktree.is_linked_worktree(root)), None)
     if args.dry_run or linked is None:
         return False
     Logger(dry_run=False, verbosity=args.verbosity).error(
         f"Refusing to install with the linked worktree {linked} as a dotfiles checkout: stow would link /etc and "
-        "$HOME into it. Use the main checkouts, or pass --dry-run.")
+        "$HOME into it. Use the main checkouts, or preview with 'dfctl apply --dry-run'.")
     return True
 
 
@@ -74,7 +74,7 @@ def _open_transcript(args: argparse.Namespace, env: Env) -> Transcript | None:
 
 
 def _run_install(args: argparse.Namespace, env: Env) -> int:
-    if _refuses_worktree(args, env):
+    if refuses_worktree(args, env):
         return 1
     logger = Logger(dry_run=args.dry_run, verbosity=args.verbosity, transcript=_open_transcript(args, env))
     if logger.transcript is not None:

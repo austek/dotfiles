@@ -57,14 +57,19 @@ def _usable_dir(t: Tooling, directory: Path) -> bool:
     return True
 
 
-def _make_dirs(changes: RollbackLog, directory: Path) -> None:
+def _record(changes: RollbackLog | None, entry: str) -> None:
+    if changes is not None:
+        changes.track(entry, dry_run=False)
+
+
+def _make_dirs(changes: RollbackLog | None, directory: Path) -> None:
     missing = []
     while not (directory.exists() or directory.is_symlink()):
         missing.append(directory)
         directory = directory.parent
     for level in reversed(missing):
         level.mkdir(mode=CONFIG_DIR_MODE)
-        changes.track(f"DIR_CREATED:{level}", dry_run=False)
+        _record(changes, f"DIR_CREATED:{level}")
 
 
 def _open_problem(path: Path, exc: OSError) -> str:
@@ -105,19 +110,20 @@ def _tighten(t: Tooling, path: Path) -> bool:
         os.close(fd)
 
 
-def _ensure(t: Tooling, changes: RollbackLog, path: Path) -> bool:
+def _ensure(t: Tooling, changes: RollbackLog | None, path: Path) -> bool:
     _make_dirs(changes, path.parent)
     if not _usable_dir(t, path.parent):
         return False
     if path.exists() or path.is_symlink():
         return _tighten(t, path)
     _create_empty(path)
-    changes.track(f"FILE_CREATED:{path}", dry_run=False)
+    _record(changes, f"FILE_CREATED:{path}")
     t.logger.success(f"Created {path} with mode 0600.")
     return True
 
 
-def ensure_secrets_env(t: Tooling, changes: RollbackLog) -> bool:
+def ensure_secrets_env(t: Tooling, changes: RollbackLog | None) -> bool:
+    """Without `changes`, a created file or directory gets no rollback entry."""
     path = secrets_path(t.home)
     if t.logger.dry_run_notice(f"Would ensure {path} exists with mode 0600."):
         return True

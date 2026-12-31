@@ -1,7 +1,11 @@
+import io
 import urllib.request
 
 import pytest
 from dotfiles_setup import tooling
+
+REAL_FETCH = tooling.fetch_https
+REAL_FETCH_BYTES = tooling.fetch_bytes_https
 
 
 def redirect(newurl):
@@ -45,9 +49,34 @@ def test_rule022_the_github_token_goes_only_to_the_github_api(monkeypatch):
     assert tooling._request("https://github.com/x/y/releases/download/v1/a.deb").get_header("Authorization") is None
 
 
+def test_a_given_token_beats_the_environment_and_goes_only_to_the_github_api(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "t0ken")
+    assert tooling._request("https://api.github.com/users/x", token="n3w").get_header("Authorization") == "Bearer n3w"
+    assert tooling._request("https://example.com/x", token="n3w").get_header("Authorization") is None
+
+
 def test_no_token_means_no_authorization_header(monkeypatch):
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     assert tooling._request("https://api.github.com/repos/x/y").get_header("Authorization") is None
+
+
+def test_an_empty_token_makes_an_anonymous_request(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "t0ken")
+    assert tooling._request("https://api.github.com/users/x", token="").get_header("Authorization") is None
+
+
+def test_a_fetch_sends_the_given_token(monkeypatch):
+    sent = []
+
+    class Opener:
+        def open(self, request, timeout):
+            sent.append(request.get_header("Authorization"))
+            return io.BytesIO(b"body")
+
+    monkeypatch.setattr(tooling, "_OPENER", Opener())
+    monkeypatch.setattr(tooling, "fetch_bytes_https", REAL_FETCH_BYTES)
+    assert REAL_FETCH("https://api.github.com/users/x", token="n3w") == "body"
+    assert sent == ["Bearer n3w"]
 
 
 def test_rule022_a_non_https_request_is_refused():

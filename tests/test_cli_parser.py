@@ -128,6 +128,19 @@ def test_each_subcommand_parser_is_built_by_its_own_function():
     assert parser.parse_args(["overlay", "clone", "--repo", "x"]).overlay_command == "clone"
 
 
+def test_setup_takes_no_flags():
+    args = build_arg_parser().parse_args(["setup"])
+    assert (args.command, args.dry_run, args.verbosity) == ("setup", False, 0)
+    with pytest.raises(SystemExit) as stopped:
+        main(["setup", "--preset", "work"])
+    assert stopped.value.code == 2
+
+
+def test_setup_without_a_terminal_exits_2(monkeypatch, tmp_path):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
+    assert main(["setup"], Env(home=tmp_path)) == 2
+
+
 def test_prune_flag_parses():
     assert build_arg_parser().parse_args(["apply", "--prune"]).prune is True
     assert build_arg_parser().parse_args(["apply"]).prune is False
