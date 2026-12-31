@@ -135,7 +135,7 @@ def _apply_with_path(
     stop = _confirmed(args, t, plans)
     if stop is not None:
         return stop
-    ensure_identity(args, logger, plan.overlay_root)
+    ensure_identity(args, logger, env, plan.overlay_root)
     return _approve_and_run(args, logger, env, plan, path_entries, plans)
 
 

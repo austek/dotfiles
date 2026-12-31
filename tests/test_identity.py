@@ -1,5 +1,6 @@
 import os
 import subprocess
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -314,3 +315,81 @@ def test_overlay_supplies_identity_only_with_the_file(tmp_path):
     (tmp_path / "git").mkdir()
     (tmp_path / "git" / "gitconfig.local").write_text("")
     assert overlay_supplies_identity(tmp_path)
+
+
+_NOW = datetime(2030, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+
+def _overlay_with_identity(tmp_path):
+    overlay_root = tmp_path / "overlay"
+    (overlay_root / "git").mkdir(parents=True)
+    (overlay_root / "git" / "gitconfig.local").write_text("[user]\n\tname = Overlay Name\n")
+    return overlay_root
+
+
+def _backups(target):
+    return sorted(target.parent.glob(f"{target.name}.bak-*"))
+
+
+def test_overlay_identity_keeps_and_reports_a_copy_of_the_file_it_replaces(tmp_path):
+    target = tmp_path / ".gitconfig.local"
+    target.write_text("[user]\n\tname = Mine\n")
+    target.chmod(0o600)
+    reported = []
+
+    ensure_git_identity(
+        gitconfig_local=target, overlay_root=_overlay_with_identity(tmp_path),
+        clock=lambda: _NOW, report=reported.append,
+    )
+
+    copy = tmp_path / ".gitconfig.local.bak-20300102030405"
+    assert _backups(target) == [copy]
+    assert copy.read_text() == "[user]\n\tname = Mine\n"
+    assert copy.stat().st_mode & 0o777 == 0o600
+    assert len(reported) == 1
+    assert str(copy) in reported[0]
+
+
+def test_overlay_identity_never_overwrites_an_earlier_copy(tmp_path):
+    target = tmp_path / ".gitconfig.local"
+    target.write_text("second\n")
+    earlier = tmp_path / ".gitconfig.local.bak-20300102030405"
+    earlier.write_text("first\n")
+
+    ensure_git_identity(gitconfig_local=target, overlay_root=_overlay_with_identity(tmp_path), clock=lambda: _NOW)
+
+    assert [path.read_text() for path in _backups(target)] == ["first\n", "second\n"]
+
+
+@pytest.mark.parametrize("exists", [True, False], ids=["live-link", "dangling-link"])
+def test_overlay_identity_keeps_no_copy_of_a_symlink(tmp_path, exists):
+    other = tmp_path / "other"
+    if exists:
+        other.write_text("[user]\n\tname = Other\n")
+    target = tmp_path / ".gitconfig.local"
+    target.symlink_to(other)
+    reported = []
+
+    ensure_git_identity(
+        gitconfig_local=target, overlay_root=_overlay_with_identity(tmp_path), report=reported.append,
+    )
+
+    assert "Overlay Name" in target.read_text()
+    assert _backups(target) == []
+    assert reported == []
+    assert other.exists() == exists
+
+
+def test_overlay_identity_leaves_the_file_when_the_copy_fails(tmp_path, monkeypatch):
+    target = tmp_path / ".gitconfig.local"
+    target.write_text("mine\n")
+    overlay_root = _overlay_with_identity(tmp_path)
+
+    def full_disk(source, wanted):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr("dotfiles_setup.fsutil.keep_copy", full_disk)
+    with pytest.raises(OSError, match="No space left"):
+        ensure_git_identity(gitconfig_local=target, overlay_root=overlay_root)
+    assert not target.is_symlink()
+    assert target.read_text() == "mine\n"

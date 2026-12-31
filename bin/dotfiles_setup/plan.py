@@ -38,10 +38,12 @@ def _warn_retired_overlay(logger: Logger, overlay_root: Path | None) -> None:
         logger.warn(f"{retired} is no longer read as the overlay; move it to {overlay.DEFAULT_OVERLAY_ROOT} (see README).")
 
 
-def ensure_identity(args: argparse.Namespace, logger: Logger, overlay_root: Path | None) -> None:
-    """Runs after the plan is confirmed: the prompt can write ~/.gitconfig.local."""
+def ensure_identity(args: argparse.Namespace, logger: Logger, env: Env, overlay_root: Path | None) -> None:
+    """Runs after the plan is confirmed: it can write ~/.gitconfig.local or replace it with a link to the overlay."""
     if not logger.dry_run_notice("Would ensure git identity (~/.gitconfig.local)."):
-        identity.ensure_git_identity(force=args.reconfigure, overlay_root=overlay_root)
+        identity.ensure_git_identity(
+            force=args.reconfigure, overlay_root=overlay_root, clock=env.clock, report=logger.warn,
+        )
 
 
 def _resolve_preset_name(args: argparse.Namespace, prior: state.MachineState | None, logger: Logger) -> str | None:
