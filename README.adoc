@@ -61,7 +61,7 @@ git clone <your-repo-url> ~/.dotfiles
 ~/.dotfiles/bin/dfctl setup
 ----
 
-`dfctl setup` asks for the preset, an SSH key, an optional overlay repo (a git address or a local folder), a GitHub token, an Anthropic API key, your git name and email, commit signing and Claude Remote Control. Every question has a default or can be skipped. Creating the SSH key and cloning the overlay happen at once; everything else waits until you accept the summary. It then runs `dfctl apply`, which shows its own plan and asks before it installs. Running `dfctl setup` again is safe.
+`dfctl setup` asks for the preset, an SSH key, an optional overlay repo (a git address or a local folder), a GitHub token, an Anthropic API key, your git name and email, commit signing and Claude Remote Control. Every question has a default or can be skipped. Creating, uploading and testing the SSH key and cloning the overlay happen at once; everything else waits until you accept the summary. It then runs `dfctl apply`, which shows its own plan and asks before it installs. Running `dfctl setup` again is safe.
 
 [source,bash]
 .Or skip the questions and name the machine preset yourself.

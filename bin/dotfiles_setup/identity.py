@@ -17,6 +17,9 @@ from pathlib import Path
 from dotfiles_setup.tooling import Tooling
 
 GITCONFIG_LOCAL = Path.home() / ".gitconfig.local"
+_SIGN_COMMITS = "commit.gpgsign"
+_SIGN_TAGS = "tag.gpgsign"
+_KEY_NOT_SET = 1
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,18 @@ def has_includes(t: Tooling, path: Path) -> bool:
     return _git_config(t, path, "--name-only", "--get-regexp", r"^include(if)?\.").returncode == 0
 
 
+def config_error(t: Tooling, path: Path) -> str | None:
+    """Git's message when it cannot read the file, a signing setting in it or its own configuration, else None."""
+    if not path.is_file():
+        return None
+    signing = (("--type=bool", "--get", key) for key in (_SIGN_COMMITS, _SIGN_TAGS))
+    for args in (("--name-only", "--list"), *signing):
+        result = _git_config(t, path, *args)
+        if result.returncode not in (0, _KEY_NOT_SET):
+            return result.stderr.strip() or f"git exited with code {result.returncode}"
+    return None
+
+
 def _uses_ssh(t: Tooling, path: Path) -> bool:
     """Also true when the file names no format, which leaves the SSH default of the stowed `~/.gitconfig`."""
     return _get(t, path, "gpg.format") in ("", "ssh")
@@ -91,8 +106,8 @@ def _git_finds_key(t: Tooling, path: Path) -> bool:
 
 
 def read_signing(t: Tooling, path: Path) -> CurrentSigning:
-    commits = _get(t, path, "commit.gpgsign", "--type=bool")
-    tags = _get(t, path, "tag.gpgsign", "--type=bool") == "true"
+    commits = _get(t, path, _SIGN_COMMITS, "--type=bool")
+    tags = _get(t, path, _SIGN_TAGS, "--type=bool") == "true"
     key = _get(t, path, "user.signingkey")
     return CurrentSigning(
         key,
@@ -104,19 +119,16 @@ def read_signing(t: Tooling, path: Path) -> CurrentSigning:
     )
 
 
-def _signing_values(signing: Path | Signing) -> tuple[tuple[str, str], ...]:
+def _signing_values(signing: Path | Signing) -> dict[str, str]:
     match signing:
         case Signing.KEEP:
-            return ()
+            return {}
         case Signing.OFF:
-            return ("commit.gpgsign", "false"), ("tag.gpgsign", "false")
+            return {_SIGN_COMMITS: "false", _SIGN_TAGS: "false"}
         case Signing.COMMITS_OFF:
-            return (("commit.gpgsign", "false"),)
+            return {_SIGN_COMMITS: "false"}
         case key:
-            return (
-                ("user.signingkey", str(key)), ("gpg.format", "ssh"),
-                ("commit.gpgsign", "true"), ("tag.gpgsign", "true"),
-            )
+            return {"user.signingkey": str(key), "gpg.format": "ssh", _SIGN_COMMITS: "true", _SIGN_TAGS: "true"}
 
 
 def _set(t: Tooling, path: Path, key: str, value: str) -> bool:
@@ -136,8 +148,8 @@ def write_identity(t: Tooling, path: Path, identity: Identity, signing: Path | S
     A regular file replaces a dangling symlink at `path`."""
     if path.is_symlink() and not path.exists():
         path.unlink()
-    values = (("user.name", identity.name), ("user.email", identity.email), *_signing_values(signing))
-    return all(_set(t, path, key, value) for key, value in values)
+    values = {"user.name": identity.name, "user.email": identity.email, **_signing_values(signing)}
+    return all(_set(t, path, key, value) for key, value in values.items())
 
 
 def _symlink_to_overlay(gitconfig_local: Path, overlay_identity: Path) -> Path:

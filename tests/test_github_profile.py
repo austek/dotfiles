@@ -51,20 +51,23 @@ def test_the_profile_gives_the_name_and_email(profile, expected):
     assert _suggest(_answer(**profile)) == expected
 
 
-@pytest.mark.parametrize("error", [
-    urllib.error.URLError("offline"), TimeoutError(), http.client.IncompleteRead(b""),
-    _http_error(403),
+@pytest.mark.parametrize(("error", "cause"), [
+    (urllib.error.URLError("offline"), "offline"), (TimeoutError(), "TimeoutError"),
+    (http.client.IncompleteRead(b""), "IncompleteRead"), (_http_error(429), "HTTP 429"),
+    (ValueError("Invalid header value b'Bearer t0ken'"), "ValueError"),
 ])
-def test_a_failed_lookup_leaves_the_login_as_the_name(error, capsys):
+def test_a_failed_lookup_names_the_cause_and_leaves_the_login_as_the_name(error, cause, capsys):
     def fail(_url):
         raise error
 
     assert _suggest(fail) == Identity("ada", "")
-    assert "Could not read the GitHub profile" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert f"Could not read the GitHub profile ({cause})" in out
+    assert "t0ken" not in out
 
 
-@pytest.mark.parametrize("code", [401, 403])
-def test_a_refused_token_is_reported_and_the_lookup_runs_without_it(code, capsys):
+@pytest.mark.parametrize(("code", "reason"), [(401, "still valid"), (403, "rate limit")])
+def test_a_refused_token_is_reported_and_the_lookup_runs_without_it(code, reason, capsys):
     def fetch(_url, token=None):
         if token:
             raise _http_error(code)
@@ -72,7 +75,8 @@ def test_a_refused_token_is_reported_and_the_lookup_runs_without_it(code, capsys
 
     assert _suggest(fetch, "t0ken") == Identity("Ada L", NO_REPLY)
     out = capsys.readouterr().out
-    assert "GitHub refused the GITHUB_TOKEN" in out
+    assert f"GitHub refused the GITHUB_TOKEN (HTTP {code})" in out
+    assert reason in out
     assert "t0ken" not in out
 
 

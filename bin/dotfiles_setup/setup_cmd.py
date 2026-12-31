@@ -14,6 +14,7 @@ from dotfiles_setup.github_profile import Account
 from dotfiles_setup.identity import (
     Identity,
     Signing,
+    config_error,
     has_includes,
     overlay_supplies_identity,
     write_identity,
@@ -89,14 +90,26 @@ def _snapshot(home: Path) -> dict[str, object]:
     }
 
 
+def _edit_obstacle(t: Tooling, path: Path) -> str | None:
+    error = config_error(t, path)
+    if error is not None:
+        return f"Git cannot read its settings: {error}\nSetup leaves ~/.gitconfig.local unchanged. Correct the error by hand."
+    if has_includes(t, path):
+        return (
+            "~/.gitconfig.local includes other files, so setup leaves it unchanged. "
+            "Set the git name, email and signing by hand."
+        )
+    return None
+
+
 def _ask_git(t: Tooling, p: Prompts, access: Access, account: Account | None) -> tuple[Identity | None, Path | Signing]:
     if overlay_supplies_identity(access.overlay_root):
         t.logger.say("The overlay supplies the git name, email and signing settings.")
         return None, Signing.KEEP
     path = _gitconfig(t.home)
-    if has_includes(t, path):
-        t.logger.say("~/.gitconfig.local includes other files, so setup leaves it unchanged. "
-                     "Set the git name, email and signing by hand.")
+    obstacle = _edit_obstacle(t, path)
+    if obstacle is not None:
+        t.logger.warn(obstacle)
         return None, Signing.KEEP
     identity = ask_identity(t, p, path, account)
     return identity, Signing.KEEP if identity is None else ask_signing(t, p, path, access.public_key)
@@ -153,6 +166,11 @@ def _signing_summary(answers: Answers, home: Path) -> str:
             return f"commits and tags, with ~/.ssh/{key.name}"
 
 
+def _overlay_replaces_git_file(answers: Answers, home: Path) -> bool:
+    path = _gitconfig(home)
+    return overlay_supplies_identity(answers.overlay_root) and path.is_file() and not path.is_symlink()
+
+
 def _show_summary(logger: Logger, answers: Answers, home: Path) -> None:
     logger.say("\nSummary:")
     rows = (
@@ -166,16 +184,19 @@ def _show_summary(logger: Logger, answers: Answers, home: Path) -> None:
     )
     for label, value in rows:
         logger.say(f"  {label}: {value}")
+    if _overlay_replaces_git_file(answers, home):
+        logger.warn("apply replaces your ~/.gitconfig.local with a link to the overlay's file and keeps no copy. "
+                    "Copy the settings you need first.")
 
 
 def _save_secrets(t: Tooling, secrets: tuple[tuple[str, str], ...]) -> bool:
-    """Drops an older FILE_CREATED entry for the file, because a later rollback would delete the saved secrets."""
+    """Drops an older FILE_CREATED entry for the file, because a later rollback would delete new and kept secrets."""
+    path = secrets_path(t.home)
+    RollbackLog.for_home(t.home).drop(f"FILE_CREATED:{path}")
     if not secrets:
         return True
     if not ensure_secrets_env(t, None):
         return False
-    path = secrets_path(t.home)
-    RollbackLog.for_home(t.home).drop(f"FILE_CREATED:{path}")
     for name, value in secrets:
         set_secret(path, name, value)
     return True
@@ -203,8 +224,15 @@ def _save(t: Tooling, answers: Answers, state_dir: Path) -> bool:
     return saved
 
 
+def _shell_exit_code(returncode: int) -> int:
+    """`subprocess` reports a child ended by signal N as -N; a shell reports 128 + N."""
+    return returncode if returncode >= 0 else 128 - returncode
+
+
 def run_apply(env: Env, answers: Answers) -> int:
-    """Runs apply as a child, because apply can restart its own command line after a pull. Returns its exit code.
+    """Runs apply as a child, because apply can restart its own command line after a pull.
+
+    Returns its exit code, or 128 + N when signal N ended it.
 
     Ctrl-C is left to the child, which offers its rollback."""
     remote = "--remote-control" if answers.remote_control else "--no-remote-control"
@@ -212,7 +240,8 @@ def run_apply(env: Env, answers: Answers) -> int:
     # The child would inherit SIG_IGN, but not a handler.
     previous = signal.signal(signal.SIGINT, lambda *_: None)
     try:
-        return env.run([sys.executable, str(dfctl), "apply", "--preset", answers.preset, remote]).returncode
+        result = env.run([sys.executable, str(dfctl), "apply", "--preset", answers.preset, remote])
+        return _shell_exit_code(result.returncode)
     finally:
         signal.signal(signal.SIGINT, previous)
 

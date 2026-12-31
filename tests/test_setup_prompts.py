@@ -42,11 +42,12 @@ def test_text_strips_and_falls_back_to_the_default():
 
 
 @pytest.mark.parametrize("error", [EOFError, KeyboardInterrupt])
-def test_the_end_of_input_and_ctrl_c_pass_through(error):
-    logger = Logger(dry_run=False)
+@pytest.mark.parametrize("ask", [
+    lambda prompts: text(prompts, "Name"),
+    lambda prompts: yes_no(prompts, "Sign?", default=True),
+    lambda prompts: choose(prompts, Logger(dry_run=False), "Preset", OPTIONS, "work"),
+], ids=["text", "yes_no", "choose"])
+def test_the_end_of_input_and_ctrl_c_pass_through(error, ask):
+    prompts = ScriptedPrompts(error()).prompts
     with pytest.raises(error):
-        text(ScriptedPrompts(error()).prompts, "Name")
-    with pytest.raises(error):
-        yes_no(ScriptedPrompts(error()).prompts, "Sign?", default=True)
-    with pytest.raises(error):
-        choose(ScriptedPrompts(error()).prompts, logger, "Preset", OPTIONS, "work")
+        ask(prompts)

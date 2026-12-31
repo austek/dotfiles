@@ -13,7 +13,10 @@ from http import HTTPStatus
 from dotfiles_setup.identity import Identity
 from dotfiles_setup.tooling import GITHUB_API, Tooling
 
-_REFUSED = (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
+_REFUSED: Mapping[int, str] = {
+    HTTPStatus.UNAUTHORIZED: "Check that it is still valid.",
+    HTTPStatus.FORBIDDEN: "The token has no access, or its rate limit is used up.",
+}
 _CONTROL_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Zl", "Zp"})
 # Persian and Indic names need these two, although Unicode counts them as format characters.
 _JOINERS = "\u200c\u200d"
@@ -38,19 +41,31 @@ def _fetch(t: Tooling, account: Account) -> str:
     except urllib.error.HTTPError as error:
         if error.code not in _REFUSED:
             raise
-        t.logger.warn(f"GitHub refused the GITHUB_TOKEN (HTTP {error.code}). Check that it is still valid.")
+        t.logger.warn(f"GitHub refused the GITHUB_TOKEN (HTTP {error.code}). {_REFUSED[error.code]}")
     return t.fetch(url, token="")
+
+
+def _cause(error: Exception) -> str:
+    """Leaves out the text of an unexpected error, because it can hold the token."""
+    match error:
+        case urllib.error.HTTPError(code=code):
+            return f"HTTP {code}"
+        case urllib.error.URLError(reason=reason):
+            return str(reason)
+        case _:
+            return type(error).__name__
 
 
 def _profile(t: Tooling, account: Account) -> Mapping[str, object]:
     """The public profile, or an empty one after a warning."""
     try:
         profile = json.loads(_fetch(t, account))
-    except (OSError, http.client.HTTPException, ValueError, RecursionError):
-        profile = None
+        cause = "unexpected answer"
+    except (OSError, http.client.HTTPException, ValueError, RecursionError) as error:
+        profile, cause = None, _cause(error)
     if isinstance(profile, dict):
         return profile
-    t.logger.warn("Could not read the GitHub profile, so some git defaults are missing.")
+    t.logger.warn(f"Could not read the GitHub profile ({cause}), so some git defaults are missing.")
     return {}
 
 

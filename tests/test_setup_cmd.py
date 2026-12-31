@@ -229,6 +229,22 @@ def test_a_git_file_with_includes_is_left_unchanged(machine, capsys, content):
     assert "Git identity: unchanged" in out
 
 
+@pytest.mark.parametrize(("content", "message"), [
+    ("[user\n\tname = Ada\n", "bad config line 1"),
+    ("[commit]\n\tgpgsign = maybe\n", "bad boolean config value"),
+    ("[tag]\n\tgpgsign = maybe\n", "bad boolean config value"),
+])
+def test_a_git_file_that_git_cannot_read_is_left_unchanged(machine, capsys, content, message):
+    machine.gitconfig.write_text(content)
+    code, labels = _setup(machine, *KEY_STEPS, "", *NO_SECRETS, "", "y")
+    assert code == 0
+    assert not [label for label in labels if "Git name" in label or "Sign" in label]
+    assert machine.gitconfig.read_text() == content
+    out = capsys.readouterr().out
+    assert message in out
+    assert "Git identity: unchanged" in out
+
+
 def test_a_file_system_error_stops_without_a_traceback(machine, monkeypatch, capsys):
     monkeypatch.setattr("dotfiles_setup.setup_cmd.ask_overlay", _raise_os_error)
     assert _setup(machine, *KEY_STEPS)[0] == 1
@@ -394,12 +410,24 @@ def test_a_stop_before_any_change_says_so(machine, capsys):
     assert "again is safe" in out
 
 
-def test_an_overlay_identity_skips_name_email_and_signing(machine):
+@pytest.mark.parametrize("linked", [True, False])
+def test_the_summary_warns_when_the_overlay_replaces_a_git_file(machine, capsys, linked):
+    _overlay_with_identity()
+    if linked:
+        machine.gitconfig.symlink_to(overlay.DEFAULT_OVERLAY_ROOT / "git" / "gitconfig.local")
+    else:
+        machine.gitconfig.write_text("[user]\n\tname = Ada\n")
+    _setup(machine, *KEY_STEPS, *NO_SECRETS, "", "n")
+    assert ("apply replaces your ~/.gitconfig.local" in capsys.readouterr().out) is not linked
+
+
+def test_an_overlay_identity_skips_name_email_and_signing(machine, capsys):
     _overlay_with_identity()
     code, labels = _setup(machine, *KEY_STEPS, "", "", "", "y")
     assert code == 0
     assert not [label for label in labels if "email" in label or "Sign" in label]
     assert not machine.gitconfig.exists()
+    assert "Git identity: from the overlay\n" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize(("content", "expected"), [
@@ -423,6 +451,11 @@ def test_a_failed_apply_returns_its_code_and_keeps_the_files(machine, capsys):
     assert set(machine.files()) == {machine.gitconfig, machine.secrets}
     assert "~/.gitconfig.local" in listed
     assert "~/.config/dotfiles/secrets.env" in listed
+
+
+def test_an_apply_ended_by_a_signal_returns_the_shell_exit_code(machine):
+    machine.apply_code = -signal.SIGTERM
+    assert _setup(machine, *FRESH, "y")[0] == 128 + signal.SIGTERM
 
 
 @pytest.mark.parametrize("fails_first", [True, False])
@@ -451,13 +484,17 @@ def test_a_failed_write_stops_before_apply(machine, monkeypatch, name, fake):
     monkeypatch.setattr(f"dotfiles_setup.setup_cmd.{name}", fake)
     assert _setup(machine, *FRESH, "y")[0] == 1
     assert machine.applies == []
+    assert load_answers(machine.root / "state", None) == SavedAnswers()
 
 
 @pytest.mark.parametrize(("stop", "expected"), [(KeyboardInterrupt(), 130), (EOFError(), 6)])
 @pytest.mark.parametrize("before", [(), KEY_STEPS, FRESH])
 def test_interrupt_and_end_of_input(machine, capsys, stop, expected, before):
     assert _setup(machine, *before, stop)[0] == expected
-    assert "again is safe" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "again is safe" in out
+    assert ("Nothing changed" in out) is not before
+    assert ("~/.ssh/id_ed25519.pub" in out.partition("already changed")[2]) is bool(before)
     assert machine.files() == {}
 
 
@@ -479,6 +516,14 @@ def test_the_wizard_leaves_no_rollback_entries(machine):
 def test_a_saved_secret_survives_an_older_rollback_log(machine):
     machine.rollback_log.write_text(f"FILE_CREATED:{machine.secrets}\nSTOWED:zsh\n")
     _setup(machine, *FRESH, "y")
+    assert machine.at_apply[machine.rollback_log] == "STOWED:zsh\n"
+
+
+def test_kept_secrets_survive_an_older_rollback_log(machine):
+    machine.secrets.parent.mkdir(parents=True)
+    machine.secrets.write_text("GITHUB_TOKEN=saved\n")
+    machine.rollback_log.write_text(f"FILE_CREATED:{machine.secrets}\nSTOWED:zsh\n")
+    _setup(machine, *KEY_STEPS, "", *NO_SECRETS, *IDENTITY_STEPS, "", "y")
     assert machine.at_apply[machine.rollback_log] == "STOWED:zsh\n"
 
 

@@ -174,6 +174,13 @@ def test_a_refused_key_can_be_changed_and_the_address_is_tried_again(tmp_path, c
     assert "refused the SSH key" in capsys.readouterr().out
 
 
+def test_skipping_the_key_after_a_refusal_clones_without_a_chosen_key(tmp_path):
+    git = Git(128, 0, stderr=REFUSED)
+    access, _ = _access(tmp_path, git, tmp_path / "old.pub", REPO, "", change_key=lambda _key: None)
+    assert access == Access(None, overlay.DEFAULT_OVERLAY_ROOT)
+    assert "old" not in (git.ssh_commands[1] or "")
+
+
 def test_a_refused_key_can_be_kept(tmp_path):
     key = tmp_path / "old.pub"
     access, labels = _access(tmp_path, Git(128, stderr=REFUSED), key, REPO, "n", "")

@@ -141,6 +141,16 @@ def test_setup_without_a_terminal_exits_2(monkeypatch, tmp_path):
     assert main(["setup"], Env(home=tmp_path)) == 2
 
 
+@pytest.mark.parametrize(("stdin", "stdout"), [(True, True), (True, False), (False, True)])
+def test_setup_needs_a_terminal_for_input_and_output(monkeypatch, tmp_path, stdin, stdout):
+    seen = []
+    monkeypatch.setattr("sys.stdin.isatty", lambda: stdin, raising=False)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: stdout, raising=False)
+    monkeypatch.setattr("dotfiles_setup.cli.run_setup", lambda *_, interactive: seen.append(interactive) or 0)
+    main(["setup"], Env(home=tmp_path))
+    assert seen == [stdin and stdout]
+
+
 def test_prune_flag_parses():
     assert build_arg_parser().parse_args(["apply", "--prune"]).prune is True
     assert build_arg_parser().parse_args(["apply"]).prune is False

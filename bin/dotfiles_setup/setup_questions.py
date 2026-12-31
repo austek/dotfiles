@@ -166,15 +166,19 @@ def _declined(current: CurrentSigning) -> Signing:
     return Signing.COMMITS_OFF if current.only_tags_set else Signing.OFF
 
 
+def _offer_key(p: Prompts, public_key: Path, current: CurrentSigning, same: bool) -> Path | Signing:
+    if not yes_no(p, f"Sign commits with {public_key}?", default=not (current.off or current.tags_only)):
+        return _declined(current)
+    return Signing.KEEP if same and current.commits_with_ssh else public_key
+
+
 def ask_signing(t: Tooling, p: Prompts, path: Path, public_key: Path | None) -> Path | Signing:
     current = read_signing(t, path)
     if public_key is None:
         return Signing.KEEP if current.key or current.on or current.off else Signing.OFF
     same = _private_file(t.home, current.key) == _private_file(t.home, str(public_key))
     if current.off or same or not (current.key or current.on):
-        if yes_no(p, f"Sign commits with {public_key}?", default=not (current.off or current.tags_only)):
-            return Signing.KEEP if same and current.commits_with_ssh else public_key
-        return _declined(current)
+        return _offer_key(p, public_key, current, same)
     replaces = yes_no(p, f"Replace the current signing key {current.key or '(chosen by git)'}?", default=False)
     return public_key if replaces else Signing.KEEP
 
