@@ -12,8 +12,10 @@ from dotfiles_setup.transcript import Transcript
 _RESET = "\033[0m"
 _GREEN = "\033[0;32m"
 _YELLOW = "\033[0;33m"
+_BOLD_YELLOW = "\033[1;33m"
 _CYAN = "\033[0;36m"
 _RED = "\033[0;31m"
+_RULE_WIDTH = 78
 SYSLOG_TAG = "dfctl"
 _PRIORITIES = {
     "info": syslog.LOG_INFO,
@@ -73,6 +75,13 @@ class Logger:
     def step(self, message: str) -> None:
         self.record(message, "notice")
         print(f"{_CYAN}==> {message}{_RESET}")
+
+    def highlight(self, message: str) -> None:
+        """For something the user must act on. No line gets a prefix, so each can be copied."""
+        self.record(message, "notice")
+        rule = "=" * _RULE_WIDTH
+        lines = "\n".join(f"{_BOLD_YELLOW}{line}{_RESET}" for line in (rule, *message.splitlines(), rule))
+        print(f"\n{lines}\n")
 
     def warn(self, message: str) -> None:
         self.record(message, "warning")

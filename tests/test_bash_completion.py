@@ -11,6 +11,10 @@ def test_completes_apply_subcommand_by_prefix():
     assert completions == ["apply"]
 
 
+def test_completes_setup_subcommand_by_prefix():
+    assert _complete(["dfctl", "s"], 1) == ["setup"]
+
+
 def test_completes_long_options_by_prefix():
     completions = _complete(["dfctl", "apply", "--pre"], 2)
     assert completions == ["--preset"]

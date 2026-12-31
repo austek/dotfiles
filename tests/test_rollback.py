@@ -731,3 +731,17 @@ def test_a_trusted_mise_config_is_untrusted_again(tmp_path):
     ctx.log.track(f"MISE_TRUSTED:{tmp_path / 'mise.toml'}", dry_run=False)
     rollback.perform_rollback(ctx)
     assert machine.argvs() == [["mise", "trust", "--untrust", str(tmp_path / "mise.toml")]]
+
+
+def test_drop_removes_only_the_equal_entry(tmp_path):
+    log = rollback.RollbackLog(tmp_path / "log")
+    for entry in ("FILE_CREATED:/a", "STOW_HOME:zsh", "FILE_CREATED:/a", "FILE_CREATED:/ab"):
+        log.track(entry, dry_run=False)
+    log.drop("FILE_CREATED:/a")
+    assert log.entries() == ["STOW_HOME:zsh", "FILE_CREATED:/ab"]
+
+
+def test_drop_creates_no_log(tmp_path):
+    log = rollback.RollbackLog(tmp_path / "log")
+    log.drop("FILE_CREATED:/a")
+    assert not log.path.exists()

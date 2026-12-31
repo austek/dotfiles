@@ -17,6 +17,7 @@ Read the page for the area you touch before changing it.
 | `docs/agents/presets.md` | Preset manifests, opt-outs, removals, `uninstall.txt`, the overlay and its migration. |
 | `docs/agents/claude.md` | `cl new` and accounts, generated `settings.json`, plugin sync, `dfctl doctor`, footholds. |
 | `docs/agents/apply.md` | Stow flags, stages, exit codes, the plan, rollback, `dfctl propose`. |
+| `docs/agents/setup.md` | The `dfctl setup` wizard: question order, what acts before the confirmation, the child `apply`, secrets, exit codes. |
 | `docs/agents/shell.md` | The completion cache, `dfctl-update-check`, the `credctl` login script and its host list, the secrets file, git layering and `git tidy`. |
 
 ## Architecture rules
@@ -73,5 +74,6 @@ Each rule is explained on the page named after it.
 - A pin bump changes `release_specs.json` and the `checksums.txt` URL, then runs `mise run pin <url substring>` (`packages.md`).
 - When a marketplace is renamed, add its old name to `LEGACY_MARKETPLACES` (`claude.md`).
 - A new sudo step goes into `SYSTEM_STEPS`, and into `system_check` when its state can be checked without root; a new apply step needs an entry in `STEP_ROWS`; a step that touches system state records its rollback entry; a new `$HOME` stow call passes `--ignore=__pycache__`. Never make `--force` the default (`apply.md`).
+- A new `dfctl setup` question has a default or can be skipped, and what it changes waits for the confirmation (`setup.md`).
 - Preserve the opt-out and removal rules in any change that touches package planning; a new custom tool to drop needs a registry entry, a name in `uninstall.txt` and a test (`presets.md`).
 - Keep the tests each page names in step with the code they cover.

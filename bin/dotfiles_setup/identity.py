@@ -7,11 +7,53 @@ When the overlay (see overlay.py) provides `git/gitconfig.local`,
 under `force`."""
 from __future__ import annotations
 
+import enum
 import os
+import subprocess
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
+from dotfiles_setup.tooling import Tooling
+
 GITCONFIG_LOCAL = Path.home() / ".gitconfig.local"
+_SIGN_COMMITS = "commit.gpgsign"
+_SIGN_TAGS = "tag.gpgsign"
+_AS_BOOL = "--type=bool"
+_KEY_NOT_SET = 1
+
+
+@dataclass(frozen=True)
+class Identity:
+    name: str
+    email: str
+
+
+class Signing(enum.Enum):
+    KEEP = "keep"
+    OFF = "off"
+    COMMITS_OFF = "commits off"
+
+
+@dataclass(frozen=True)
+class CurrentSigning:
+    """`off`: the file disables commit signing and does not sign tags.
+
+    `on`: the file signs commits or tags, or lets git find the key and does not disable commit signing.
+
+    `tags_only`: the file signs tags and disables commit signing.
+
+    `only_tags_set`: the file signs tags and does not set commit signing, which the stowed `~/.gitconfig` turns on.
+
+    `commits_with_ssh`: the file names a key, and commits are signed with it over SSH. Without a `commit.gpgsign`
+    line the stowed `~/.gitconfig` turns commit signing on."""
+
+    key: str
+    off: bool = False
+    on: bool = False
+    tags_only: bool = False
+    only_tags_set: bool = False
+    commits_with_ssh: bool = False
 
 
 def _overlay_identity_path(overlay_root: Path | None) -> Path | None:
@@ -19,6 +61,96 @@ def _overlay_identity_path(overlay_root: Path | None) -> Path | None:
         return None
     candidate = overlay_root / "git" / "gitconfig.local"
     return candidate.resolve() if candidate.is_file() else None
+
+
+def overlay_supplies_identity(overlay_root: Path | None) -> bool:
+    return _overlay_identity_path(overlay_root) is not None
+
+
+def _git_config(t: Tooling, path: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Bytes that are not valid text come back as U+FFFD, because git allows any encoding."""
+    return t.run(["git", "config", "--file", str(path), *args], capture_output=True, text=True, errors="replace")
+
+
+def _get(t: Tooling, path: Path, key: str, *flags: str) -> str:
+    result = _git_config(t, path, *flags, "--get", key)
+    return result.stdout.removesuffix("\n") if result.returncode == 0 else ""
+
+
+def read_identity(t: Tooling, path: Path) -> Identity:
+    return Identity(_get(t, path, "user.name"), _get(t, path, "user.email"))
+
+
+def has_includes(t: Tooling, path: Path) -> bool:
+    return _git_config(t, path, "--name-only", "--get-regexp", r"^include(if)?\.").returncode == 0
+
+
+def config_error(t: Tooling, path: Path) -> str | None:
+    """Git's message when it cannot read the file, a signing setting in it or its own configuration, else None."""
+    if not path.is_file():
+        return None
+    signing = ((_AS_BOOL, "--get", key) for key in (_SIGN_COMMITS, _SIGN_TAGS))
+    for args in (("--name-only", "--list"), *signing):
+        result = _git_config(t, path, *args)
+        if result.returncode not in (0, _KEY_NOT_SET):
+            return result.stderr.strip() or f"git exited with code {result.returncode}"
+    return None
+
+
+def _uses_ssh(t: Tooling, path: Path) -> bool:
+    """Also true when the file names no format, which leaves the SSH default of the stowed `~/.gitconfig`."""
+    return _get(t, path, "gpg.format") in ("", "ssh")
+
+
+def _git_finds_key(t: Tooling, path: Path) -> bool:
+    return not _uses_ssh(t, path) or bool(_get(t, path, "gpg.ssh.defaultKeyCommand"))
+
+
+def read_signing(t: Tooling, path: Path) -> CurrentSigning:
+    commits = _get(t, path, _SIGN_COMMITS, _AS_BOOL)
+    tags = _get(t, path, _SIGN_TAGS, _AS_BOOL) == "true"
+    key = _get(t, path, "user.signingkey")
+    return CurrentSigning(
+        key,
+        off=commits == "false" and not tags,
+        on=tags or commits == "true" or (commits != "false" and _git_finds_key(t, path)),
+        tags_only=tags and commits == "false",
+        only_tags_set=tags and not commits,
+        commits_with_ssh=bool(key) and commits != "false" and _uses_ssh(t, path),
+    )
+
+
+def _signing_values(signing: Path | Signing) -> dict[str, str]:
+    match signing:
+        case Signing.KEEP:
+            return {}
+        case Signing.OFF:
+            return {_SIGN_COMMITS: "false", _SIGN_TAGS: "false"}
+        case Signing.COMMITS_OFF:
+            return {_SIGN_COMMITS: "false"}
+        case key:
+            return {"user.signingkey": str(key), "gpg.format": "ssh", _SIGN_COMMITS: "true", _SIGN_TAGS: "true"}
+
+
+def _set(t: Tooling, path: Path, key: str, value: str) -> bool:
+    """Whether `key` has `value` afterwards. Logs an error when git cannot write it."""
+    # Git drops a comment on a line it rewrites, so a matching value stays untouched.
+    if _get(t, path, key) == value:
+        return True
+    result = _git_config(t, path, "--replace-all", key, value)
+    if result.returncode != 0:
+        t.logger.error(f"Could not set {key} in {path}: {(result.stderr or '').strip()}")
+    return result.returncode == 0
+
+
+def write_identity(t: Tooling, path: Path, identity: Identity, signing: Path | Signing) -> bool:
+    """Updates the identity and signing in place and keeps every other setting; stops at the first failed write.
+
+    A regular file replaces a dangling symlink at `path`."""
+    if path.is_symlink() and not path.exists():
+        path.unlink()
+    values = {"user.name": identity.name, "user.email": identity.email, **_signing_values(signing)}
+    return all(_set(t, path, key, value) for key, value in values.items())
 
 
 def _symlink_to_overlay(gitconfig_local: Path, overlay_identity: Path) -> Path:

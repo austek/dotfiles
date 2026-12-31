@@ -56,7 +56,15 @@ git clone <your-repo-url> ~/.dotfiles
 === Run the Setup Script
 
 [source,bash]
-.Bootstrap this machine from your home directory, specifying the machine preset.
+.Answer the first-run questions, then install.
+----
+~/.dotfiles/bin/dfctl setup
+----
+
+`dfctl setup` asks for the preset, an SSH key, an optional overlay repo (a git address or a local folder), a GitHub token, an Anthropic API key, your git name and email, commit signing and Claude Remote Control. Every question has a default or can be skipped. Creating, uploading and testing the SSH key and cloning the overlay happen at once; everything else waits until you accept the summary. It then runs `dfctl apply`, which shows its own plan and asks before it installs. Running `dfctl setup` again is safe.
+
+[source,bash]
+.Or skip the questions and name the machine preset yourself.
 ----
 ~/.dotfiles/bin/dfctl apply --preset work
 # or
@@ -94,18 +102,19 @@ Run `chmod +x ~/.dotfiles/bin/dfctl` and try again.
 === Manual Steps
 
 ==== Add Secrets
-If you have any secret keys, tokens, or private environment variables, add them to `~/.config/dotfiles/secrets.env` as plain `KEY=value` lines, with no `export` prefix and no `$` or backslashes in values:
+`dfctl setup` saves a GitHub token and an Anthropic API key (as `CLAUDE_API_KEY`) for you. If you have any other secret keys, tokens, or private environment variables, add them to `~/.config/dotfiles/secrets.env` as plain `KEY=value` lines, with no `export` prefix and no `$` or backslashes in values:
 
 [source,bash]
 .Example:
 ----
-install -m 600 /dev/null ~/.config/dotfiles/secrets.env
-echo "GITHUB_TOKEN='your-secret-token'" >> ~/.config/dotfiles/secrets.env
+touch ~/.config/dotfiles/secrets.env
+chmod 600 ~/.config/dotfiles/secrets.env
+echo "EXAMPLE_API_KEY='your-secret-key'" >> ~/.config/dotfiles/secrets.env
 ----
 
 ==== Git Configuration
 
-The setup stows `~/.dotfiles/git/.gitconfig` to `~/.gitconfig`, which carries no identity of its own. Running `dfctl apply --preset <name>` (above) is what supplies it: the first time you run it on a machine, it prompts for your git name, email, and (optionally) an SSH signing key, and writes them to `~/.gitconfig.local`, which `.gitconfig` includes unconditionally. Leave the signing key blank to commit without signing. If you left it blank before this was supported and commits fail with `either user.signingkey or gpg.ssh.defaultKeyCommand needs to be configured`, run `dfctl apply --reconfigure`. When the overlay supplies `git/gitconfig.local`, there is no prompt: set `gpgsign = false` under `[commit]` and `[tag]` in that file instead. `.gitconfig` also conditionally includes `~/.dotfiles-overlay/git/gitconfig-work` — from the optional overlay described below — to override `user.email` when your remote points at a Collibra `github.com` repo.
+The setup stows `~/.dotfiles/git/.gitconfig` to `~/.gitconfig`, which carries no identity of its own. `dfctl setup` asks for your git name, email and commit signing, and updates `~/.gitconfig.local` without touching its other settings. Without the wizard, `dfctl apply --preset <name>` supplies the identity: the first time you run it on a machine, it prompts for your git name, email, and (optionally) an SSH signing key, and writes them to `~/.gitconfig.local`, which `.gitconfig` includes unconditionally. Leave the signing key blank to commit without signing. If you left it blank before this was supported and commits fail with `either user.signingkey or gpg.ssh.defaultKeyCommand needs to be configured`, run `dfctl apply --reconfigure`. When the overlay supplies `git/gitconfig.local`, there is no prompt: set `gpgsign = false` under `[commit]` and `[tag]` in that file instead. `.gitconfig` also conditionally includes `~/.dotfiles-overlay/git/gitconfig-work` — from the optional overlay described below — to override `user.email` when your remote points at a Collibra `github.com` repo.
 
 `git tidy` (the zsh function `git-tidy`) cleans up after merged work: it fetches without pruning your remote-tracking refs, then deletes local branches already merged into origin's default branch, including squash- and rebase-merged ones, and removes their worktrees. It shows the plan and asks first (`--yes` skips the prompt, `--dry-run` only shows it, `--base <ref>` picks another base). It keeps `main`, `master`, `develop`, anything checked out in the main or current worktree, a branch still at the base tip, a worktree that is locked or has uncommitted changes, and a branch whose upstream is gone but whose work is not in the base.
 

@@ -8,6 +8,7 @@ from dotfiles_setup.cli import Env
 from dotfiles_setup.log import Logger
 from dotfiles_setup.plan import _plan
 from dotfiles_setup.presets import Preset
+from dotfiles_setup.setup_prompts import Prompts
 
 
 def stub_subprocess(monkeypatch, returncode=0, stdout="installed", stderr="", calls=None):
@@ -73,3 +74,21 @@ def machine(monkeypatch, apt=(), flatpaks=()):
 
 def _save_applied(applied):
     state.save_state(_prior("homelab", applied), state.state_file())
+
+
+class ScriptedPrompts:
+    """Answers prompts in order and records every label; an exception among the answers is raised instead."""
+
+    def __init__(self, *answers):
+        self.labels = []
+        self._answers = list(answers)
+        self.prompts = Prompts(ask=self._next, hidden=self._next)
+
+    def _next(self, label):
+        self.labels.append(label)
+        if not self._answers:
+            raise AssertionError(f"no answer left for: {label}")
+        answer = self._answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer

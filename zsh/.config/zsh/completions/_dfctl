@@ -2,6 +2,7 @@
 
 local -a commands presets
 commands=(
+  'setup:answer the first-run questions, then run apply'
   'apply:make this machine match the repo'
   'propose:commit local changes to a branch and open a PR'
   'doctor:check this machine for problems; doctor fix applies the fixes'
@@ -21,6 +22,9 @@ case $state in
     ;;
   args)
     case ${words[1]} in
+      setup)
+        _arguments '(-h --help)'{-h,--help}'[show help message]'
+        ;;
       apply)
         _arguments \
           '--preset[machine profile to set up]:preset:($presets)' \

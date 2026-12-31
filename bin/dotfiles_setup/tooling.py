@@ -37,23 +37,25 @@ USER_AGENT = "dfctl"
 GITHUB_API = "https://api.github.com/"
 
 
-def _request(url: str, method: str | None = None) -> urllib.request.Request:
-    """Hosts such as astral.sh refuse urllib's default agent; the GitHub API rate-limits anonymous callers."""
+def _request(url: str, method: str | None = None, token: str | None = None) -> urllib.request.Request:
+    """Hosts such as astral.sh refuse urllib's default agent; the GitHub API rate-limits anonymous callers.
+
+    Only the GitHub API gets a token: `token`, else `GITHUB_TOKEN` from the environment. An empty `token` sends none."""
     _require_https(url)
     headers = {"User-Agent": USER_AGENT}
-    token = os.environ.get("GITHUB_TOKEN")
+    token = os.environ.get("GITHUB_TOKEN") if token is None else token
     if token and url.startswith(GITHUB_API):
         headers["Authorization"] = f"Bearer {token}"
     return urllib.request.Request(url, headers=headers, method=method)
 
 
-def fetch_bytes_https(url: str) -> bytes:
-    with _OPENER.open(_request(url), timeout=FETCH_TIMEOUT_SECONDS) as response:
+def fetch_bytes_https(url: str, token: str | None = None) -> bytes:
+    with _OPENER.open(_request(url, token=token), timeout=FETCH_TIMEOUT_SECONDS) as response:
         return response.read()
 
 
-def fetch_https(url: str) -> str:
-    return fetch_bytes_https(url).decode()
+def fetch_https(url: str, token: str | None = None) -> str:
+    return fetch_bytes_https(url, token).decode()
 
 
 def download_https(url: str, dest: Path) -> None:
@@ -91,7 +93,7 @@ class Tooling:
     logger: Logger
     home: Path
     run: Callable[..., Any] = run_command
-    fetch: Callable[[str], str] = fetch_https
+    fetch: Callable[..., str] = fetch_https
     fetch_bytes: Callable[[str], bytes] = fetch_bytes_https
     download: Callable[[str, Path], None] = download_https
     redirect: Callable[[str], str | None] = redirect_location

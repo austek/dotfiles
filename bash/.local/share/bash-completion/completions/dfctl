@@ -40,7 +40,7 @@ _dfctl_completions() {
                 COMPREPLY=($(compgen -W "$(_dfctl_install_flags)" -- "$cur"))
             fi
             ;;
-        propose)
+        setup | propose)
             COMPREPLY=($(compgen -W "-h --help" -- "$cur"))
             ;;
         doctor)
@@ -75,7 +75,7 @@ _dfctl_completions() {
             fi
             ;;
         *)
-            COMPREPLY=($(compgen -W "apply propose doctor overlay foothold -h --help" -- "$cur"))
+            COMPREPLY=($(compgen -W "setup apply propose doctor overlay foothold -h --help" -- "$cur"))
             ;;
     esac
 }

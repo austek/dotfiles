@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from dotfiles_setup.overlay_clone import clone_overlay
 
 
@@ -18,8 +20,22 @@ def test_clone_overlay_runs_git_clone_with_repo_and_dest(tmp_path):
     assert result.succeeded
     assert calls == [(
         ["git", "clone", "git@github.com:you/dotfiles-overlay.git", str(dest)],
-        {"capture_output": True, "text": True},
+        {"capture_output": True, "text": True, "errors": "replace"},
     )]
+
+
+def test_ssh_options_win_over_an_exported_ssh_command(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -i other")
+    monkeypatch.setenv("KEPT", "yes")
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen.update(kwargs["env"])
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    clone_overlay("git@github.com:you/o.git", tmp_path / "o", run=fake_run, ssh_options=("-i", "my key"))
+    assert seen["GIT_SSH_COMMAND"] == "ssh -i 'my key'"
+    assert seen["KEPT"] == "yes"
 
 
 def test_clone_overlay_refuses_to_overwrite_existing_dest(tmp_path):
