@@ -209,6 +209,22 @@ def test_picking_a_private_key_creates_its_public_file(tmp_path, ssh_dir):
     assert runner.argvs("ssh") == [_check(ssh_dir / "server.pem")]
 
 
+@pytest.mark.parametrize("name", ["create", "skip"])
+def test_a_private_key_named_like_an_action_is_still_a_key(tmp_path, ssh_dir, name):
+    (ssh_dir / name).write_text(PRIVATE)
+    runner = Runner(ACCEPTED, public="ssh-rsa AAAA server\n")
+    step, _ = _ask(tmp_path, runner, f"./{name}")
+    assert runner.argvs("ssh-keygen") == [["ssh-keygen", "-y", "-f", str(ssh_dir / name)]]
+    assert step == ssh_dir / f"{name}.pub"
+
+
+def test_the_actions_work_beside_private_keys_with_their_names(tmp_path, ssh_dir):
+    for name in ("create", "skip"):
+        (ssh_dir / name).write_text(PRIVATE)
+    assert _ask(tmp_path, Runner(), "skip")[0] is None
+    assert _ask(tmp_path, Runner(ACCEPTED), "create", "")[0] == ssh_dir / "id_ed25519.pub"
+
+
 def test_a_failed_public_file_returns_to_the_choice(tmp_path, ssh_dir, capsys):
     (ssh_dir / "server.pem").write_text(PRIVATE)
     step, labels = _ask(tmp_path, Runner(codes={"ssh-keygen": 255}), "server.pem", "skip")

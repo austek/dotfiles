@@ -1,3 +1,4 @@
+import os
 import stat
 from unittest.mock import Mock
 
@@ -42,6 +43,20 @@ def test_an_unsafe_value_is_refused_and_not_repeated(tmp_path, value):
 
 def test_a_token_shaped_value_is_valid():
     assert is_valid("sk-ant-api03_A.b-9")
+
+
+@pytest.mark.parametrize("name", ["pipe", "link"])
+def test_a_pipe_has_no_secret_and_is_not_read(tmp_path, monkeypatch, name):
+    os.mkfifo(tmp_path / "pipe")
+    (tmp_path / "link").symlink_to(tmp_path / "pipe")
+    monkeypatch.setattr("pathlib.Path.read_bytes", Mock(side_effect=AssertionError("a read would block")))
+    assert not has_secret(tmp_path / name, "GITHUB_TOKEN")
+
+
+def test_a_symlink_to_a_regular_file_is_read(tmp_path):
+    (tmp_path / "real.env").write_text("GITHUB_TOKEN=x\n")
+    (tmp_path / "secrets.env").symlink_to(tmp_path / "real.env")
+    assert has_secret(tmp_path / "secrets.env", "GITHUB_TOKEN")
 
 
 def test_a_failed_replace_leaves_no_copy(tmp_path, monkeypatch):

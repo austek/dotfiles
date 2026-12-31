@@ -19,6 +19,7 @@ from dotfiles_setup.tooling import Tooling
 GITCONFIG_LOCAL = Path.home() / ".gitconfig.local"
 _SIGN_COMMITS = "commit.gpgsign"
 _SIGN_TAGS = "tag.gpgsign"
+_AS_BOOL = "--type=bool"
 _KEY_NOT_SET = 1
 
 
@@ -88,7 +89,7 @@ def config_error(t: Tooling, path: Path) -> str | None:
     """Git's message when it cannot read the file, a signing setting in it or its own configuration, else None."""
     if not path.is_file():
         return None
-    signing = (("--type=bool", "--get", key) for key in (_SIGN_COMMITS, _SIGN_TAGS))
+    signing = ((_AS_BOOL, "--get", key) for key in (_SIGN_COMMITS, _SIGN_TAGS))
     for args in (("--name-only", "--list"), *signing):
         result = _git_config(t, path, *args)
         if result.returncode not in (0, _KEY_NOT_SET):
@@ -106,8 +107,8 @@ def _git_finds_key(t: Tooling, path: Path) -> bool:
 
 
 def read_signing(t: Tooling, path: Path) -> CurrentSigning:
-    commits = _get(t, path, _SIGN_COMMITS, "--type=bool")
-    tags = _get(t, path, _SIGN_TAGS, "--type=bool") == "true"
+    commits = _get(t, path, _SIGN_COMMITS, _AS_BOOL)
+    tags = _get(t, path, _SIGN_TAGS, _AS_BOOL) == "true"
     key = _get(t, path, "user.signingkey")
     return CurrentSigning(
         key,

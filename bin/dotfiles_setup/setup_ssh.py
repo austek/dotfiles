@@ -113,10 +113,16 @@ def _public_file_hint(public: Path) -> str:
             f"Move ~/.ssh/{public.name} away and run dfctl setup again to create it from the private key.")
 
 
+def _lone_option(private: Path) -> Option:
+    """A key named like an action gets the id `./<name>`, which is the same path inside `~/.ssh`."""
+    name = f"./{private.name}" if private.name in (CREATE, SKIP) else private.name
+    return Option(name, "use this key and create its .pub file")
+
+
 def _options(home: Path) -> tuple[Option, ...]:
     reuse = tuple(Option(key.name, "use this key") for key in usable_keys(home))
     create = (Option(CREATE, f"create ~/.ssh/{DEFAULT_KEY}"),) if can_create(home) else ()
-    lone = tuple(Option(key.name, "use this key and create its .pub file") for key in _lone_private_keys(home))
+    lone = tuple(map(_lone_option, _lone_private_keys(home)))
     return (*reuse, *create, *lone, Option(SKIP, "continue without a key"))
 
 

@@ -41,10 +41,10 @@ def choose(p: Prompts, logger: Logger, label: str, options: Sequence[Option], de
     logger.say(f"{label}:")
     for number, option in enumerate(options, start=1):
         logger.say(f"  {number}) {option.key} - {option.description}")
-    by_answer = {str(number): option.key for number, option in enumerate(options, start=1)}
-    by_answer |= {option.key: option.key for option in options}
+    by_answer = {"": default} | {option.key: option.key for option in options}
+    by_answer |= {str(number): option.key for number, option in enumerate(options, start=1)}
     while True:
-        answer = text(p, f"{label}, number or name", default)
+        answer = text(p, f"{label}, number or name [{default}]")
         if answer in by_answer:
             return by_answer[answer]
         logger.say(f"Answer with a number from 1 to {len(options)}, or a name from the list.")

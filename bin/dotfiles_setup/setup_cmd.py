@@ -300,6 +300,14 @@ def _report_stop(logger: Logger, before: Mapping[str, object], after: Mapping[st
     logger.say("Running dfctl setup again is safe.")
 
 
+def _apply_exit_code(logger: Logger, env: Env, answers: Answers) -> int:
+    try:
+        return run_apply(env, answers)
+    except OSError as error:
+        logger.error(f"Could not run dfctl apply: {error}")
+        return 1
+
+
 def _refusal(args: argparse.Namespace, env: Env, logger: Logger, *, interactive: bool) -> int | None:
     if not interactive:
         logger.error("dfctl setup asks questions, so it needs a terminal. Without one, use dfctl apply --preset <name>.")
@@ -318,7 +326,7 @@ def run_setup(args: argparse.Namespace, env: Env, prompts: Prompts | None = None
     before, uploaded = _snapshot(env.home), []
     outcome = _until_stopped(_tooling(logger, env), prompts or Prompts(), env, KeyEvents(uploaded=uploaded.append))
     applied = isinstance(outcome, Answers)
-    code = run_apply(env, outcome) if applied else outcome
+    code = _apply_exit_code(logger, env, outcome) if applied else outcome
     if applied and code == 0:
         _show_next_steps(logger, outcome, env.home)
     else:

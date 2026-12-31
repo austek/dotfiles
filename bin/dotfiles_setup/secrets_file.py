@@ -19,8 +19,12 @@ def _assignment(name: str) -> re.Pattern[bytes]:
 
 
 def has_secret(path: Path, name: str) -> bool:
-    """Whether the last assignment, the one the shell keeps, has a value; a file that cannot be read has none."""
+    """Whether the last assignment, the one the shell keeps, has a value; a file that cannot be read has none.
+
+    Anything but a regular file has none either, because reading a pipe can block."""
     try:
+        if not path.is_file():
+            return False
         lines = path.read_bytes().split(b"\n")
     except OSError:
         return False

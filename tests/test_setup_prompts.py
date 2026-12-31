@@ -14,6 +14,12 @@ def test_choose_takes_a_number_a_key_or_the_default(answers, expected):
     assert choose(ScriptedPrompts(*answers).prompts, Logger(dry_run=False), "Preset", OPTIONS, "personal") == expected
 
 
+@pytest.mark.parametrize(("answer", "expected"), [("1", "2"), ("2", "personal"), ("", "2")])
+def test_a_menu_number_beats_an_option_with_that_name(answer, expected):
+    options = (Option("2", "Second"), Option("personal", "Personal"))
+    assert choose(ScriptedPrompts(answer).prompts, Logger(dry_run=False), "Preset", options, "2") == expected
+
+
 def test_choose_lists_every_option(capsys):
     choose(ScriptedPrompts("").prompts, Logger(dry_run=False), "Preset", OPTIONS, "personal")
     shown = capsys.readouterr().out

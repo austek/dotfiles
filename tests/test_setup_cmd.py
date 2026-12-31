@@ -253,6 +253,15 @@ def test_a_file_system_error_stops_without_a_traceback(machine, monkeypatch, cap
     assert "again is safe" in captured.out
 
 
+def test_an_apply_that_cannot_start_reports_the_saved_files(machine, monkeypatch, capsys):
+    monkeypatch.setattr("dotfiles_setup.setup_cmd.run_apply", _raise_os_error)
+    assert _setup(machine, *FRESH, "y")[0] == 1
+    captured = capsys.readouterr()
+    assert "disk full" in captured.err
+    assert "secrets.env" in captured.out
+    assert "apply did not finish" in captured.out
+
+
 def _add_key(machine, name):
     ssh = machine.home / ".ssh"
     ssh.mkdir(exist_ok=True)
