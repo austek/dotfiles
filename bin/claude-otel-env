@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prints the Claude Code OTel env (one KEY=value per line) for an account; prints nothing on a work machine, for an account with telemetry off, an unreadable manifest, no saved preset, no collector address or without jq. Always exits 0 so a launcher never fails on telemetry.
 # The account's manifest can rename the account label (otel_account) and add labels.
-# The address is CLAUDE_OTEL_ENDPOINT, or else the first line of ~/.config/dotfiles/otel-endpoint.
+# The address is CLAUDE_OTEL_ENDPOINT, or else the first line of dotfiles/otel-endpoint in $XDG_CONFIG_HOME (default ~/.config).
 # Usage: claude-otel-env [account]   (default: main)
 
 account=${1:-main}

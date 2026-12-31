@@ -149,7 +149,7 @@ Usage: cl account rename <old> <new> [--relabel]
 
 Moves the config dir, the manifest and the saved --mcps names.
 The OTel account label keeps the old name unless --relabel is given.
-Refuses a foothold account and an account with a running tmux session. Neither name can be main.
+Refuses an account with an old boot unit or a running tmux session. Neither name can be main.
 EOF
     ;;
     account-remove) cat <<'EOF'
@@ -157,7 +157,7 @@ Usage: cl account remove <name> [--yes]
 
 Deletes the config dir (login included), the manifest and the saved --mcps names.
 Asks first. --yes skips the question. Without a terminal and without --yes, it refuses.
-Refuses a foothold account and an account with a running tmux session. main cannot be removed.
+Refuses an account with an old boot unit or a running tmux session. main cannot be removed.
 EOF
     ;;
     account-ls) cat <<'EOF'

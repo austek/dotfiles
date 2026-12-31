@@ -1,7 +1,7 @@
 """The boot-time Claude Code Remote Control session, run as a tmux-hosted systemd user unit.
 
 The Remote Control session is named after the machine's hostname; the tmux session is `claude-foothold`.
-A machine gets it when its saved Remote Control answer is yes (`dfctl apply --remote-control`).
+A machine gets it with `dfctl apply --remote-control`; `wants_remote_control` decides when the flag is absent.
 """
 from __future__ import annotations
 
