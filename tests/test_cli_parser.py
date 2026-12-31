@@ -111,8 +111,9 @@ def test_apply_takes_the_remote_control_answer(flags, expected):
 
 
 def test_apply_rejects_both_remote_control_answers():
+    parser = build_arg_parser()
     with pytest.raises(SystemExit) as error:
-        build_arg_parser().parse_args(["apply", "--remote-control", "--no-remote-control"])
+        parser.parse_args(["apply", "--remote-control", "--no-remote-control"])
     assert error.value.code == 2
 
 
