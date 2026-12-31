@@ -4,7 +4,8 @@ stranger's fork never inherits your name/email, and prompts only once.
 
 When the overlay (see overlay.py) provides `git/gitconfig.local`,
 ~/.gitconfig.local is symlinked to it and the prompt is skipped, including
-under `force`."""
+under `force`. A regular file there is first kept as
+~/.gitconfig.local.bak-<timestamp>."""
 from __future__ import annotations
 
 import enum
@@ -12,8 +13,10 @@ import os
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
+from dotfiles_setup import fsutil
 from dotfiles_setup.tooling import Tooling
 
 GITCONFIG_LOCAL = Path.home() / ".gitconfig.local"
@@ -153,10 +156,23 @@ def write_identity(t: Tooling, path: Path, identity: Identity, signing: Path | S
     return all(_set(t, path, key, value) for key, value in values.items())
 
 
-def _symlink_to_overlay(gitconfig_local: Path, overlay_identity: Path) -> Path:
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _keep_regular_file(path: Path, now: datetime, report: Callable[[str], None]) -> None:
+    if path.is_file() and not path.is_symlink():
+        copy = fsutil.keep_copy(path, path.with_name(f"{path.name}.bak-{now:%Y%m%d%H%M%S}"))
+        report(f"The overlay replaces {path}; the old file is kept as {copy}.")
+
+
+def _symlink_to_overlay(
+    gitconfig_local: Path, overlay_identity: Path, now: datetime, report: Callable[[str], None],
+) -> Path:
     if gitconfig_local.is_symlink() and gitconfig_local.resolve() == overlay_identity.resolve():
         return gitconfig_local
     gitconfig_local.parent.mkdir(parents=True, exist_ok=True)
+    _keep_regular_file(gitconfig_local, now, report)
     if gitconfig_local.is_symlink() or gitconfig_local.exists():
         gitconfig_local.unlink()
     os.symlink(overlay_identity, gitconfig_local)
@@ -175,11 +191,13 @@ def ensure_git_identity(
     prompt: Callable[[str], str] = input,
     force: bool = False,
     overlay_root: Path | None = None,
+    clock: Callable[[], datetime] = _utc_now,
+    report: Callable[[str], None] = lambda _: None,
 ) -> Path:
     gitconfig_local = gitconfig_local if gitconfig_local is not None else GITCONFIG_LOCAL
     overlay_identity = _overlay_identity_path(overlay_root)
     if overlay_identity is not None:
-        return _symlink_to_overlay(gitconfig_local, overlay_identity)
+        return _symlink_to_overlay(gitconfig_local, overlay_identity, clock(), report)
     if gitconfig_local.is_file() and not force:
         return gitconfig_local
     try:

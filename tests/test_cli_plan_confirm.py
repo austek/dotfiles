@@ -150,7 +150,7 @@ def test_exit_6_does_not_prompt_for_a_git_identity(isolated_dotfiles, identity_c
 def test_a_confirmed_apply_asks_for_the_git_identity_before_the_steps(isolated_dotfiles, identity_calls, flow_calls, monkeypatch):
     machine(monkeypatch)
     assert main(["apply", "--preset", "homelab", "--yes", "--reconfigure"]) == 0
-    assert identity_calls == [{"force": True, "overlay_root": None}]
+    assert [(call["force"], call["overlay_root"]) for call in identity_calls] == [(True, None)]
 
 
 def test_upgrade_without_a_tty_or_yes_exits_5_even_when_nothing_else_changes(isolated_dotfiles, converged, flow_calls, monkeypatch):

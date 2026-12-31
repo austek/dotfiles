@@ -427,7 +427,9 @@ def test_the_summary_warns_when_the_overlay_replaces_a_git_file(machine, capsys,
     else:
         machine.gitconfig.write_text("[user]\n\tname = Ada\n")
     _setup(machine, *KEY_STEPS, *NO_SECRETS, "", "n")
-    assert ("apply replaces your ~/.gitconfig.local" in capsys.readouterr().out) is not linked
+    out = capsys.readouterr().out
+    assert ("apply replaces your ~/.gitconfig.local" in out) is not linked
+    assert ("~/.gitconfig.local.bak-<timestamp>" in out) is not linked
 
 
 def test_an_overlay_identity_skips_name_email_and_signing(machine, capsys):

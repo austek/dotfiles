@@ -8,6 +8,7 @@ from dotfiles_setup import foothold, overlay, state
 from dotfiles_setup.backends import InstallResult
 from dotfiles_setup.backends.apt import AptBackend
 from dotfiles_setup.cli import Env, main
+from dotfiles_setup.identity import ensure_git_identity
 
 REAL_SYNC = foothold.sync_footholds
 
@@ -252,6 +253,24 @@ def test_install_passes_overlay_root_to_git_identity(isolated_dotfiles, monkeypa
 
     assert main(["apply", "--preset", "homelab"]) == 0
     assert calls[0]["overlay_root"] == overlay_root
+
+
+def test_install_names_the_copy_of_a_replaced_git_identity(isolated_dotfiles, monkeypatch, tmp_path, capsys):
+    target = tmp_path / ".gitconfig.local"
+    target.write_text("[user]\n\tname = Mine\n")
+    overlay_root = tmp_path / "overlay"
+    (overlay_root / "git").mkdir(parents=True)
+    (overlay_root / "git" / "gitconfig.local").write_text("[user]\n\tname = Overlay\n")
+    monkeypatch.setattr(
+        "dotfiles_setup.identity.ensure_git_identity", lambda **kw: ensure_git_identity(gitconfig_local=target, **kw),
+    )
+    monkeypatch.setattr(overlay, "find_overlay_root", lambda: overlay_root)
+    env = Env(clock=lambda: datetime(2030, 1, 2, 3, 4, 5, tzinfo=UTC), dotfiles_dir=isolated_dotfiles[0])
+
+    assert main(["apply", "--preset", "homelab"], env) == 0
+    copy = tmp_path / ".gitconfig.local.bak-20300102030405"
+    assert copy.read_text() == "[user]\n\tname = Mine\n"
+    assert str(copy) in capsys.readouterr().out
 
 
 def test_install_uses_injected_clock_and_paths(isolated_dotfiles, tmp_path):

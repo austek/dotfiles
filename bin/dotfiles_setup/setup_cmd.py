@@ -185,8 +185,8 @@ def _show_summary(logger: Logger, answers: Answers, home: Path) -> None:
     for label, value in rows:
         logger.say(f"  {label}: {value}")
     if _overlay_replaces_git_file(answers, home):
-        logger.warn("apply replaces your ~/.gitconfig.local with a link to the overlay's file and keeps no copy. "
-                    "Copy the settings you need first.")
+        logger.warn("apply replaces your ~/.gitconfig.local with a link to the overlay's file. "
+                    "The old file is kept as ~/.gitconfig.local.bak-<timestamp>, but git does not read it.")
 
 
 def _save_secrets(t: Tooling, secrets: tuple[tuple[str, str], ...]) -> bool:
